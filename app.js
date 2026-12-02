@@ -1,0 +1,603 @@
+/* App wiring: viewers, workbench tabs, AI actions, exports. */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+const view = {
+  tab: 'symbols', dtab: 'pid', sel: null, findings: [], aiReview: null, listTab: 'equipment', fchip: 'ALL',
+  base: null, ink: null, imgW: 0, imgH: 0, zoom: 1, skAuto: true, drZoom: 1, drAuto: true,
+  pen: false, crop: false, conn: false, connFrom: null, layoutMode: 'sketch', isoScale: 'schematic', dots: true,
+  lib: { exemplars: [], useStarter: true }, legendBlob: null, accept: false, dl: null,
+};
+
+/* ================= utilities ================= */
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3800); }
+async function withBusy(text, fn) {
+  $('#busyText').textContent = text; $('#busy').hidden = false;
+  try { return await fn(); } catch (e) { toast(e.message || String(e)); console.error(e); } finally { $('#busy').hidden = true; }
+}
+function modal(title, bodyHTML, buttons) {
+  return new Promise(res => {
+    const root = $('#modalRoot'); root.innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div>${bodyHTML}</div><div class="row" style="justify-content:flex-end">${buttons.map((b, i) => `<button class="btn ${b.pri ? 'pri' : ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div></div>`;
+    $$('button', root).forEach(b => b.onclick = () => { const v = buttons[+b.dataset.i].value; const inputs = {}; $$('[data-mf]', root).forEach(i => inputs[i.dataset.mf] = (i.type === 'checkbox' || i.type === 'radio') ? i.checked : i.value); root.innerHTML = ''; res({ value: v, inputs }); });
+    const f = $('input,select,button', root); if (f) f.focus();
+  });
+}
+async function saveFile(name, data) {
+  try {
+    if (view.dl) { await view.dl.save({ filename: name, data }); toast('Saved ' + name); return; }
+    const blob = data instanceof Blob ? data : new Blob([data]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) { if (e && e.code === 'declined') return; toast('Could not save: ' + (e.message || e.code || e)); }
+}
+function dataUriToBlob(u) { const [h, b] = u.split(','), mime = h.match(/:(.*?);/)[1], bin = atob(b), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: mime }); }
+const strip = o => JSON.parse(JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v));
+function stamp() { const s = JSON.stringify([S.elements.map(e => ({ ...e, x: 0, y: 0, w: 0, h: 0, conf: 0 })), S.lines, S.defaults, S.fluids]); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
+
+/* ================= persistence ================= */
+function saveLib() { try { localStorage.setItem('pidstudio.lib', JSON.stringify(view.lib)); } catch {} }
+function loadLib() { try { const j = JSON.parse(localStorage.getItem('pidstudio.lib') || 'null'); if (j) view.lib = { exemplars: j.exemplars || [], useStarter: j.useStarter !== false }; } catch {} }
+function autosave() { try { localStorage.setItem('pidstudio.project', JSON.stringify(strip({ ...S, example: S.example }))); } catch {} }
+
+/* ================= refresh pipeline ================= */
+function touch() { if (S.issued) { S.issued = false; toast('Edited after issue: status is back to draft.'); } S.example = S.example && false; autosave(); refresh({ side: false }); }
+function refresh(o = {}) {
+  view.findings = runRules();
+  $('#projName').textContent = S.project.name + (S.example ? '' : '');
+  renderSteps(); renderBadges();
+  renderSketchOverlay(); renderDrawing();
+  if (o.side !== false) renderSide();
+}
+function counts() { const f = view.findings; return { err: f.filter(x => x.sev === 'ERROR').length, warn: f.filter(x => x.sev === 'WARN').length, q: f.filter(x => x.sev === 'QUESTION').length }; }
+function unknowns() { return S.elements.filter(e => e.type === 'unknown'); }
+function lowConf() { return S.elements.filter(e => e.type !== 'unknown' && has(e.conf) && +e.conf < 0.7 && !e.confirmed); }
+function renderBadges() {
+  const c = counts(), u = unknowns().length + lowConf().length, m = missingItems().length;
+  const set = (id, txt, cls) => { const el = $(id); el.textContent = txt; el.className = 'bdg ' + (cls || ''); };
+  set('#bSym', u ? u : '', u ? 'err' : ''); set('#bData', m ? m : '', m ? 'warn' : '');
+  set('#bChk', c.err ? c.err : (c.warn ? c.warn : ''), c.err ? 'err' : 'warn');
+}
+function renderSteps() {
+  const hasImg = !!view.base, recog = S.elements.length > 0 && !S.example, conf = recog && !unknowns().length && !lowConf().length;
+  const data = S.elements.length > 0 && missingItems().length === 0, c = counts();
+  const checked = !!view.aiReview && c.err === 0;
+  const st = [['Sketch', hasImg], ['Recognise', recog], ['Confirm symbols', conf], ['Add data', data], ['Check', checked], ['Issue', S.issued]];
+  let cur = st.findIndex(s => !s[1]);
+  $('#steps').innerHTML = st.map((s, i) => `<li class="${s[1] ? 'done' : i === cur ? 'cur' : ''}">${esc(s[0])}</li>`).join('');
+}
+
+/* ================= sketch viewer ================= */
+function setImageFrom(src) {
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    view.base = c; view.imgW = c.width; view.imgH = c.height;
+    view.ink = document.createElement('canvas'); view.ink.width = c.width; view.ink.height = c.height;
+    view.skAuto = true; layoutSketchStage(); refresh({ side: true });
+    toast('Sketch loaded. Auto-trim and Crop remove OneNote margins; then press Recognise sketch.');
+  };
+  img.onerror = () => toast('That file could not be read as an image.');
+  img.src = src;
+}
+function setImageFile(f) { if (!f || !f.type.startsWith('image/')) return; const r = new FileReader(); r.onload = () => setImageFrom(r.result); r.readAsDataURL(f); }
+function layoutSketchStage() {
+  const stg = $('#skStage'), emp = $('#skEmpty');
+  if (!view.base) { stg.hidden = true; emp.hidden = false; return; }
+  emp.hidden = true; stg.hidden = false;
+  const v = $('#skViewer');
+  if (view.skAuto) view.zoom = Math.max(.1, Math.min(2, (v.clientWidth - 24) / view.imgW, (v.clientHeight - 24) / view.imgH));
+  stg.style.width = view.imgW * view.zoom + 'px'; stg.style.height = view.imgH * view.zoom + 'px';
+  for (const id of ['skCanvas', 'skInkC']) { const c = $('#' + id); c.width = view.imgW; c.height = view.imgH; }
+  $('#skCanvas').getContext('2d').drawImage(view.base, 0, 0);
+  const ic = $('#skInkC').getContext('2d'); ic.clearRect(0, 0, view.imgW, view.imgH); ic.drawImage(view.ink, 0, 0);
+  $('#skOverlay').setAttribute('viewBox', `0 0 ${view.imgW} ${view.imgH}`);
+}
+function renderSketchOverlay() {
+  if (!view.base) return;
+  $('#skOverlay').innerHTML = sketchOverlay({ selected: view.sel, connectFrom: view.connFrom, findings: view.findings });
+}
+function skZoom(f) { view.skAuto = false; view.zoom = Math.max(.1, Math.min(4, view.zoom * f)); layoutSketchStage(); }
+function cropTo(r) {
+  r = { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), w: Math.round(r.w), h: Math.round(r.h) };
+  r.w = Math.min(r.w, view.imgW - r.x); r.h = Math.min(r.h, view.imgH - r.y);
+  if (r.w < 30 || r.h < 30) return;
+  const mk = src => { const c = document.createElement('canvas'); c.width = r.w; c.height = r.h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, r.w, r.h); g.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return c; };
+  view.base = mk(view.base); view.ink = mk(view.ink); view.imgW = r.w; view.imgH = r.h;
+  S.elements.forEach(e => { if (has(e.x)) { e.x -= r.x; e.y -= r.y; } });
+  view.skAuto = true; layoutSketchStage(); refresh({ side: false });
+}
+function autoTrim() {
+  if (!view.base) return;
+  const g = view.base.getContext('2d'), d = g.getImageData(0, 0, view.imgW, view.imgH).data;
+  let x0 = view.imgW, y0 = view.imgH, x1 = 0, y1 = 0;
+  for (let y = 0; y < view.imgH; y += 2) for (let x = 0; x < view.imgW; x += 2) { const i = (y * view.imgW + x) * 4; if (d[i] < 215 || d[i + 1] < 215 || d[i + 2] < 215) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (x1 <= x0) return toast('Nothing to trim.');
+  const p = 24; cropTo({ x: x0 - p, y: y0 - p, w: x1 - x0 + 2 * p, h: y1 - y0 + 2 * p });
+}
+function imgPoint(ev) { const r = $('#skStage').getBoundingClientRect(); return [(ev.clientX - r.left) * view.imgW / r.width, (ev.clientY - r.top) * view.imgH / r.height]; }
+function bindSketch() {
+  const stg = $('#skStage'), ink = $('#skInkC');
+  let drawing = false, last = null, cstart = null;
+  ink.addEventListener('pointerdown', e => { if (!view.pen) return; drawing = true; last = imgPoint(e); ink.setPointerCapture(e.pointerId); });
+  ink.addEventListener('pointermove', e => {
+    if (!drawing) return; const p = imgPoint(e);
+    for (const c of [view.ink, $('#skInkC')]) { const g = c.getContext('2d'); g.strokeStyle = '#e11d1d'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); }
+    last = p;
+  });
+  ink.addEventListener('pointerup', () => drawing = false);
+  stg.addEventListener('pointerdown', e => { if (!view.crop) return; cstart = imgPoint(e); stg.setPointerCapture(e.pointerId); });
+  stg.addEventListener('pointermove', e => {
+    if (!view.crop || !cstart) return; const p = imgPoint(e), k = view.zoom, b = $('#cropBox');
+    b.hidden = false; b.style.left = Math.min(cstart[0], p[0]) * k + 'px'; b.style.top = Math.min(cstart[1], p[1]) * k + 'px'; b.style.width = Math.abs(p[0] - cstart[0]) * k + 'px'; b.style.height = Math.abs(p[1] - cstart[1]) * k + 'px';
+  });
+  stg.addEventListener('pointerup', e => {
+    if (!view.crop || !cstart) return; const p = imgPoint(e); $('#cropBox').hidden = true;
+    const r = { x: Math.min(cstart[0], p[0]), y: Math.min(cstart[1], p[1]), w: Math.abs(p[0] - cstart[0]), h: Math.abs(p[1] - cstart[1]) }; cstart = null;
+    setMode('crop', false); cropTo(r);
+  });
+  $('#skOverlay').addEventListener('click', e => pick(e));
+  const v = $('#skViewer');
+  v.addEventListener('dragover', e => { e.preventDefault(); v.classList.add('drag'); });
+  v.addEventListener('dragleave', () => v.classList.remove('drag'));
+  v.addEventListener('drop', e => { e.preventDefault(); v.classList.remove('drag'); setImageFile(e.dataTransfer.files[0]); });
+  document.addEventListener('paste', e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); setImageFile(it.getAsFile()); } });
+  $('#fileIn').addEventListener('change', e => { setImageFile(e.target.files[0]); e.target.value = ''; });
+  $('#tTrim').onclick = autoTrim;
+  $('#tInk').onclick = () => { if (!view.ink) return; view.ink.getContext('2d').clearRect(0, 0, view.imgW, view.imgH); layoutSketchStage(); };
+  $('#tClear').onclick = clearSketch;
+  $('#tPen').onclick = () => setMode('pen'); $('#tCrop').onclick = () => setMode('crop'); $('#tConn').onclick = () => setMode('conn');
+  $('#skZp').onclick = () => skZoom(1.25); $('#skZm').onclick = () => skZoom(.8); $('#skFit').onclick = () => { view.skAuto = true; layoutSketchStage(); };
+}
+async function clearSketch() {
+  if (!view.base && !S.elements.length) return toast('Nothing to clear.');
+  const r = await modal('Clear the sketch?', `<p>Use this when the layout or isometric looks wrong, or after a last-minute change: clear it, paste the revised sketch, and press Recognise sketch again.</p>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="cs" data-mf="keep" checked> <span><b>Clear the sketch image and pen marks only.</b> Keep the P&amp;ID, the data you entered and the AI review.</span></label><br>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="cs" data-mf="wipe"> <span><b>Clear the sketch and the P&amp;ID built from it.</b> Project details, fluids and defaults are kept; items, lines and the AI review are removed.</span></label>`,
+    [{ label: 'Cancel', value: false }, { label: 'Clear', value: true, pri: true }]);
+  if (!r.value) return;
+  setMode('pen', false);
+  view.base = null; view.ink = null; view.imgW = view.imgH = 0;
+  if (r.inputs.wipe) { const k = [S.project, S.fluids, S.defaults, S.custom]; S = newState(); [S.project, S.fluids, S.defaults, S.custom] = k; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; autosave(); }
+  else if (S.elements.some(e => has(e.x))) toast('Sketch cleared. The P&ID keeps your sketch layout; choose Auto layout to rearrange it.');
+  layoutSketchStage(); refresh({ side: true });
+}
+function setMode(m, on) {
+  const cur = view[m]; const next = on === undefined ? !cur : on;
+  view.pen = view.crop = view.conn = false; view.connFrom = null; view[m] = next;
+  $('#tPen').classList.toggle('on', view.pen); $('#tCrop').classList.toggle('on', view.crop); $('#tConn').classList.toggle('on', view.conn);
+  $('#skInkC').classList.toggle('pen', view.pen); $('#skStage').classList.toggle('cropping', view.crop);
+  $('#skOverlay').classList.toggle('nopt', view.crop || view.pen);
+  if (next && m === 'conn') toast('Connect: click the upstream item, then the downstream item.');
+  renderSketchOverlay();
+}
+
+/* selection (shared by sketch + drawings) */
+function pick(ev) {
+  const g = ev.target.closest('[data-id]'); if (!g) return;
+  const id = g.dataset.id;
+  if (view.conn) {
+    if (!E(id)) return;
+    if (!view.connFrom) { view.connFrom = id; renderSketchOverlay(); toast(`From ${id}. Now click the downstream item.`); return; }
+    if (view.connFrom !== id) { addLine(view.connFrom, id); }
+    view.connFrom = null; return;
+  }
+  select(id);
+}
+function select(id) { view.sel = id; view.tab = 'item'; renderSketchOverlay(); renderDrawing(); renderSide(); }
+function addLine(a, b) {
+  if (S.lines.some(l => l.from === a && l.to === b)) return toast('That line already exists.');
+  const id = nextLineId(); S.lines.push({ id, from: a, to: b }); touch(); renderSide(); toast(`Added ${id}: ${a} → ${b}`);
+}
+
+/* ================= drawing viewer ================= */
+function renderDrawing() {
+  const v = $('#drViewer'), st = $('#drStage');
+  const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, findings: view.findings, selected: view.sel });
+  view.drawing = r; st.innerHTML = r.svg;
+  if (view.drAuto) view.drZoom = Math.max(.2, Math.min(1.3, (v.clientWidth - 16) / r.w, (v.clientHeight - 16) / r.h));
+  st.style.width = r.w * view.drZoom + 'px';
+  const iso = view.dtab === 'iso';
+  $('#lblLayout').hidden = iso; $('#lblScale').hidden = !iso;
+  ['lblRot', 'lblTilt', 'btnIsoReset', 'btnPlan'].forEach(id => $('#' + id).hidden = !iso);
+  st.classList.toggle('iso', iso);
+  $('#rngYaw').value = Math.round(ISO.yaw); $('#outYaw').textContent = Math.round(ISO.yaw) + '°'; $('#rngPitch').value = Math.round(ISO.pitch); $('#outPitch').textContent = Math.round(ISO.pitch) + '°';
+}
+function bindDrawing() {
+  const stg = $('#drStage');
+  stg.addEventListener('click', e => { if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
+  stg.addEventListener('click', pick);
+  let drag = null, raf = 0;
+  const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderDrawing(); }); };
+  stg.addEventListener('pointerdown', e => { if (view.dtab !== 'iso' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, yaw: ISO.yaw, pitch: ISO.pitch, moved: false }; });
+  window.addEventListener('pointermove', e => {
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return; drag.moved = true;
+    ISO.yaw = (((drag.yaw + dx * 0.5) % 360) + 360) % 360; ISO.pitch = Math.max(0, Math.min(90, drag.pitch + dy * 0.3)); redraw();
+  });
+  window.addEventListener('pointerup', () => { if (drag && drag.moved) view.noClick = true; drag = null; });
+  $('#rngYaw').oninput = e => { ISO.yaw = +e.target.value; renderDrawing(); };
+  $('#rngPitch').oninput = e => { ISO.pitch = +e.target.value; renderDrawing(); };
+  $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
+  $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
+  $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; renderDrawing(); });
+  $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
+  $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
+  $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
+  $('#btnExpand').onclick = e => { const on = $('.left').classList.toggle('exp'); e.target.textContent = on ? 'Show sketch' : 'Full height'; view.drAuto = true; setTimeout(renderDrawing, 30); };
+  $('#drZp').onclick = () => { view.drAuto = false; view.drZoom *= 1.25; renderDrawing(); };
+  $('#drZm').onclick = () => { view.drAuto = false; view.drZoom *= .8; renderDrawing(); };
+  $('#drFit').onclick = () => { view.drAuto = true; renderDrawing(); };
+  $('#btnSvg').onclick = () => saveFile(`${S.project.drawing_no}_${view.dtab === 'pid' ? 'PID' : 'ISO'}_rev${S.project.revision}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + view.drawing.svg);
+  window.addEventListener('resize', () => { if (view.skAuto) layoutSketchStage(); if (view.drAuto) renderDrawing(); });
+}
+
+/* ================= side tabs ================= */
+function renderSide() {
+  $$('#sideTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === view.tab));
+  const b = $('#sideBody');
+  b.innerHTML = ({ symbols: tabSymbols, item: tabItem, data: tabData, checks: tabChecks, lists: tabLists, library: tabLibrary }[view.tab])();
+  if (view.tab === 'library') initPad();
+}
+const optHTML = (list, cur, blank) => `<option value="">${esc(blank ?? '')}</option>` + [...new Set([...list, ...(has(cur) && !list.includes(cur) ? [cur] : [])])].map(o => `<option value="${esc(o)}" ${String(o) === String(cur) ? 'selected' : ''}>${esc(nice(o))}</option>`).join('');
+function fieldHTML(scope, owner, attr) {
+  const d = ATTRS[attr] || { label: attr };
+  const isLine = scope === 'line', val = isLine ? owner[attr] : owner[attr];
+  const inh = isLine ? S.defaults[attr] : undefined;
+  const missing = (isLine ? !has(lget(owner, attr)) : !has(val)) && ((isLine ? LINE_REQ : tdef(owner).req || []).includes(attr));
+  const key = `data-sc="${scope}" data-id="${esc(owner.id)}" data-at="${esc(attr)}"`;
+  const ch = choicesFor(attr, isLine ? null : owner);
+  let input;
+  if (d.type === 'num' && ch.length) input = `<input ${key} class="${missing ? 'miss' : ''}" type="number" step="any" list="dl_${esc(attr)}" value="${esc(val ?? '')}" placeholder="${inh !== undefined ? 'default ' + esc(inh) : ''}"><datalist id="dl_${esc(attr)}">${ch.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  else if (ch.length || ['fluid', 'material', 'vendor', 'subtype', 'style'].includes(attr) && d.choices) input = `<select ${key} class="${missing ? 'miss' : ''}">${optHTML(ch, val, inh !== undefined ? `(default: ${nice(inh)})` : '')}</select>`;
+  else input = `<input ${key} class="${missing ? 'miss' : ''}" type="${d.type === 'num' ? 'number' : 'text'}" step="any" value="${esc(val ?? '')}" placeholder="${inh !== undefined ? 'default ' + esc(inh) : ''}">`;
+  const h = hint(scope, owner, attr);
+  return `<div class="fld"><label>${esc(d.label || attr)}</label>${input}${h ? `<span class="inh">${esc(h.trim())}</span>` : ''}</div>`;
+}
+const typeOptions = cur => `${Object.keys(TYPES).map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(TYPES[k].name)}</option>`).join('')}${Object.entries(S.custom).map(([k, v]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(v.name)} (custom)</option>`).join('')}${cur === 'unknown' ? '<option value="unknown" selected>Unconfirmed</option>' : ''}`;
+
+/* ---- Symbols ---- */
+function cropThumb(e, pad = 14) {
+  if (!view.base || !has(e.x)) return null;
+  const x = Math.max(0, e.x - pad), y = Math.max(0, e.y - pad), w = Math.min(view.imgW - x, e.w + 2 * pad), h = Math.min(view.imgH - y, e.h + 2 * pad);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(view.base, x, y, w, h, 0, 0, c.width, c.height); g.drawImage(view.ink, x, y, w, h, 0, 0, c.width, c.height);
+  return c;
+}
+function tabSymbols() {
+  const unk = unknowns(), low = lowConf();
+  let h = `<div class="sec"><h3>Confirm symbols</h3><p class="hint">${S.elements.length ? 'Red = the AI could not identify it and will ask you. Amber = low confidence. Confirm each before issuing.' : 'Load a sketch and press Recognise sketch, or add elements by hand below.'}</p></div>`;
+  if (S.example) h += `<div class="card warn"><span><span class="ex-tag">EXAMPLE</span> A demo P&amp;ID with deliberate faults is loaded so you can see the drawing, isometric and checks. Paste your own sketch to replace it.</span></div>`;
+  unk.forEach(e => {
+    const c = cropThumb(e), url = c ? c.toDataURL('image/png') : '';
+    const sug = e.suggest || (TYPES[e.best_guess] ? e.best_guess : '');
+    h += `<div class="card err" data-card="${esc(e.id)}"><div class="row sp"><b class="mono">${esc(e.id)}</b><span class="hint">${esc(e.looks_like || 'unclear drawing')}</span></div>
+      ${url ? `<img class="thumb" src="${url}" alt="Crop of unidentified symbol ${esc(e.id)}">` : ''}
+      <div class="log">${(e.history || []).map(x => `<span><b>${x.role === 'ai' ? 'AI' : 'You'}:</b> ${esc(x.text)}</span>`).join('') || `<span><b>AI:</b> ${esc(e.question || 'What is this symbol?')}</span>`}</div>
+      <textarea class="in" data-uans="${esc(e.id)}" placeholder="Answer the question, e.g. 'strainer, sits before the pump suction'" rows="2"></textarea>
+      <div class="row"><button class="btn sm" data-act="askAI" data-id="${esc(e.id)}">Reply to AI</button>
+        <select class="in grow" data-utype="${esc(e.id)}" aria-label="Symbol type"><option value="">Choose type…</option>${typeOptions(sug)}<option value="__new">New symbol type…</option></select></div>
+      <div class="row" data-newwrap="${esc(e.id)}" hidden><input class="in grow" data-nname="${esc(e.id)}" placeholder="Name, e.g. Strainer"><input class="in" style="width:70px" data-npre="${esc(e.id)}" placeholder="Tag, e.g. STR"><label class="chk"><input type="checkbox" data-ninl="${esc(e.id)}" checked> in-line</label></div>
+      <div class="row sp"><label class="chk"><input type="checkbox" data-remember="${esc(e.id)}" checked> Remember how I draw this</label><span class="row"><button class="btn sm danger" data-act="delEl" data-id="${esc(e.id)}">Delete</button><button class="btn sm pri" data-act="confirmUnk" data-id="${esc(e.id)}">Confirm</button></span></div></div>`;
+  });
+  if (low.length) {
+    h += `<div class="sec"><h3>Low confidence</h3>` + low.map(e => `<div class="card warn"><div class="row sp"><span><b class="mono">${esc(e.id)}</b> ${esc(tdef(e).name)} <span class="hint">${Math.round(e.conf * 100)}%</span></span><span class="row"><button class="btn sm" data-act="sel" data-id="${esc(e.id)}">Look</button><button class="btn sm pri" data-act="okEl" data-id="${esc(e.id)}">It is right</button></span></div></div>`).join('') + '</div>';
+  }
+  h += `<div class="sec"><h3>All items <span class="hint">${S.elements.length}</span></h3><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Type</th><th>Conf.</th></tr></thead><tbody>${S.elements.map(e => `<tr class="hit" data-act="sel" data-id="${esc(e.id)}"><td class="n">${esc(e.id)}</td><td>${esc(tdef(e).name)}</td><td class="n">${has(e.conf) ? Math.round(e.conf * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  h += `<div class="sec"><h3>Add by hand</h3><div class="row"><select class="in grow" id="addType">${typeOptions('')}</select><button class="btn sm" data-act="addEl">Add item</button></div></div>`;
+  return h;
+}
+
+/* ---- Item ---- */
+function tabItem() {
+  const id = view.sel, e = E(id), l = S.lines.find(x => x.id === id);
+  if (!e && !l) return `<p class="hint">Click a symbol or a line in the sketch or the drawing to edit it here.</p>`;
+  if (e) {
+    const t = tdef(e), fields = [...(t.req || []), ...(OPTIONAL[e.type] || [])].filter((a, i, arr) => arr.indexOf(a) === i);
+    const o = outs(id), i = ins(id);
+    let h = `<div class="sec"><h3>${esc(id)} <span class="hint">${esc(t.name)}</span></h3>
+      <div class="fld"><label>Type</label><select data-sc="etype" data-id="${esc(id)}">${typeOptions(e.type)}</select></div>
+      ${e.handwritten ? `<p class="hint">Handwritten tag on sketch: ${esc(e.handwritten)}</p>` : ''}${e.note ? `<p class="hint">AI note: ${esc(e.note)}</p>` : ''}
+      ${has(e.conf) && !e.confirmed && e.type !== 'unknown' ? `<div class="row"><span class="hint">Recognition confidence ${Math.round(e.conf * 100)}%</span><button class="btn sm" data-act="okEl" data-id="${esc(id)}">Confirm symbol</button></div>` : ''}</div>
+      <div class="sec"><h3>Data</h3>${fields.map(a => fieldHTML('element', e, a)).join('') || '<p class="hint">No data needed for this item.</p>'}`;
+    if (e.type === 'bend') h += `<div class="fld"><label>P&amp;ID turn</label><select data-sc="element" data-id="${esc(id)}" data-at="turn">${optHTML(['down', 'up', 'left', 'right'], e.turn, '(auto)')}</select></div><div class="fld"><label>Iso turn</label><select data-sc="element" data-id="${esc(id)}" data-at="turn3">${optHTML(['E', 'W', 'N', 'S', 'U', 'D'], e.turn3, '(auto)')}</select></div>`;
+    h += `</div><div class="sec"><h3>Connections</h3>
+      ${[...i.map(x => ['in', x]), ...o.map(x => ['out', x])].map(([d, x]) => `<div class="row sp"><span class="mono">${d === 'in' ? '←' : '→'} ${esc(x.id)}</span><span class="hint">${esc(d === 'in' ? x.from : x.to)}</span><button class="btn sm" data-act="sel" data-id="${esc(x.id)}">Edit line</button></div>`).join('') || '<p class="hint">Not connected.</p>'}
+      <div class="row"><select class="in grow" id="newLineTo">${S.elements.filter(x => x.id !== id).map(x => `<option value="${esc(x.id)}">${esc(x.id)} ${esc(tdef(x).name)}</option>`).join('')}</select><button class="btn sm" data-act="lineTo" data-id="${esc(id)}">Add line to</button></div></div>
+      <div class="row"><button class="btn sm danger" data-act="delEl" data-id="${esc(id)}">Delete item</button></div>`;
+    return h;
+  }
+  const els = S.elements.map(x => x.id);
+  return `<div class="sec"><h3>${esc(id)} <span class="hint">pipe line</span></h3>
+    <div class="fld"><label>From</label><select data-sc="lfrom" data-id="${esc(id)}">${els.map(x => `<option ${x === l.from ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div class="fld"><label>To</label><select data-sc="lto" data-id="${esc(id)}">${els.map(x => `<option ${x === l.to ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    ${l.flow_dir_assumed ? `<p class="hint">The sketch had no flow arrow here; direction was assumed. Check it.</p>` : ''}${l.note ? `<p class="hint">Handwriting on the sketch: ${esc(l.note)}</p>` : ''}</div>
+    <div class="sec"><h3>Data</h3>${LINE_REQ.map(a => fieldHTML('line', l, a)).join('')}
+    <div class="fld"><label>Pipe ID (mm)</label><input type="number" step="any" data-sc="line" data-id="${esc(id)}" data-at="id_mm" value="${esc(l.id_mm ?? '')}" placeholder="defaults to DN"></div>
+    <div class="fld"><label>UV protection</label><select data-sc="line" data-id="${esc(id)}" data-at="uv_protection">${optHTML(['yes'], l.uv_protection, 'none')}</select></div></div>
+    <div class="sec"><h3>Drawing direction</h3>
+    <div class="fld"><label>P&amp;ID branch</label><select data-sc="line" data-id="${esc(id)}" data-at="branch">${optHTML(['up', 'down', 'left', 'right'], l.branch, '(auto)')}</select></div>
+    <div class="fld"><label>Iso direction</label><select data-sc="line" data-id="${esc(id)}" data-at="dir3">${optHTML(['E', 'W', 'N', 'S', 'U', 'D'], l.dir3, '(auto)')}</select></div>
+    <p class="hint">Isometric: E/W east-west, N/S north-south in plan, U/D up/down. Use it to show a vertical drop or a rise.</p></div>
+    <div class="row"><button class="btn sm danger" data-act="delLine" data-id="${esc(id)}">Delete line</button></div>`;
+}
+
+/* ---- Data ---- */
+function tabData() {
+  const P = S.project, items = missingItems();
+  const pf = (k, lbl) => `<div class="fld"><label>${lbl}</label><input data-sc="project" data-at="${k}" value="${esc(P[k] ?? '')}"></div>`;
+  let h = `<div class="sec"><h3>Project</h3>${pf('name', 'Title')}${pf('drawing_no', 'Drawing no.')}${pf('revision', 'Revision')}${pf('site', 'Site')}</div>
+  <div class="sec"><h3>Watermark</h3><p class="hint">Shown diagonally on the P&ID, isometric and SVG downloads. Leave the second line blank to hide it.</p>
+  <div class="fld"><label>Main stamp</label><input data-sc="project" data-at="stamp" placeholder="DRAFT MODEL" value="${esc(P.stamp ?? '')}"></div>
+  <div class="fld"><label>Second line</label><input data-sc="project" data-at="stamp_sub" value="${esc(P.stamp_sub ?? 'NOT FINAL - NOT FOR CONSTRUCTION OR PROCUREMENT')}"></div></div>
+  <div class="sec"><h3>Fluids</h3><p class="hint">Define the fluid once; lines pick it from a list. Salinity drives the material checks.</p>
+  ${Object.entries(S.fluids).map(([k, f]) => `<div class="card"><div class="row sp"><b class="mono">${esc(k)}</b><button class="btn sm danger" data-act="delFluid" data-id="${esc(k)}">Remove</button></div>
+    <div class="fld"><label>Preset</label><select data-sc="fluid" data-id="${esc(k)}" data-at="preset">${optHTML(Object.keys(REF.fluidPresets), f.preset, '(custom)')}</select></div>
+    <div class="fld"><label>Name</label><input data-sc="fluid" data-id="${esc(k)}" data-at="name" value="${esc(f.name ?? REF.fluidPresets[f.preset]?.name ?? '')}"></div>
+    <div class="fld"><label>Salinity</label><select data-sc="fluid" data-id="${esc(k)}" data-at="salinity">${optHTML(Object.keys(REF.salIndex), f.salinity, REF.fluidPresets[f.preset]?.salinity ? `(preset: ${REF.fluidPresets[f.preset].salinity})` : '')}</select></div>
+    <div class="fld"><label>Temp (°C)</label><input type="number" step="any" data-sc="fluid" data-id="${esc(k)}" data-at="temp_c" value="${esc(f.temp_c ?? '')}"></div></div>`).join('')}
+  <button class="btn sm" data-act="addFluid">Add fluid</button></div>
+  <div class="sec"><h3>Defaults for all lines</h3><p class="hint">A line only needs a value when it differs from these.</p>
+  ${['fluid', 'material', 'pressure_class', 'installation', 'design_temp_c'].map(a => { const d = ATTRS[a], ch = choicesFor(a, null); return `<div class="fld"><label>${esc(d.label)}</label>${ch.length ? `<select data-sc="defaults" data-at="${a}">${optHTML(ch, S.defaults[a], '')}</select>` : `<input data-sc="defaults" data-at="${a}" type="${d.type === 'num' ? 'number' : 'text'}" step="any" value="${esc(S.defaults[a] ?? '')}">`}</div>`; }).join('')}</div>
+  <div class="sec"><h3>Open data items <span class="hint">${items.length}</span></h3>`;
+  if (!items.length) h += `<p class="hint">Nothing missing.</p>`;
+  const by = {}; items.forEach(i => (by[i.target] = by[i.target] || []).push(i));
+  Object.entries(by).slice(0, 25).forEach(([t, arr]) => {
+    const e = E(t), l = S.lines.find(x => x.id === t), owner = e || l;
+    h += `<div class="card"><div class="row sp"><b class="mono">${esc(t)}</b><button class="btn sm" data-act="sel" data-id="${esc(t)}">Open</button></div>${arr.map(i => fieldHTML(i.scope, owner, i.attr)).join('')}</div>`;
+  });
+  if (Object.keys(by).length > 25) h += `<p class="hint">${Object.keys(by).length - 25} more items. Fill defaults above or open items one by one.</p>`;
+  return h + '</div>';
+}
+
+/* ---- Checks ---- */
+function tabChecks() {
+  const c = counts(), f = view.findings, r = view.aiReview, stale = r && r.stamp !== stamp();
+  const shown = view.fchip === 'ALL' ? f : f.filter(x => x.sev === view.fchip);
+  let h = `<div class="sec"><h3>Rule checks <span class="hint">live</span></h3><div class="chips">${[['ALL', `All ${f.length}`], ['ERROR', `Errors ${c.err}`], ['WARN', `Warnings ${c.warn}`], ['QUESTION', `Questions ${c.q}`]].map(([k, l]) => `<button class="chip ${view.fchip === k ? 'on' : ''}" data-act="chip" data-id="${k}">${l}</button>`).join('')}</div>
+  ${shown.map(x => `<div class="f" data-act="selF" data-id="${esc(x.ids[0] || '')}"><span class="sv ${x.sev}">${x.sev === 'QUESTION' ? 'ASK' : x.sev}</span><span class="tg">${esc(x.target)} · ${esc(x.rule)}</span><span class="ms">${esc(x.msg)}</span></div>`).join('') || '<p class="hint">No findings in this view.</p>'}</div>`;
+  h += `<div class="sec"><h3>AI review <span class="hint">${r ? (stale ? 'out of date' : 'current') : 'not run'}</span></h3>
+    <p class="hint">Claude reviews the whole P&amp;ID for process logic, operability, maintainability and WA site conditions, beyond the rule checks.</p>
+    <div class="row"><button class="btn pri" data-act="aiReview" ${AI.ready() ? '' : 'disabled'}>${r ? 'Run AI review again' : 'Run AI review'}</button>${AI.ready() ? '' : '<span class="hint">AI unavailable here: add an API key under Project → Settings.</span>'}</div>`;
+  if (r) {
+    h += `<div class="banner ${r.verdict === 'ready_to_issue' ? 'ok' : 'draft'}">${r.verdict === 'ready_to_issue' ? 'AI: ready to issue' : 'AI: needs work'}</div><p>${esc(r.summary || '')}</p>`;
+    h += (r.notes || []).map(n => `<div class="f" data-act="selF" data-id="${esc(n.target && n.target !== 'general' ? n.target : '')}"><span class="sv ${esc(n.severity)}">${esc(n.severity)}</span><span class="tg">${esc(n.target || 'general')}</span><span class="ms">${esc(n.message)}</span>${n.suggestion ? `<span class="sg">Suggestion: ${esc(n.suggestion)}</span>` : ''}</div>`).join('');
+  }
+  h += '</div>';
+  const un = unknowns().length, ok = [['No errors in the rule checks', c.err === 0], ['All symbols confirmed', un === 0 && !lowConf().length], ['AI review run' + (stale ? ' (changes since: re-run advised)' : ''), !!r || !AI.ready()], ['All data entered', missingItems().length === 0]];
+  const gate = c.err === 0 && un === 0 && (!!r || !AI.ready());
+  h += `<div class="sec"><h3>Issue for review</h3>${S.issued ? '<div class="banner ok">Issued for review. Editing anything returns it to draft.</div>' : '<div class="banner draft">Draft</div>'}
+    <ul class="checklist">${ok.map(([t, v]) => `<li class="${v ? 'ok' : 'bad'}">${esc(t)}</li>`).join('')}</ul>
+    ${(c.warn || missingItems().length) ? `<label class="chk"><input type="checkbox" id="accept" ${view.accept ? 'checked' : ''}> I accept the remaining ${c.warn} warning(s) and ${missingItems().length} open data item(s) as noted exceptions</label>` : ''}
+    <button class="btn pri" data-act="issue" ${gate && (view.accept || (!c.warn && !missingItems().length)) ? '' : 'disabled'}>${S.issued ? 'Re-issue' : 'Issue for review'}</button>
+    <p class="hint">Issuing stamps the P&amp;ID and isometric "ISSUED FOR REVIEW" so the engineer can check the designers' drawing against it. Use Excel and Download SVG to take the outputs out.</p></div>`;
+  return h;
+}
+
+/* ---- Lists ---- */
+function tabLists() {
+  const L = buildLists(), tabs = [['equipment', 'Equipment'], ['valves', 'Valves'], ['instruments', 'Instruments'], ['lines', 'Lines'], ['mto', 'MTO']];
+  const tbl = o => `<div class="tw"><table class="t"><thead><tr>${o.head.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${o.rows.map(r => `<tr>${r.map(v => `<td class="${typeof v === 'number' ? 'n' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.head.length}" class="hint">Empty</td></tr>`}</tbody></table></div>`;
+  let h = `<div class="row sp"><div class="chips">${tabs.map(([k, l]) => `<button class="chip ${view.listTab === k ? 'on' : ''}" data-act="ltab" data-id="${k}">${l}</button>`).join('')}</div><button class="btn pri sm" data-act="excel">Excel</button></div>`;
+  if (view.listTab === 'mto') h += L.mto.map(s => `<div class="sec"><h3>${esc(s.title)}</h3>${tbl(s)}</div>`).join(''); else h += tbl(L[view.listTab]);
+  return h + `<p class="hint">These are built from the drawing. The Excel file has all of them, plus findings and open items.</p>`;
+}
+
+/* ---- Library ---- */
+function tabLibrary() {
+  return `<div class="sec"><h3>My symbol legend</h3><p class="hint">The AI reads your sketch against your own handwriting. Your starter legend is used until you remove it.</p>
+    <label class="chk"><input type="checkbox" id="useStarter" ${view.lib.useStarter ? 'checked' : ''}> Use starter legend</label><img class="legendimg" src="${LEGEND_DATAURI}" alt="Starter symbol legend: pump, check valve, control valve, isolation valve, pipe, tee, bend, air valve, scour valve, flow direction, flowmeter"></div>
+  <div class="sec"><h3>Teach a symbol</h3><p class="hint">Draw the way you draw it, choose what it is, and save. It is sent to the AI with every recognition. Also saved automatically when you confirm an unknown symbol.</p>
+    <canvas id="pad" width="600" height="300"></canvas>
+    <div class="row"><select class="in grow" id="padType">${typeOptions('')}</select><button class="btn sm" data-act="padClear">Clear</button><button class="btn sm pri" data-act="padSave">Save symbol</button></div></div>
+  <div class="sec"><h3>Saved examples <span class="hint">${view.lib.exemplars.length}</span></h3>
+    ${view.lib.exemplars.map((x, i) => `<div class="ex"><img src="${x.dataUrl}" alt="${esc(x.label)}"><span>${esc(x.label)}</span><button class="btn sm danger" data-act="delEx" data-id="${i}">Remove</button></div>`).join('') || '<p class="hint">None yet.</p>'}</div>`;
+}
+function initPad() {
+  const c = $('#pad'); if (!c) return; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let down = false, last;
+  const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { down = true; last = pt(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (!down) return; const p = pt(e); g.strokeStyle = '#111'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; };
+  c.onpointerup = () => down = false;
+}
+function addExemplar(typeKey, canvas) {
+  const k = 160 / Math.max(canvas.width, canvas.height), t = document.createElement('canvas');
+  t.width = Math.max(1, Math.round(canvas.width * Math.min(1, k))); t.height = Math.max(1, Math.round(canvas.height * Math.min(1, k)));
+  t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height);
+  view.lib.exemplars.push({ label: tdef(typeKey).name, type: typeKey, dataUrl: t.toDataURL('image/png') });
+  if (view.lib.exemplars.length > 24) view.lib.exemplars.shift();
+  saveLib();
+}
+
+/* ================= actions on the model ================= */
+function rename(e, nid) { const old = e.id; S.lines.forEach(l => { if (l.from === old) l.from = nid; if (l.to === old) l.to = nid; }); e.id = nid; if (view.sel === old) view.sel = nid; }
+function retag(e, type) { e.type = type; const pre = tdef(type).prefix; if (!e.id.startsWith(pre + '-')) rename(e, nextTag(type)); }
+function delEl(id) { S.elements = S.elements.filter(e => e.id !== id); S.lines = S.lines.filter(l => l.from !== id && l.to !== id); if (view.sel === id) view.sel = null; }
+const slug = s => 'c_' + String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+function confirmUnknown(id) {
+  const e = E(id), root = $(`[data-card="${CSS.escape(id)}"]`); if (!e || !root) return;
+  let type = $(`[data-utype="${CSS.escape(id)}"]`, root).value;
+  if (!type) return toast('Choose what this symbol is first.');
+  if (type === '__new') {
+    const name = $(`[data-nname="${CSS.escape(id)}"]`, root).value.trim(), pre = $(`[data-npre="${CSS.escape(id)}"]`, root).value.trim().toUpperCase();
+    if (!name || !pre) return toast('Give the new symbol a name and a tag prefix.');
+    type = slug(name); S.custom[type] = { name, prefix: pre, cat: 'custom', inline: $(`[data-ninl="${CSS.escape(id)}"]`, root).checked };
+  }
+  const th = $(`[data-remember="${CSS.escape(id)}"]`, root).checked ? cropThumb(e) : null;
+  retag(e, type); e.confirmed = true; e.conf = 1; ['question', 'looks_like', 'best_guess', 'history', 'suggest'].forEach(k => delete e[k]);
+  if (th) addExemplar(type, th);
+  touch(); renderSide(); toast(`${e.id} confirmed as ${tdef(e).name}.`);
+}
+async function askAI(id) {
+  const e = E(id), root = $(`[data-card="${CSS.escape(id)}"]`), reply = $(`[data-uans="${CSS.escape(id)}"]`, root).value.trim();
+  if (!AI.ready()) return toast('AI is not available here. Choose the type yourself, or add an API key under Project → Settings.');
+  if (!reply) return toast('Type your answer first.');
+  await withBusy('Asking Claude about this symbol…', async () => {
+    e.history = e.history || [{ role: 'ai', text: e.question || 'What is this symbol?' }]; e.history.push({ role: 'eng', text: reply });
+    const th = cropThumb(e, 20), blob = await canvasToBlob(th, .9);
+    const r = await AI.json(symbolFollowupPrompt(e, e.history), [blob]);
+    if (r.type === 'new') { e.history.push({ role: 'ai', text: `This looks like a new symbol type${r.new_name ? ': ' + r.new_name : ''}. ${r.summary || ''}` }); e._newDef = r; }
+    else if (r.type && (TYPES[r.type] || S.custom[r.type]) && (r.confidence ?? 0) >= 0.7) { e.suggest = r.type; e.history.push({ role: 'ai', text: `I think this is: ${tdef(r.type).name}. ${r.summary || ''} Check the type below and press Confirm.` }); }
+    if (r.question) { e.history.push({ role: 'ai', text: r.question }); e.question = r.question; }
+    renderSide();
+  });
+}
+
+/* ---- recognition ---- */
+function parseLineText(t) {
+  const o = {}; t = t || ''; let m;
+  if ((m = t.match(/DN\s*(\d{2,4})/i) || t.match(/(\d{2,4})\s*(?:mm|NB)\b/i))) o.dn = +m[1];
+  if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:L\/s|l\/s|lps)/i))) o.flow_ls = +m[1];
+  if ((m = t.match(/PN\s*(\d+(?:\.\d+)?)/i))) o.pressure_class = +m[1];
+  if ((m = t.match(/(\d+(?:\.\d+)?)\s*m(?![a-z])/i))) o.length_m = +m[1];
+  Object.keys(REF.materials).forEach(k => { if (t.toLowerCase().includes(k.toLowerCase())) o.material = k; });
+  return o;
+}
+function applyRecognition(j) {
+  const keepP = S.project, keepF = S.fluids, keepD = S.defaults, keepC = S.custom;
+  S = newState(); S.project = keepP; S.fluids = keepF; S.defaults = keepD; S.custom = keepC;
+  const map = [];
+  (j.elements || []).forEach(x => {
+    let type = x.type, conf = typeof x.confidence === 'number' ? x.confidence : .5;
+    const bb = (x.bbox || []).map(Number); if (bb.length !== 4 || bb.some(isNaN)) { map.push(null); return; }
+    if (!TYPES[type] && !S.custom[type]) type = 'unknown';
+    else if (conf < .4) { x.best_guess = x.best_guess || type; x.looks_like = x.looks_like || 'low-confidence ' + tdef(type).name; type = 'unknown'; }
+    const e = { id: '', type, x: Math.max(0, bb[0]), y: Math.max(0, bb[1]), w: Math.max(24, bb[2]), h: Math.max(24, bb[3]), conf };
+    e.id = nextTag(type); if (x.subtype && type === 'pump' && TYPES.pump.subtypes.includes(x.subtype)) e.subtype = x.subtype;
+    if (x.tag) e.handwritten = x.tag; if (x.note) e.note = x.note;
+    if (type === 'unknown') { e.looks_like = x.looks_like || 'unclear'; e.best_guess = x.best_guess || undefined; e.question = x.question || 'What is this symbol, and where does the flow enter and leave it?'; e.history = [{ role: 'ai', text: e.question }]; }
+    S.elements.push(e); map.push(e);
+  });
+  (j.lines || []).forEach(x => {
+    const a = map[x.from], b = map[x.to]; if (!a || !b || a === b || S.lines.some(l => l.from === a.id && l.to === b.id)) return;
+    const l = { id: nextLineId(), from: a.id, to: b.id, ...parseLineText(x.text) };
+    if (x.text && !Object.keys(parseLineText(x.text)).length) l.note = x.text;
+    if (x.flow_known === false) l.flow_dir_assumed = true; S.lines.push(l);
+  });
+  S.aiNotes = j.notes || [];
+}
+async function recognise() {
+  if (!view.base) return toast('Load a sketch first: paste it with Ctrl+V or use Open image.');
+  if (!AI.ready()) return toast('AI is not available here. Open this in the Claude app, or add an API key under Project → Settings.');
+  if (S.elements.length && !S.example) {
+    const r = await modal('Replace the current P&ID?', '<p>Recognising again rebuilds the elements and lines from the sketch. Project details, fluids and defaults are kept; data typed into items is replaced.</p>', [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, pri: true }]);
+    if (!r.value) return;
+  }
+  await withBusy('Reading your sketch with Claude. This can take up to a minute…', async () => {
+    const m = document.createElement('canvas'); m.width = view.imgW; m.height = view.imgH; const g = m.getContext('2d'); g.drawImage(view.base, 0, 0); g.drawImage(view.ink, 0, 0);
+    const hasInk = view.ink.getContext('2d').getImageData(0, 0, view.imgW, view.imgH).data.some((v, i) => i % 4 === 3 && v > 0);
+    const blobs = [await canvasToBlob(m)];
+    if (view.lib.useStarter) blobs.push(dataUriToBlob(LEGEND_DATAURI));
+    if (view.lib.exemplars.length) blobs.push(await exemplarSheet(view.lib.exemplars));
+    const j = await AI.json(recognisePrompt(view.imgW, view.imgH, hasInk, blobs.length > 1), blobs);
+    if (!j.elements || !j.elements.length) throw new Error('No symbols were found. Check that the sketch is cropped to the drawing and the lines are dark and clear.');
+    applyRecognition(j);
+    view.sel = null; view.aiReview = null; view.tab = unknowns().length || lowConf().length ? 'symbols' : 'data'; view.layoutMode = 'sketch';
+    $('#selLayout').value = 'sketch'; autosave(); refresh({ side: true });
+    toast(`Found ${S.elements.length} items and ${S.lines.length} lines. ${unknowns().length ? unknowns().length + ' need your confirmation.' : 'Now add the data.'}`);
+  });
+}
+async function aiReview() {
+  if (!AI.ready()) return toast('AI is not available here.');
+  await withBusy('Claude is reviewing the P&ID…', async () => {
+    const els = S.elements.map(e => { const o = { ...e }; ['x', 'y', 'w', 'h', 'conf', 'history', 'question'].forEach(k => delete o[k]); return o; });
+    const lines = S.lines.map(l => { const o = { id: l.id, from: l.from, to: l.to }; LINE_REQ.concat(['id_mm', 'uv_protection']).forEach(a => { const v = lget(l, a); if (has(v)) o[a] = v; }); const fl = fluidOf(l); if (fl) o.fluid_detail = { name: fl.name, salinity: fl.salinity, temp_c: fl.temp_c }; return o; });
+    const rule_findings = view.findings.filter(f => f.sev !== 'QUESTION').slice(0, 40).map(f => ({ sev: f.sev, target: f.target, msg: f.msg }));
+    const r = await AI.json(reviewPrompt({ project: S.project, elements: els, lines, rule_findings }));
+    r.stamp = stamp(); view.aiReview = r; view.tab = 'checks'; refresh({ side: true });
+  });
+}
+function issue() {
+  S.issued = true; S.project.issued_on = new Date().toISOString().slice(0, 10); autosave(); refresh({ side: true });
+  toast('Issued for review. Download the Excel, P&ID and isometric from the toolbar.');
+}
+function doExcel() {
+  if (typeof XLSX === 'undefined') return toast('The Excel library did not load. Check the connection and reload.');
+  const wb = buildWorkbook(view.findings, view.aiReview && view.aiReview.notes);
+  saveFile(`${S.project.drawing_no}_rev${S.project.revision}_lists.xlsx`, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+}
+
+/* ================= project menu ================= */
+function bindMenu() {
+  const m = $('#projMenu');
+  $('#btnProject').onclick = e => { e.stopPropagation(); m.hidden = !m.hidden; m.innerHTML = ['New blank P&ID|new', 'Load the example|example', 'Save project (.json)|save', 'Open project|open', AI.backend === 'artifact' ? '' : 'Settings (API key)|key'].filter(Boolean).map(s => { const [l, a] = s.split('|'); return `<button data-m="${a}">${l}</button>`; }).join('') + '<input type="file" id="projIn" accept=".json" hidden>'; };
+  document.addEventListener('click', e => { if (!e.target.closest('#projMenu') && e.target.id !== 'btnProject') m.hidden = true; });
+  m.addEventListener('click', async e => {
+    const a = e.target.dataset.m; if (!a) return; m.hidden = true;
+    if (a === 'new') { S = newState(); view.aiReview = null; view.sel = null; refresh({ side: true }); }
+    if (a === 'example') { S = { ...newState(), ...exampleModel(), example: true }; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; refresh({ side: true }); }
+    if (a === 'save') saveFile(`${S.project.drawing_no}_rev${S.project.revision}.pidproject.json`, JSON.stringify({ v: 1, model: strip(S), image: view.base ? view.base.toDataURL('image/jpeg', .85) : null }));
+    if (a === 'open') { const inp = $('#projIn'); inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const j = JSON.parse(r.result); S = { ...newState(), ...j.model }; view.sel = null; view.aiReview = null; if (j.image) setImageFrom(j.image); view.layoutMode = 'sketch'; refresh({ side: true }); } catch { toast('That file is not a project file.'); } }; r.readAsText(f); }; inp.click(); }
+    if (a === 'key') { const r = await modal('API key', '<p>Outside the Claude app, AI calls go straight from your browser to the Anthropic API with your own key. It is kept for this browser session only.</p><input class="in" data-mf="k" type="password" placeholder="sk-ant-…" autocomplete="off">', [{ label: 'Cancel', value: 0 }, { label: 'Save', value: 1, pri: true }]); if (r.value && r.inputs.k) { AI.setKey(r.inputs.k.trim()); toast('Key set for this session.'); renderSide(); } }
+  });
+}
+
+/* ================= side delegation ================= */
+function bindSide() {
+  const b = $('#sideBody');
+  $('#sideTabs').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; view.tab = t.dataset.t; renderSide(); });
+  b.addEventListener('click', async e => {
+    const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
+    if (a === 'sel') select(id);
+    if (a === 'selF') { if (id && (E(id) || S.lines.find(l => l.id === id))) { view.sel = id; renderSketchOverlay(); renderDrawing(); toast('Selected ' + id + ' on the drawings.'); } }
+    if (a === 'chip') { view.fchip = id; renderSide(); }
+    if (a === 'ltab') { view.listTab = id; renderSide(); }
+    if (a === 'okEl') { E(id).confirmed = true; touch(); renderSide(); }
+    if (a === 'delEl') { delEl(id); touch(); renderSide(); }
+    if (a === 'delLine') { S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); }
+    if (a === 'addEl') { const ty = $('#addType').value; const e2 = { id: nextTag(ty), type: ty, confirmed: true }; S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
+    if (a === 'lineTo') { addLine(id, $('#newLineTo').value); }
+    if (a === 'addFluid') { let n = 1; while (S.fluids['F' + n]) n++; S.fluids['F' + n] = { preset: 'raw_fresh', name: REF.fluidPresets.raw_fresh.name }; if (!S.defaults.fluid) S.defaults.fluid = 'F' + n; touch(); renderSide(); }
+    if (a === 'delFluid') { delete S.fluids[id]; touch(); renderSide(); }
+    if (a === 'confirmUnk') confirmUnknown(id);
+    if (a === 'askAI') askAI(id);
+    if (a === 'aiReview') aiReview();
+    if (a === 'issue') issue();
+    if (a === 'excel') doExcel();
+    if (a === 'padClear') initPad();
+    if (a === 'padSave') { const ty = $('#padType').value; if (!ty) return; addExemplar(ty, $('#pad')); initPad(); renderSide(); toast('Symbol saved to your library.'); }
+    if (a === 'delEx') { view.lib.exemplars.splice(+id, 1); saveLib(); renderSide(); }
+  });
+  b.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'accept') { view.accept = t.checked; renderSide(); return; }
+    if (t.id === 'useStarter') { view.lib.useStarter = t.checked; saveLib(); return; }
+    if (t.dataset.utype) { const w = $(`[data-newwrap="${CSS.escape(t.dataset.utype)}"]`); if (w) w.hidden = t.value !== '__new'; return; }
+    const sc = t.dataset.sc; if (!sc) return;
+    const id = t.dataset.id, at = t.dataset.at;
+    let v = t.value; const d = ATTRS[at];
+    if (t.type === 'number' || (d && d.type === 'num' && v !== '')) v = v === '' ? '' : +v;
+    const put = obj => { if (v === '' || v === undefined) delete obj[at]; else obj[at] = v; };
+    if (sc === 'project') S.project[at] = v;
+    else if (sc === 'defaults') put(S.defaults);
+    else if (sc === 'fluid') { put(S.fluids[id]); if (at === 'preset' && v && !S.fluids[id].name) S.fluids[id].name = REF.fluidPresets[v].name; }
+    else if (sc === 'element') put(E(id));
+    else if (sc === 'line') put(S.lines.find(l => l.id === id));
+    else if (sc === 'lfrom') S.lines.find(l => l.id === id).from = v;
+    else if (sc === 'lto') S.lines.find(l => l.id === id).to = v;
+    else if (sc === 'etype') { retag(E(id), v); touch(); renderSide(); return; }
+    if (sc === 'fluid' || sc === 'defaults') { touch(); renderSide(); return; }
+    touch();
+    t.classList.remove('miss');
+  });
+}
+
+/* ================= init ================= */
+async function init() {
+  loadLib();
+  let restored = false;
+  try { const j = JSON.parse(localStorage.getItem('pidstudio.project') || 'null'); if (j && j.elements && j.elements.length && !j.example) { S = { ...newState(), ...j }; restored = true; } } catch {}
+  if (!S) { S = { ...newState(), ...exampleModel(), example: true }; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; }
+  bindSketch(); bindDrawing(); bindSide(); bindMenu();
+  $('#btnRecognise').onclick = recognise;
+  $('#btnCheck').onclick = () => { view.tab = 'checks'; renderSide(); if (AI.ready()) aiReview(); else toast('Rule checks are live. The AI review needs AI access (Project → Settings).'); };
+  $('#btnExcel').onclick = doExcel;
+  view.tab = S.example ? 'checks' : (restored ? 'data' : 'symbols');
+  refresh({ side: true });
+  if (restored) toast('Restored your last project from this browser.');
+  AI.init().then(b => { if (!b) $('#btnRecognise').title = 'AI unavailable here: add an API key under Project → Settings'; renderSide(); });
+  try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { if (d) view.dl = d; }).catch(() => {}); } catch {}
+}
+document.addEventListener('DOMContentLoaded', init);
