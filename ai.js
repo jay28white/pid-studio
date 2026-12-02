@@ -55,8 +55,8 @@ const TYPE_GUIDE = `Symbol types (use these exact keys):
 - isolation_valve: bow-tie between two vertical bars (|><|)
 - tee: a T junction of pipe lines
 - bend: a 90 degree corner of pipe
-- air_valve: a stem with a dome/hat on top, off the main pipe
-- scour_valve: a branch off the pipe with a valve and an arrow at its end
+- air_valve: UPDATED drawing: a horizontal bar with a tick at each end (the flange), a coiled/zig-zag stem standing on it and a small triangle on top, off the main pipe (see the 'updated symbols' image)
+- scour_valve: UPDATED drawing: a horizontal bar with a tick at each end (the flange) and a single line running off diagonally from it to a small arrow/outlet mark (drain), off the main pipe (see the 'updated symbols' image)
 - flowmeter: a small rectangle on the pipe containing a wave/M
 - tank: a rectangle or cylinder drawn as a storage vessel
 - terminal: a boundary point such as a source, sink, drain or tie-in
@@ -64,7 +64,7 @@ Pipes are plain lines (NOT elements). A flow-direction arrow on a pipe sets that
 
 function recognisePrompt(w, h, hasInk, hasLegend) {
   return `You are reading an engineer's HAND-DRAWN P&ID sketch for a mining / water conveyance system in Western Australia.
-IMAGE 1 is the sketch (${w} x ${h} px).${hasLegend ? ' The following image(s) are the engineer\'s OWN symbol legend and example symbols with labels: match the sketch to THEIR handwriting, not generic ISA symbols.' : ''}${hasInk ? ' Red freehand marks on image 1 are the engineer\'s corrections or notes: obey them.' : ''}
+IMAGE 1 is the sketch (${w} x ${h} px).${hasLegend ? ' The following image(s) are the engineer\'s OWN symbol legend and example symbols with labels: match the sketch to THEIR handwriting, not generic ISA symbols. One image shows the engineer\'s UPDATED air valve and scour valve; these two drawings replace the older versions of those symbols in the legend.' : ''}${hasInk ? ' Red freehand marks on image 1 are the engineer\'s corrections or notes: obey them.' : ''}
 
 ${TYPE_GUIDE}
 

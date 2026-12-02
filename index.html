@@ -6,12 +6,12 @@
 <title>Sketch to P&ID Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261202c">
+<link rel="stylesheet" href="style.css?v=20261203a">
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-02c</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-03a</span></div>
     <ol class="steps" id="steps" aria-label="Workflow"></ol>
     <div class="actions">
       <button class="btn pri" id="btnRecognise" title="Read the sketch with Claude and build a draft P&amp;ID">Recognise sketch</button>
@@ -63,6 +63,7 @@
             <label class="sel" id="lblRot" hidden>Rotate <input type="range" id="rngYaw" min="0" max="360" step="1" value="45" aria-label="Rotate view 0 to 360 degrees"><output id="outYaw">45°</output></label>
             <label class="sel" id="lblTilt" hidden>Tilt <input type="range" id="rngPitch" min="0" max="90" step="1" value="35" aria-label="Tilt view from elevation to plan"><output id="outPitch">35°</output></label>
             <button class="btn sm" id="btnIsoReset" hidden title="True isometric view">Reset view</button><button class="btn sm" id="btnPlan" hidden title="Look straight down">Plan</button>
+            <span class="markbar" id="flowBar" hidden><button class="btn sm pri" id="btnPlay" title="Show water flowing from the source tank, through the pump, to the discharge tank">&#9654; Play flow</button><button class="btn sm" id="btnFlowReset" title="Stop and reset the animation">&#9632; Reset</button><select class="in" id="selFlowSpd" aria-label="Animation speed"><option value=".5">Slow</option><option value="1" selected>Normal</option><option value="2">Fast</option></select></span>
             <label class="chk"><input type="checkbox" id="chkDots" checked> Findings</label>
             <span class="zoom"><button class="btn sm" id="drZm" aria-label="Zoom out">−</button><button class="btn sm" id="drFit">Fit</button><button class="btn sm" id="drZp" aria-label="Zoom in">+</button></span>
             <span class="markbar"><button class="btn sm" id="btnMark" aria-pressed="false" title="Draw corrections on the drawing with the pen">Mark up</button><span id="markTools" hidden><button class="btn sm on" id="mkPen">Pen</button><button class="btn sm" id="mkErase">Eraser</button><button class="btn sm" id="mkUndo">Undo</button><button class="btn sm" id="mkClear">Clear marks</button><button class="btn sm pri" id="mkApply" title="The AI reads your red corrections and proposes changes you can accept">Apply corrections</button></span></span>
@@ -94,12 +95,12 @@
 <div id="projMenu" class="menu" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="legend.js?v=20261202c"></script>
-<script src="data.js?v=20261202c"></script>
-<script src="model.js?v=20261202c"></script>
-<script src="layout.js?v=20261202c"></script>
-<script src="render.js?v=20261202c"></script>
-<script src="ai.js?v=20261202c"></script>
-<script src="app.js?v=20261202c"></script>
+<script src="legend.js?v=20261203a"></script>
+<script src="data.js?v=20261203a"></script>
+<script src="model.js?v=20261203a"></script>
+<script src="layout.js?v=20261203a"></script>
+<script src="render.js?v=20261203a"></script>
+<script src="ai.js?v=20261203a"></script>
+<script src="app.js?v=20261203a"></script>
 </body>
 </html>

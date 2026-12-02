@@ -214,9 +214,56 @@ function addLine(a, b) {
 }
 
 /* ================= drawing viewer ================= */
+
+/* ================= Play: water flowing through the isometric ================= */
+const flow = { mode: false, playing: false, t: 0, last: 0, raf: 0, speed: 1, refs: null };
+const FLOW_SPEED = 170;                                   // drawing units per second at normal speed
+function flowAttach() {
+  if (!flow.mode || view.dtab !== 'iso') { flow.refs = null; return; }
+  const st = $('#drStage'), lines = {};
+  $$('#drStage .water').forEach(w => { lines[w.dataset.wl] = { w, s: st.querySelector(`.sheen[data-wl="${CSS.escape(w.dataset.wl)}"]`), len: w.getTotalLength(), dist: 0 }; });
+  for (let k = 0; k <= S.lines.length; k++) S.lines.forEach(l => { const me = lines[l.id]; if (!me) return; ins(l.from).forEach(u => { const up = lines[u.id]; if (up) me.dist = Math.max(me.dist, up.dist + up.len); }); });
+  const total = Math.max(1, ...Object.values(lines).map(x => x.dist + x.len));
+  flow.refs = { lines, total, tanks: $$('#drStage .tw-body'), tops: $$('#drStage .tw-top'), spins: $$('#drStage .rotpart') };
+  flowFrame();
+}
+function flowFrame() {
+  const R = flow.refs; if (!R) return;
+  const t = flow.t, front = t * FLOW_SPEED, arrive = R.total / FLOW_SPEED;
+  Object.values(R.lines).forEach(o => {
+    const vis = Math.max(0, Math.min(o.len, front - o.dist));
+    o.w.setAttribute('stroke-dasharray', `${vis.toFixed(1)} ${(o.len + 30).toFixed(1)}`);
+    if (o.s) { o.s.setAttribute('opacity', vis >= o.len - .5 ? 1 : 0); o.s.setAttribute('stroke-dashoffset', (-((t * 80) % 26)).toFixed(1)); }
+  });
+  R.tanks.forEach((el, i) => {
+    const role = el.dataset.role, f = role === 'src' ? Math.max(.14, .88 - .03 * t) : role === 'dst' ? Math.min(.92, .12 + Math.max(0, t - arrive) * .03) : .5;
+    const g = tankWaterD(+el.dataset.cx, +el.dataset.cy, f); el.setAttribute('d', g.body); if (R.tops[i]) R.tops[i].setAttribute('cy', g.top);
+  });
+  const th = t * 11;                                      // rad/s: fast enough to read as spinning, slow enough not to strobe
+  R.spins.forEach(el => { const sp = ISO_SPIN[+el.dataset.sp]; if (sp) el.setAttribute('d', spinPath(sp, th)); });
+}
+function flowTick(now) {
+  if (!flow.playing) return;
+  flow.t += Math.min(.05, (now - flow.last) / 1000) * flow.speed; flow.last = now;
+  flowFrame(); flow.raf = requestAnimationFrame(flowTick);
+}
+function flowButtons() { const b = $('#btnPlay'); if (b) b.innerHTML = flow.playing ? '&#10074;&#10074; Pause' : (flow.t > 0 ? '&#9654; Resume' : '&#9654; Play flow'); }
+function flowPlay() {
+  if (view.dtab !== 'iso') return;
+  if (!flow.mode) { flow.mode = true; flow.t = 0; renderDrawing(); }
+  flow.playing = true; flow.last = performance.now(); cancelAnimationFrame(flow.raf); flow.raf = requestAnimationFrame(flowTick); flowButtons();
+}
+function flowPause() { flow.playing = false; cancelAnimationFrame(flow.raf); flowButtons(); }
+function flowReset() { flowPause(); flow.mode = false; flow.t = 0; renderDrawing(); flowButtons(); }
+function bindFlow() {
+  $('#btnPlay').onclick = () => flow.playing ? flowPause() : flowPlay();
+  $('#btnFlowReset').onclick = flowReset;
+  $('#selFlowSpd').onchange = e => { flow.speed = +e.target.value; };
+}
+
 function renderDrawing() {
   const v = $('#drViewer'), st = $('#drStage');
-  const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel });
+  const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
   r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>');
@@ -225,7 +272,8 @@ function renderDrawing() {
   st.style.width = r.w * view.drZoom + 'px';
   const iso = view.dtab === 'iso';
   $('#lblLayout').hidden = iso; $('#lblScale').hidden = !iso;
-  ['lblRot', 'lblTilt', 'btnIsoReset', 'btnPlan'].forEach(id => $('#' + id).hidden = !iso);
+  ['lblRot', 'lblTilt', 'btnIsoReset', 'btnPlan', 'flowBar'].forEach(id => $('#' + id).hidden = !iso);
+  flowAttach();
   st.classList.toggle('iso', iso);
   $('#rngYaw').value = Math.round(ISO.yaw); $('#outYaw').textContent = Math.round(ISO.yaw) + '°'; $('#rngPitch').value = Math.round(ISO.pitch); $('#outPitch').textContent = Math.round(ISO.pitch) + '°';
 }
@@ -400,7 +448,7 @@ function bindDrawing() {
   $('#rngPitch').oninput = e => { ISO.pitch = +e.target.value; renderDrawing(); };
   $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
-  $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; renderDrawing(); updateMarkButtons(); });
+  $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; if (view.dtab !== 'iso') flowPause(); renderDrawing(); updateMarkButtons(); });
   $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
   $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
   $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
@@ -580,7 +628,7 @@ function tabLists() {
 /* ---- Library ---- */
 function tabLibrary() {
   return `<div class="sec"><h3>My symbol legend</h3><p class="hint">The AI reads your sketch against your own handwriting. Your starter legend is used until you remove it.</p>
-    <label class="chk"><input type="checkbox" id="useStarter" ${view.lib.useStarter ? 'checked' : ''}> Use starter legend</label><img class="legendimg" src="${LEGEND_DATAURI}" alt="Starter symbol legend: pump, check valve, control valve, isolation valve, pipe, tee, bend, air valve, scour valve, flow direction, flowmeter"></div>
+    <label class="chk"><input type="checkbox" id="useStarter" ${view.lib.useStarter ? 'checked' : ''}> Use starter legend</label><img class="legendimg" src="${LEGEND_DATAURI}" alt="Starter symbol legend: pump, check valve, control valve, isolation valve, pipe, tee, bend, air valve, scour valve, flow direction, flowmeter"><img class="legendimg" src="${LEGEND_UPDATE_DATAURI}" alt="Updated air valve and scour valve symbols"></div>
   <div class="sec"><h3>Teach a symbol</h3><p class="hint">Draw the way you draw it, choose what it is, and save. It is sent to the AI with every recognition. Also saved automatically when you confirm an unknown symbol.</p>
     <canvas id="pad" width="600" height="300"></canvas>
     <div class="row"><select class="in grow" id="padType">${typeOptions('')}</select><button class="btn sm" data-act="padClear">Clear</button><button class="btn sm pri" data-act="padSave">Save symbol</button></div></div>
@@ -684,7 +732,7 @@ async function recognise() {
     const m = document.createElement('canvas'); m.width = view.imgW; m.height = view.imgH; const g = m.getContext('2d'); g.drawImage(view.base, 0, 0); g.drawImage(view.ink, 0, 0);
     const hasInk = view.ink.getContext('2d').getImageData(0, 0, view.imgW, view.imgH).data.some((v, i) => i % 4 === 3 && v > 0);
     const blobs = [await canvasToBlob(m)];
-    if (view.lib.useStarter) blobs.push(dataUriToBlob(LEGEND_DATAURI));
+    if (view.lib.useStarter) { blobs.push(dataUriToBlob(LEGEND_DATAURI)); blobs.push(dataUriToBlob(LEGEND_UPDATE_DATAURI)); }
     if (view.lib.exemplars.length) blobs.push(await exemplarSheet(view.lib.exemplars));
     const j = await AI.json(recognisePrompt(view.imgW, view.imgH, hasInk, blobs.length > 1), blobs);
     if (!j.elements || !j.elements.length) throw new Error('No symbols were found. Check that the sketch is cropped to the drawing and the lines are dark and clear.');
@@ -789,7 +837,7 @@ async function init() {
   let restored = false;
   try { const j = JSON.parse(localStorage.getItem('pidstudio.project') || 'null'); if (j && j.elements && j.elements.length && !j.example) { S = { ...newState(), ...j }; restored = true; } } catch {}
   if (!S) { S = { ...newState(), ...exampleModel(), example: true }; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; }
-  bindSketch(); bindDrawing(); bindMarkupButtons(); bindSide(); bindMenu();
+  bindSketch(); bindDrawing(); bindMarkupButtons(); bindFlow(); bindSide(); bindMenu();
   $('#btnRecognise').onclick = recognise;
   $('#btnCheck').onclick = () => { view.tab = 'checks'; renderSide(); if (AI.ready()) aiReview(); else toast('Rule checks are live. The AI review needs AI access (Project → Settings).'); };
   $('#btnExcel').onclick = doExcel;

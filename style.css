@@ -178,3 +178,5 @@ polyline.sel-pulse { animation-name: selpulse2; } @keyframes selpulse2 { 0%, 100
 #drStage.marking { cursor: crosshair; touch-action: none; }
 .chg { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .chg small { color: var(--muted); display: block; }
+#selFlowSpd { width: auto; min-width: 0; padding: 4px 8px; font-size: 12.5px; }
+#flowBar { flex-wrap: nowrap; }

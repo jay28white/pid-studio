@@ -3,7 +3,7 @@
 const INK = '#111', PAPER = '#fff', GREY = '#555';
 const STEP = 150;
 const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
-const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 14, scour_valve: 18, terminal: 8 };
+const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 14, scour_valve: 14, terminal: 8 };
 const SEV_COL = { ERROR: '#d62728', WARN: '#e69500' };
 
 /* ---------- watermark: this tool never produces a final model ---------- */
@@ -24,8 +24,10 @@ function symbolSVG(t, sw = 2) {
     case 'isolation_valve': return ln(-14, -10, -14, 10) + ln(14, -10, 14, 10) + `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>`;
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
     case 'flowmeter': return `<rect x="-16" y="-11" width="32" height="22" ${k}/><path d="M-9 0 q4 -8 9 0 t9 0" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
-    case 'air_valve': return ln(-14, 0, 2, 0) + `<path d="M2 -11 A11 11 0 0 1 2 11 Z" ${k}/>`;
-    case 'scour_valve': return `<polygon points="-16,-8 -4,0 -16,8" ${k}/><polygon points="8,-8 -4,0 8,8" ${k}/>` + ln(8, 0, 18, 0) + `<polygon points="12,-4 18,0 12,4" fill="${INK}"/>`;
+    // air valve (engineer's drawing): flange bar with end ticks, a coiled stem, and a small triangle vent on top. Stem runs along +x.
+    case 'air_valve': return `<path d="M-14 -9 L-14 9 M-17 -9 L-11 -9 M-17 9 L-11 9" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-14 0 L-9 -4.5 L-5 4.5 L-1 -4.5 L3 4.5 L7 -4.5 L9 0" fill="none" stroke="${INK}" stroke-width="${sw * .85}" stroke-linejoin="round"/><polygon points="9,-6 21,0 9,6" ${k}/>`;
+    // scour valve (engineer's drawing): flange bar with end ticks and a line running off at an angle to a small discharge arrow
+    case 'scour_valve': return `<path d="M-14 -9 L-14 9 M-17 -9 L-11 -9 M-17 9 L-11 9" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(-14, 0, 8, 10) + `<polygon points="6.5,13.2 9.5,6.8 14,12.5" fill="${INK}"/><line x1="11.4" y1="17" x2="15.5" y2="7.9" stroke="${INK}" stroke-width="${sw * .8}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
     case 'tee': case 'bend': return `<circle r="3" fill="${INK}"/>`;
     case 'tank': return `<rect x="-30" y="-28" width="60" height="56" fill="#eef2fb" stroke="${INK}" stroke-width="${sw}"/>`;
@@ -234,6 +236,25 @@ function box3(c, f, n, L, W, Hh, fill) {
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => { const base = v3.add(c, v3.add(v3.mul(f, i * L / 2), v3.mul(n, j * W / 2))); pts.push(proj(v3.add(base, [0, 0, -Hh / 2])), proj(v3.add(base, [0, 0, Hh / 2]))); top.push(proj(v3.add(base, [0, 0, Hh / 2]))); });
   return polyS(hull2(pts), fill) + polyS(top, '#e3e9f5', INK, 1);
 }
+
+/* ---------- spinning parts (motor stripes, impeller): geometry kept so the Play animation can redraw them every frame ---------- */
+let ISO_SPIN = [];
+function basisOf(a) { const h = Math.abs(a[2]) > .9 ? [1, 0, 0] : [0, 0, 1], u = v3.norm(v3.cross(a, h)); return [u, v3.cross(a, u)]; }
+function spinPath(s, th) {
+  const [u, v] = basisOf(s.axis), V = viewVec(), P2 = q => proj(q).map(n => n.toFixed(1)).join(' ');
+  let d = '';
+  for (let j = 0; j < s.n; j++) {
+    const a = th + j * 2 * Math.PI / s.n, rad = v3.add(v3.mul(u, Math.cos(a)), v3.mul(v, Math.sin(a)));
+    if (s.kind === 'stripes') {
+      if (rad[0] * V[0] + rad[1] * V[1] + rad[2] * V[2] <= .08) continue;            // only the half facing the viewer
+      const p0 = v3.add(s.c, v3.mul(rad, s.r)), p1 = v3.add(p0, v3.mul(s.axis, s.len));
+      d += `M${P2(p0)} L${P2(p1)} `;
+    } else d += `M${P2(v3.add(s.c, v3.mul(rad, s.r * .22)))} L${P2(v3.add(s.c, v3.mul(rad, s.r)))} `;
+  }
+  return d || 'M0 0';
+}
+function spinEl(spec, stroke, sw) { ISO_SPIN.push(spec); return `<path class="rotpart" data-sp="${ISO_SPIN.length - 1}" d="${spinPath(spec, 0)}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/>`; }
+function tankWaterD(cx, cy, f) { const bot = cy + 34, top = bot - 68 * f; return { body: `M${cx - 43} ${top} L${cx - 43} ${bot} A43 16.5 0 0 0 ${cx + 43} ${bot} L${cx + 43} ${top} Z`, top }; }
 /* centrifugal pump on a baseplate (flow along d) or a submersible bore pump in its casing */
 function pump3(P, d, sub) {
   const o = [];
@@ -242,7 +263,9 @@ function pump3(P, d, sub) {
     o.push(cyl3(v3.add(P, [0, 0, -4]), dn, 104, 15, 'none', { stroke: '#8a5a2b', dash: true, cap: false }));
     o.push(cyl3(v3.add(P, [0, 0, -4]), [0, 0, 1], 5, 21, '#d8d2c4'));
     o.push(cyl3(v3.add(P, [0, 0, -98]), [0, 0, 1], 42, 8, '#8fa3c7'));
+    o.push(spinEl({ kind: 'stripes', c: v3.add(P, [0, 0, -98]), axis: [0, 0, 1], len: 42, r: 8, n: 6 }, '#2f3f63', 1.6));
     o.push(cyl3(v3.add(P, [0, 0, -56]), [0, 0, 1], 42, 9.5, '#b9c6e0'));
+    o.push(spinEl({ kind: 'stripes', c: v3.add(P, [0, 0, -56]), axis: [0, 0, 1], len: 42, r: 9.5, n: 6 }, '#3b5a9a', 1.6));
     o.push(cyl3(v3.add(P, [0, 0, -14]), [0, 0, 1], 14, 4.5, '#cfd8e8'));
     return o.join('');
   }
@@ -251,16 +274,19 @@ function pump3(P, d, sub) {
   o.push(box3(v3.add(P, [0, 0, -27]), f, away, 84, 64, 6, '#c9d3e6'));
   o.push(box3(v3.add(P, [0, 0, -20]), f, away, 26, 20, 8, '#b5c2dc'));
   o.push(cyl3(v3.add(P, v3.mul(away, 6)), away, 44, 12, '#a3b4d4'));        // motor
+  o.push(spinEl({ kind: 'stripes', c: v3.add(P, v3.mul(away, 6)), axis: away, len: 44, r: 12, n: 8 }, '#2f3f63', 1.7));
   o.push(cyl3(v3.add(P, v3.mul(f, -34)), f, 34, 7, '#d3dbea'));              // suction nozzle
   o.push(cyl3(v3.add(P, v3.mul(f, 0)), f, 34, 6, '#d3dbea'));                // discharge nozzle
   o.push(cyl3(v3.add(P, v3.mul(away, -9)), away, 16, 17, '#b9c6e0', { capFill: '#e6ecf8' })); // volute casing
+  { const ic = v3.add(P, v3.mul(away, -9.5)); o.push(spinEl({ kind: 'impeller', c: ic, axis: away, r: 13, n: 5 }, '#1f3b73', 2)); const hp = proj(ic); o.push(`<circle cx="${hp[0].toFixed(1)}" cy="${hp[1].toFixed(1)}" r="2.6" fill="#1f3b73"/>`); }
   o.push(cyl3(v3.add(P, v3.mul(f, -36)), f, 4, 10, '#9aa8c4'));              // flanges
   o.push(cyl3(v3.add(P, v3.mul(f, 32)), f, 4, 9, '#9aa8c4'));
   return o.join('');
 }
 
 function renderIso(opts = {}) {
-  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch' } = opts;
+  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch', flow = false } = opts;
+  ISO_SPIN = [];
   const mlen = l => num(lget(l, 'length_m')) ?? 5;
   let lenFn, gridNote;
   if (scaleMode === 'true') {
@@ -311,6 +337,7 @@ function renderIso(opts = {}) {
     const dash = inst === 'buried' ? 'stroke-dasharray="9 5"' : '';
     s.push(`<g data-id="${esc(l.id)}" class="hit"><polyline points="${pl}" fill="none" stroke="${col}" stroke-width="${w + 2}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
     s.push(`<polyline points="${pl}" fill="none" stroke="${inst === 'buried' ? '#d9b88f' : '#c9d3e6'}" stroke-width="${Math.max(1, w - 1.5)}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
+    if (flow) { const ww = Math.max(1.4, w - 1.5); s.push(`<polyline class="water" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#2f8fff" stroke-width="${ww}" stroke-linejoin="round" stroke-dasharray="0 99999"/><polyline class="sheen" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${Math.max(1, ww * .42)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 19" opacity="0"/>`); }
     if (selected === l.id) s.push(`<polyline points="${pl}" fill="none" stroke="#f59e0b" stroke-width="${w + 8}" opacity=".5" class="sel-pulse"/>`);
     Q.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${w * .7 + 1.5}" fill="${col}"/>`));
     let bi = 0, bl = -1; for (let i = 0; i < Q.length - 1; i++) { const len = Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]); if (len > bl) { bl = len; bi = i; } }
@@ -324,19 +351,21 @@ function renderIso(opts = {}) {
   const order = [...ids].sort((p, q) => depthOf(pos[p]) - depthOf(pos[q]) || pos[p][2] - pos[q][2]);
   order.forEach(id => {
     const e = E(id), p = pr[id], d = dir[id], dp = proj(d), vertical = Math.abs(d[2]) > 0;
-    const ang = Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
+    const ang = e.type === 'air_valve' ? -90 : e.type === 'scour_valve' ? 90 : Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
     s.push(`<g data-id="${esc(id)}" class="hit"><title>${esc(id)}: ${esc(descOf(e))}</title>`);
     if (selected === id) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="46" fill="#facc15" fill-opacity=".3" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/>`);
     const t = e.type;
     if (t === 'tank') {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);
+      if (flow) { const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', tw = tankWaterD(p[0], p[1], role === 'src' ? .88 : role === 'dst' ? .12 : .5);
+        s.push(`<path class="tw-body" data-tk="${esc(id)}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="43" ry="16.5" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`); }
     } else if (t === 'pump') {
       s.push(pump3(pos[id], dir[id], e.subtype));
     } else if (t === 'tee' || t === 'bend') {
       s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${t === 'tee' ? 5 : 4}" fill="${INK}"/>`);
     } else {
       const stem = vertical ? [14, 0] : [0, -22];
-      if (['isolation_valve', 'control_valve', 'check_valve', 'scour_valve'].includes(t)) {
+      if (['isolation_valve', 'control_valve', 'check_valve'].includes(t)) {
         s.push(`<line x1="${p[0]}" y1="${p[1]}" x2="${p[0] + stem[0]}" y2="${p[1] + stem[1]}" stroke="${INK}" stroke-width="2"/>`);
         if (t === 'control_valve') s.push(`<path d="M${p[0] + stem[0] - 10} ${p[1] + stem[1]} A10 10 0 0 1 ${p[0] + stem[0] + 10} ${p[1] + stem[1]} Z" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
         else if (t !== 'check_valve') s.push(`<ellipse cx="${p[0] + stem[0]}" cy="${p[1] + stem[1] - (vertical ? 0 : 2)}" rx="${vertical ? 3 : 10}" ry="${vertical ? 10 : 3.5}" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
