@@ -185,7 +185,28 @@ function pick(ev) {
   }
   select(id);
 }
-function select(id) { view.sel = id; view.tab = 'item'; renderSketchOverlay(); renderDrawing(); renderSide(); }
+function select(id, find) { view.sel = id; view.tab = 'item'; renderSketchOverlay(); renderDrawing(); renderSide(); if (find) locate(id); }
+/* Scroll the drawing so the selected item sits in the middle of the viewer (the item pulses so it is easy to spot). */
+function locate(id) {
+  const v = $('#drViewer'), el = v && v.querySelector(`[data-id="${CSS.escape(id)}"]`); if (!el) return;
+  const vr = v.getBoundingClientRect(), er = el.getBoundingClientRect();
+  v.scrollLeft += er.left + er.width / 2 - (vr.left + vr.width / 2); v.scrollTop += er.top + er.height / 2 - (vr.top + vr.height / 2);
+}
+/* ---- copy data between items of the same type ---- */
+const dataKeys = e => [...new Set([...(tdef(e).req || []), ...(OPTIONAL[e.type] || [])])];
+const filledKeys = e => dataKeys(e).filter(k => has(e[k]));
+function gapFrom(src, tgt, over) { return dataKeys(src).filter(k => has(src[k]) && (over || !has(tgt[k])) && String(src[k]) !== String(tgt[k])); }
+function conflicts(src, tgt) { return dataKeys(src).filter(k => has(src[k]) && has(tgt[k]) && String(src[k]) !== String(tgt[k])).length; }
+function donorsFor(e) {
+  return S.elements.filter(x => x.id !== e.id && x.type === e.type && filledKeys(x).length)
+    .map(x => ({ x, gain: gapFrom(x, e).length, conf: conflicts(x, e), n: filledKeys(x).length }))
+    .sort((p, q) => p.conf - q.conf || q.gain - p.gain || q.n - p.n);
+}
+function copyData(fromId, toIds, over) {
+  const src = E(fromId); let n = 0, items = 0;
+  toIds.forEach(id => { const t = E(id); if (!t || !src) return; const ks = gapFrom(src, t, over); ks.forEach(k => { t[k] = src[k]; }); if (ks.length) items++; n += ks.length; });
+  touch(); renderSide(); toast(n ? `Copied ${n} value(s) from ${fromId} to ${items} item(s).` : 'Nothing to copy: the other item already has those values.');
+}
 function addLine(a, b) {
   if (S.lines.some(l => l.from === a && l.to === b)) return toast('That line already exists.');
   const id = nextLineId(); S.lines.push({ id, from: a, to: b }); touch(); renderSide(); toast(`Added ${id}: ${a} → ${b}`);
@@ -284,7 +305,7 @@ function tabSymbols() {
   if (low.length) {
     h += `<div class="sec"><h3>Low confidence</h3>` + low.map(e => `<div class="card warn"><div class="row sp"><span><b class="mono">${esc(e.id)}</b> ${esc(tdef(e).name)} <span class="hint">${Math.round(e.conf * 100)}%</span></span><span class="row"><button class="btn sm" data-act="sel" data-id="${esc(e.id)}">Look</button><button class="btn sm pri" data-act="okEl" data-id="${esc(e.id)}">It is right</button></span></div></div>`).join('') + '</div>';
   }
-  h += `<div class="sec"><h3>All items <span class="hint">${S.elements.length}</span></h3><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Type</th><th>Conf.</th></tr></thead><tbody>${S.elements.map(e => `<tr class="hit" data-act="sel" data-id="${esc(e.id)}"><td class="n">${esc(e.id)}</td><td>${esc(tdef(e).name)}</td><td class="n">${has(e.conf) ? Math.round(e.conf * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  h += `<div class="sec"><h3>All items <span class="hint">${S.elements.length}</span></h3><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Description</th><th>Conf.</th></tr></thead><tbody>${S.elements.map(e => `<tr class="hit" data-act="sel" data-id="${esc(e.id)}"><td class="n">${esc(e.id)}</td><td>${esc(descOf(e))}</td><td class="n">${has(e.conf) ? Math.round(e.conf * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
   h += `<div class="sec"><h3>Add by hand</h3><div class="row"><select class="in grow" id="addType">${typeOptions('')}</select><button class="btn sm" data-act="addEl">Add item</button></div></div>`;
   return h;
 }
@@ -296,13 +317,26 @@ function tabItem() {
   if (e) {
     const t = tdef(e), fields = [...(t.req || []), ...(OPTIONAL[e.type] || [])].filter((a, i, arr) => arr.indexOf(a) === i);
     const o = outs(id), i = ins(id);
+    const don = donorsFor(e), best = don.find(d => d.gain > 0 && d.conf === 0);
+    const need = e.type !== 'unknown' && (t.req || []).some(k => !has(e[k]));
+    const peers = S.elements.filter(x => x.id !== id && x.type === e.type && gapFrom(e, x).length);
     let h = `<div class="sec"><h3>${esc(id)} <span class="hint">${esc(t.name)}</span></h3>
+      <p class="desc">${esc(descOf(e))}</p>
+      <div class="row"><button class="btn sm" data-act="locate" data-id="${esc(id)}">Find on drawing</button></div>
+      ${need && best ? `<div class="banner copy"><span><b>${esc(best.x.id)}</b> (${esc(descOf(best.x))}) already has data. Copy its ${best.gain} missing value(s) into ${esc(id)}?</span><span class="row"><button class="btn sm pri" data-act="copyFrom" data-id="${esc(id)}" data-from="${esc(best.x.id)}">Copy from ${esc(best.x.id)}</button></span></div>` : ''}
+      <div class="fld"><label>Description</label><input data-sc="element" data-id="${esc(id)}" data-at="desc" value="${esc(e.desc ?? '')}" placeholder="${esc(autoDesc(e))}"></div>
       <div class="fld"><label>Type</label><select data-sc="etype" data-id="${esc(id)}">${typeOptions(e.type)}</select></div>
       ${e.handwritten ? `<p class="hint">Handwritten tag on sketch: ${esc(e.handwritten)}</p>` : ''}${e.note ? `<p class="hint">AI note: ${esc(e.note)}</p>` : ''}
       ${has(e.conf) && !e.confirmed && e.type !== 'unknown' ? `<div class="row"><span class="hint">Recognition confidence ${Math.round(e.conf * 100)}%</span><button class="btn sm" data-act="okEl" data-id="${esc(id)}">Confirm symbol</button></div>` : ''}</div>
       <div class="sec"><h3>Data</h3>${fields.map(a => fieldHTML('element', e, a)).join('') || '<p class="hint">No data needed for this item.</p>'}`;
     if (e.type === 'bend') h += `<div class="fld"><label>P&amp;ID turn</label><select data-sc="element" data-id="${esc(id)}" data-at="turn">${optHTML(['down', 'up', 'left', 'right'], e.turn, '(auto)')}</select></div><div class="fld"><label>Iso turn</label><select data-sc="element" data-id="${esc(id)}" data-at="turn3">${optHTML(['E', 'W', 'N', 'S', 'U', 'D'], e.turn3, '(auto)')}</select></div>`;
-    h += `</div><div class="sec"><h3>Connections</h3>
+    h += `</div>`;
+    if (don.length) h += `<div class="sec"><h3>Copy data</h3><p class="hint">Same spec as another ${esc(t.name.toLowerCase())}? Copy its data instead of typing it again. Only empty fields are filled unless you tick overwrite.</p>
+      <div class="row"><select class="in grow" id="cpFrom">${don.map(d => `<option value="${esc(d.x.id)}">${esc(d.x.id)}: ${esc(descOf(d.x).slice(0, 48))}</option>`).join('')}</select><button class="btn sm" data-act="copyFromSel" data-id="${esc(id)}">Copy into ${esc(id)}</button></div></div>`;
+    if (peers.length && filledKeys(e).length) h += `<div class="sec"><h3>Copy ${esc(id)} to others</h3>
+      <div class="cpl">${peers.map(x => `<label class="chk"><input type="checkbox" data-cpto="${esc(x.id)}" checked> <b class="mono">${esc(x.id)}</b> <span class="hint">${esc(descOf(x).slice(0, 44))}</span></label>`).join('')}</div>
+      <div class="row sp"><label class="chk"><input type="checkbox" id="cpOver"> overwrite existing values</label><button class="btn sm pri" data-act="copyTo" data-id="${esc(id)}">Copy to ticked</button></div></div>`;
+    h += `<div class="sec"><h3>Connections</h3>
       ${[...i.map(x => ['in', x]), ...o.map(x => ['out', x])].map(([d, x]) => `<div class="row sp"><span class="mono">${d === 'in' ? '←' : '→'} ${esc(x.id)}</span><span class="hint">${esc(d === 'in' ? x.from : x.to)}</span><button class="btn sm" data-act="sel" data-id="${esc(x.id)}">Edit line</button></div>`).join('') || '<p class="hint">Not connected.</p>'}
       <div class="row"><select class="in grow" id="newLineTo">${S.elements.filter(x => x.id !== id).map(x => `<option value="${esc(x.id)}">${esc(x.id)} ${esc(tdef(x).name)}</option>`).join('')}</select><button class="btn sm" data-act="lineTo" data-id="${esc(id)}">Add line to</button></div></div>
       <div class="row"><button class="btn sm danger" data-act="delEl" data-id="${esc(id)}">Delete item</button></div>`;
@@ -345,7 +379,8 @@ function tabData() {
   const by = {}; items.forEach(i => (by[i.target] = by[i.target] || []).push(i));
   Object.entries(by).slice(0, 25).forEach(([t, arr]) => {
     const e = E(t), l = S.lines.find(x => x.id === t), owner = e || l;
-    h += `<div class="card"><div class="row sp"><b class="mono">${esc(t)}</b><button class="btn sm" data-act="sel" data-id="${esc(t)}">Open</button></div>${arr.map(i => fieldHTML(i.scope, owner, i.attr)).join('')}</div>`;
+    const dn = e ? donorsFor(e).find(d => d.gain > 0 && d.conf === 0) : null;
+    h += `<div class="card"><div class="row sp"><span><b class="mono">${esc(t)}</b>${e ? `<br><span class="desc">${esc(descOf(e))}</span>` : ''}</span><span class="row"><button class="btn sm" data-act="locate" data-id="${esc(t)}">Find</button><button class="btn sm" data-act="sel" data-id="${esc(t)}">Open</button></span></div>${dn ? `<div class="banner copy"><span>Same type as <b>${esc(dn.x.id)}</b>, which has data.</span><button class="btn sm pri" data-act="copyFrom" data-id="${esc(t)}" data-from="${esc(dn.x.id)}">Copy from ${esc(dn.x.id)}</button></div>` : ''}${arr.map(i => fieldHTML(i.scope, owner, i.attr)).join('')}</div>`;
   });
   if (Object.keys(by).length > 25) h += `<p class="hint">${Object.keys(by).length - 25} more items. Fill defaults above or open items one by one.</p>`;
   return h + '</div>';
@@ -540,7 +575,11 @@ function bindSide() {
   $('#sideTabs').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; view.tab = t.dataset.t; renderSide(); });
   b.addEventListener('click', async e => {
     const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
-    if (a === 'sel') select(id);
+    if (a === 'sel') select(id, true);
+    if (a === 'locate') select(id, true);
+    if (a === 'copyFrom') copyData(t.dataset.from, [id], false);
+    if (a === 'copyFromSel') copyData($('#cpFrom').value, [id], false);
+    if (a === 'copyTo') copyData(id, $$('[data-cpto]').filter(x => x.checked).map(x => x.dataset.cpto), $('#cpOver').checked);
     if (a === 'selF') { if (id && (E(id) || S.lines.find(l => l.id === id))) { view.sel = id; renderSketchOverlay(); renderDrawing(); toast('Selected ' + id + ' on the drawings.'); } }
     if (a === 'chip') { view.fchip = id; renderSide(); }
     if (a === 'ltab') { view.listTab = id; renderSide(); }

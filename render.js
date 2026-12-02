@@ -164,15 +164,16 @@ function renderPID(opts = {}) {
     const tx = vert ? mid[0] + 10 : mid[0], ty = vert ? mid[1] - 2 : mid[1] - 20, an = vert ? 'start' : 'middle';
     s.push(`<text x="${tx}" y="${ty}" font-size="10" text-anchor="${an}" fill="${sx ? SEV_COL.WARN : INK}" font-weight="bold">${esc(spec)}</text>`);
     if (t2) s.push(`<text x="${tx}" y="${ty + 11}" font-size="9" text-anchor="${an}" fill="${GREY}">${esc(t2)}</text>`);
-    if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2563eb" stroke-width="7" opacity=".35"/>`);
+    if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
     s.push('</g>');
   });
   // elements
+  let callout = null;
   S.elements.forEach(e => {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-    s.push(`<g data-id="${esc(e.id)}" class="hit">`);
-    if (selected === e.id) s.push(`<rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".15" stroke="#2563eb" stroke-dasharray="4 3"/>`);
+    s.push(`<g data-id="${esc(e.id)}" class="hit"><title>${esc(e.id)}: ${esc(descOf(e))}</title>`);
+    if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
     s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? ` rotate(${ang})` : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
     const [i1, i2] = elInfo(e);
@@ -201,6 +202,8 @@ function renderPID(opts = {}) {
     s.push(`<rect x="${p[0] - 28}" y="${p[1] - 30}" width="56" height="60" fill="transparent"/>`);
     s.push('</g>');
   });
+  if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
+    s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
   // legend, notes, title block
   const ly = maxy + 8;
   s.push(`<text x="${minx + 20}" y="${ly + 4}" font-size="10" font-weight="bold">LEGEND</text>`);
@@ -316,8 +319,8 @@ function renderIso(opts = {}) {
   order.forEach(id => {
     const e = E(id), p = pr[id], d = dir[id], dp = proj(d), vertical = Math.abs(d[2]) > 0;
     const ang = Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
-    s.push(`<g data-id="${esc(id)}" class="hit">`);
-    if (selected === id) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="34" fill="#2563eb" opacity=".15" stroke="#2563eb" stroke-dasharray="4 3"/>`);
+    s.push(`<g data-id="${esc(id)}" class="hit"><title>${esc(id)}: ${esc(descOf(e))}</title>`);
+    if (selected === id) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="46" fill="#facc15" fill-opacity=".3" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/>`);
     const t = e.type;
     if (t === 'tank') {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);

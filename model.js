@@ -13,6 +13,31 @@ const has = v => v !== null && v !== undefined && v !== '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nice = s => String(s ?? '').replace(/_/g, ' ');
 
+/* Plain-English description of an item, built from its data unless the user typed their own. */
+function autoDesc(e) {
+  const t = tdef(e), n = nice, a = [];
+  const dn = has(e.dn) ? `DN${e.dn} ` : '';
+  const tail = [has(e.pressure_class) ? `PN${e.pressure_class}` : '', has(e.body_material) ? n(e.body_material) : '', has(e.actuation) ? n(e.actuation) : ''].filter(Boolean);
+  let core;
+  switch (e.type) {
+    case 'pump': core = `${has(e.subtype) ? n(e.subtype) + ' ' : ''}${has(e.pump_type) ? n(e.pump_type) + ' ' : ''}pump`; a.push(...[has(e.duty_flow_ls) ? `${e.duty_flow_ls} L/s` : '', has(e.duty_head_m) ? `${e.duty_head_m} m head` : '', has(e.drive) ? n(e.drive) : '', has(e.casing_material) ? n(e.casing_material) : ''].filter(Boolean)); break;
+    case 'check_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}non-return (check) valve`; a.push(...tail); break;
+    case 'isolation_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}isolation valve`; a.push(...tail); break;
+    case 'control_valve': core = `${dn}${has(e.cv_function) ? n(e.cv_function) + ' ' : ''}control valve`; a.push(...tail, ...(has(e.fail_position) ? [n(e.fail_position)] : [])); break;
+    case 'air_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}air valve`; a.push(...tail); break;
+    case 'scour_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}scour valve`; a.push(...tail, ...(has(e.discharge_to) ? ['discharges to ' + e.discharge_to] : [])); break;
+    case 'flowmeter': core = `${dn}${has(e.meter_type) ? n(e.meter_type) + ' ' : ''}flowmeter`; if (has(e.signal)) a.push(n(e.signal)); break;
+    case 'tank': core = `${has(e.volume_kl) ? e.volume_kl + ' kL ' : ''}${has(e.tank_material) ? n(e.tank_material) + ' ' : ''}tank`; break;
+    case 'tee': core = 'T-piece (branch connection)'; break;
+    case 'bend': core = '90° bend'; break;
+    case 'terminal': core = `${has(e.kind) ? n(e.kind) : 'boundary'} point`; break;
+    default: core = t.name;
+  }
+  const s = [core.trim(), ...a].join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const descOf = e => has(e.desc) ? String(e.desc) : autoDesc(e);
+
 function tdef(e) { const t = typeof e === 'string' ? e : e.type; return TYPES[t] || (S.custom[t] && { rot: true, req: [], ...S.custom[t] }) || { name: t === 'unknown' ? 'Unconfirmed symbol' : t, prefix: t === 'unknown' ? 'UNK' : 'X', cat: 'custom', rot: true, req: [] }; }
 function E(id) { return S.elements.find(e => e.id === id); }
 function ins(id) { return S.lines.filter(l => l.to === id); }
@@ -232,19 +257,19 @@ function buildLists() {
   const oc = openCounts();
   const L = {};
   const firstLine = id => (outs(id)[0] || ins(id)[0] || null);
-  L.equipment = { head: ['Tag', 'Equipment', 'Sub-type', 'Type', 'Fluid', 'Duty flow (L/s)', 'Duty head (m)', 'Drive', 'Power (kW)', 'Standby', 'Material', 'Volume (kL)', 'Vendor', 'Model', 'Open items'], rows: [] };
+  L.equipment = { head: ['Tag', 'Description', 'Equipment', 'Sub-type', 'Type', 'Fluid', 'Duty flow (L/s)', 'Duty head (m)', 'Drive', 'Power (kW)', 'Standby', 'Material', 'Volume (kL)', 'Vendor', 'Model', 'Open items'], rows: [] };
   S.elements.filter(e => tdef(e).cat === 'equipment' || tdef(e).cat === 'custom').forEach(e => {
     const ln = firstLine(e.id), fl = ln && fluidOf(ln);
-    L.equipment.rows.push([e.id, tdef(e).name, e.subtype ?? '', e.pump_type ?? '', fl ? fl.name : '', e.duty_flow_ls ?? '', e.duty_head_m ?? '', e.drive ?? '', e.power_kw ?? '', e.standby ?? '', e.casing_material ?? e.tank_material ?? '', e.volume_kl ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
+    L.equipment.rows.push([e.id, descOf(e), tdef(e).name, e.subtype ?? '', e.pump_type ?? '', fl ? fl.name : '', e.duty_flow_ls ?? '', e.duty_head_m ?? '', e.drive ?? '', e.power_kw ?? '', e.standby ?? '', e.casing_material ?? e.tank_material ?? '', e.volume_kl ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
   });
-  L.valves = { head: ['Tag', 'Valve type', 'Style / function', 'DN', 'PN', 'Body material', 'Actuation', 'Fail position', 'Line', 'Fluid', 'Location (from > to)', 'Discharge to', 'Vendor', 'Model', 'Open items'], rows: [] };
+  L.valves = { head: ['Tag', 'Description', 'Valve type', 'Style / function', 'DN', 'PN', 'Body material', 'Actuation', 'Fail position', 'Line', 'Fluid', 'Location (from > to)', 'Discharge to', 'Vendor', 'Model', 'Open items'], rows: [] };
   S.elements.filter(e => VALVES.has(e.type)).forEach(e => {
     const i = ins(e.id), o = outs(e.id), ln = i[0] || o[0], fl = ln && fluidOf(ln);
-    L.valves.rows.push([e.id, tdef(e).name, e.style ?? e.cv_function ?? '', e.dn ?? '', e.pressure_class ?? '', e.body_material ?? '', e.actuation ?? '', e.fail_position ?? '', ln ? ln.id : '', fl ? fl.name : '', `${i[0] ? i[0].from : '-'} > ${o[0] ? o[0].to : '-'}`, e.discharge_to ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
+    L.valves.rows.push([e.id, descOf(e), tdef(e).name, e.style ?? e.cv_function ?? '', e.dn ?? '', e.pressure_class ?? '', e.body_material ?? '', e.actuation ?? '', e.fail_position ?? '', ln ? ln.id : '', fl ? fl.name : '', `${i[0] ? i[0].from : '-'} > ${o[0] ? o[0].to : '-'}`, e.discharge_to ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
   });
-  L.valves.rows.sort((a, b) => String(a[1]).localeCompare(b[1]) || String(a[0]).localeCompare(b[0]));
-  L.instruments = { head: ['Tag', 'Instrument', 'Type', 'DN', 'Signal', 'Line', 'Fluid', 'Vendor', 'Model', 'Open items'], rows: [] };
-  ofType('flowmeter').forEach(e => { const i = ins(e.id)[0], fl = i && fluidOf(i); L.instruments.rows.push([e.id, 'Flowmeter', e.meter_type ?? '', e.dn ?? '', e.signal ?? '', i ? i.id : '', fl ? fl.name : '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]); });
+  L.valves.rows.sort((a, b) => String(a[2]).localeCompare(b[2]) || String(a[0]).localeCompare(b[0]));
+  L.instruments = { head: ['Tag', 'Description', 'Instrument', 'Type', 'DN', 'Signal', 'Line', 'Fluid', 'Vendor', 'Model', 'Open items'], rows: [] };
+  ofType('flowmeter').forEach(e => { const i = ins(e.id)[0], fl = i && fluidOf(i); L.instruments.rows.push([e.id, descOf(e), 'Flowmeter', e.meter_type ?? '', e.dn ?? '', e.signal ?? '', i ? i.id : '', fl ? fl.name : '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]); });
   L.lines = { head: ['Line', 'From', 'To', 'Fluid', 'DN', 'Material', 'PN', 'Installation', 'Length (m)', 'Flow (L/s)', 'Velocity (m/s)', 'HW loss (m/km, indicative)', 'Op P (kPa g)', 'Design P (kPa g)', 'Design T (°C)', 'Open items'], rows: [] };
   S.lines.forEach(l => {
     const fl = fluidOf(l), mat = matOf(l), dn = num(l.id_mm) || num(lget(l, 'dn')), q = num(lget(l, 'flow_ls')), v = velocity(q, dn), hl = hwLoss(q, dn, mat && mat.hw);
