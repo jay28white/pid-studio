@@ -70,13 +70,14 @@ ${TYPE_GUIDE}
 
 Return ONLY one JSON object, no prose, in this exact shape:
 {"elements":[{"type":"<key or unknown>","subtype":null,"tag":null,"bbox":[x,y,w,h],"confidence":0.0,"looks_like":null,"best_guess":null,"question":null,"note":null}],
- "lines":[{"from":0,"to":1,"flow_known":true,"text":null}],
+ "lines":[{"from":0,"to":1,"flow_known":true,"corners":0,"text":null}],
  "notes":[]}
 Rules:
 - bbox is in pixels of image 1: [left, top, width, height], tight around the symbol.
 - "from"/"to" are indexes into "elements". Direction follows the flow arrows; if there is no arrow, infer flow from source (pump, bore) to sink (tank, drain) and set flow_known false.
 - Make a tee element at every pipe junction and a bend element only where a corner symbol is drawn. Never create elements for plain pipe.
 - "tag" is only text the engineer actually wrote next to the symbol (e.g. "P1", "NRV-2"); otherwise null.
+- "corners" is how many times the drawn pipe turns through 90 degrees between its two elements (0 if it runs straight). Do not count bend symbols that are their own elements. This sets the bend budget of the drawing, so count carefully.
 - "text" on a line is only handwriting along that pipe (sizes like DN150, flows like 25 L/s, materials like PE100); copy it exactly, never invent.
 - Anything you cannot match to a type with confidence of at least 0.6 is still an element, with "type":"unknown", a short "looks_like" description, an optional "best_guess" key, and a concrete "question" for the engineer (what is it for, which end is inlet, etc.). Connect it with lines like any other element. Do not guess silently.
 - Set confidence honestly. Do not invent sizes, materials, fluids or vendors.`;

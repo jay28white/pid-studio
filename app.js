@@ -667,7 +667,9 @@ function applyRecognition(j) {
     const a = map[x.from], b = map[x.to]; if (!a || !b || a === b || S.lines.some(l => l.from === a.id && l.to === b.id)) return;
     const l = { id: nextLineId(), from: a.id, to: b.id, ...parseLineText(x.text) };
     if (x.text && !Object.keys(parseLineText(x.text)).length) l.note = x.text;
-    if (x.flow_known === false) l.flow_dir_assumed = true; S.lines.push(l);
+    if (x.flow_known === false) l.flow_dir_assumed = true;
+    if (Number.isFinite(+x.corners) && x.corners !== null) l.corners = Math.max(0, Math.min(6, Math.round(+x.corners)));
+    S.lines.push(l);
   });
   S.aiNotes = j.notes || [];
 }

@@ -77,18 +77,25 @@ function layoutSketch() {
     let guard = 0;
     while (Math.abs(pos[ids[a]][0] - pos[ids[b]][0]) < STEP * 0.9 && Math.abs(pos[ids[a]][1] - pos[ids[b]][1]) < STEP * 0.45 && guard++ < 12) pos[ids[a]][0] += half;
   }
+  // keep parallel rows readable: rows closer than ROW apart are pushed apart (order and alignment are preserved)
+  { const ys = [...new Set(Object.values(pos).map(p => p[1]))].sort((a, b) => a - b), map = {}; let prev = null;
+    ys.forEach((y, i) => { const ny = i === 0 ? y : Math.max(y, prev + ROW); map[y] = ny; prev = ny; });
+    Object.values(pos).forEach(p => { p[1] = map[p[1]]; }); }
   let extra = 0;
   const maxx = Math.max(...Object.values(pos).map(p => p[0]), 0), maxy = Math.max(...Object.values(pos).map(p => p[1]), 0);
   S.elements.filter(e => !pos[e.id]).forEach(e => { pos[e.id] = [maxx + STEP, maxy + (extra++) * STEP]; });
-  // bends in the hand sketch: every bend symbol, plus every pipe drawn on a diagonal (it needs one corner to be drawn square)
+  // bends in the hand sketch: every bend symbol, plus the corners drawn in the pipes (counted by the AI; if unknown, a diagonal pipe counts as one)
   let diag = 0;
-  S.lines.forEach(l => { if (c[l.from] && c[l.to] && Math.abs(c[l.to][0] - c[l.from][0]) > tol && Math.abs(c[l.to][1] - c[l.from][1]) > tol) diag++; });
-  return { pos, sketchBends: S.elements.filter(e => e.type === 'bend').length + diag };
+  S.lines.forEach(l => { if (has(l.corners)) diag += +l.corners; else if (c[l.from] && c[l.to] && Math.abs(c[l.to][0] - c[l.from][0]) > tol && Math.abs(c[l.to][1] - c[l.from][1]) > tol) diag++; });
+  return { pos, raw: c, sketchBends: S.elements.filter(e => e.type === 'bend').length + diag };
 }
 
 /* ---------- direction of each item, then orthogonal routes ---------- */
 function finishLayout(base, mode) {
   const pos = base.pos, dir = {}, din = {}, dout = {};
+  { const xs = Object.values(pos).map(p => p[0]), ys = Object.values(pos).map(p => p[1]);   // start the drawing at the origin
+    if (Object.keys(pos).length && (Math.min(...xs) > 0 || Math.min(...ys) > 0)) { const mx = Math.min(...xs), my = Math.min(...ys); Object.values(pos).forEach(p => { p[0] -= mx; p[1] -= my; }); } }
+  const rawOf = id => (base.raw && base.raw[id]) || pos[id];
   const st = { onBend: [], multi: [], flatBend: [], dogleg: [], implied: 0, bendEls: 0, total: 0, sketch: null };
   S.elements.forEach(e => {
     const p = pos[e.id]; if (!p) return;
@@ -97,10 +104,15 @@ function finishLayout(base, mode) {
     const a = pv ? axisOf(p[0] - pv[0], p[1] - pv[1]) : null, b = nx ? axisOf(nx[0] - p[0], nx[1] - p[1]) : null;
     din[e.id] = a; dout[e.id] = b;
     if (isStrict(e)) {
-      if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {   // the sketch turns at the symbol: keep the longer run straight, move the turn off the symbol
-        st.onBend.push(e.id);
+      const off = (dx, dy) => Math.min(Math.abs(dx), Math.abs(dy)) / (Math.max(Math.abs(dx), Math.abs(dy)) || 1);
+      const rp = rawOf(e.id), rv = pv && rawOf(i[0].from), rn = nx && rawOf(o[0].to);
+      const ra = pv ? off(rp[0] - rv[0], rp[1] - rv[1]) : 9, rb = nx ? off(rn[0] - rp[0], rn[1] - rp[1]) : 9;
+      if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {
         const la = Math.hypot(p[0] - pv[0], p[1] - pv[1]), lb = Math.hypot(nx[0] - p[0], nx[1] - p[1]);
-        dir[e.id] = la >= lb ? a : b;
+        // A hand-drawn pipe has corners the symbols cannot show, so the centre-to-centre line is a poor guide. Use the neighbour that
+        // is lined up with the symbol; only call it a bend when BOTH sides are lined up but in different directions.
+        if (ra < .35 && rb < .35) { st.onBend.push(e.id); dir[e.id] = la >= lb ? a : b; }
+        else dir[e.id] = ra <= rb ? a : b;
       } else dir[e.id] = a || b || [1, 0];
       if (i.length > 1 || o.length > 1) st.multi.push(e.id);
     } else if (e.type === 'bend') {
