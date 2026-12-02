@@ -247,6 +247,16 @@ function runRules() {
   const by = {};
   missingItems().forEach(it => (by[it.target] = by[it.target] || []).push(it.attr));
   Object.entries(by).forEach(([t, a]) => out.push(F('QUESTION', 'DATA', t, `Missing data: ${a.map(x => ATTRS[x]?.label || x).join(', ')}`)));
+
+  // ---- drawing rules: in-line valves/instruments, no valve on a bend, fewest bends, never more bends than the sketch
+  try {
+    const L = computeLayout(typeof view !== 'undefined' ? view.layoutMode : 'sketch'), st = L.stats;
+    st.onBend.forEach(id => out.push(F('ERROR', 'VALVE-ON-BEND', id, `${id} sits on a bend in the sketch (the pipe turns at the symbol). Valves and instruments must be in-line on a straight run. The drawing keeps ${id} straight and moves the turn clear of it: add a bend symbol on the sketch before or after ${id}.`)));
+    st.multi.forEach(id => out.push(F('ERROR', 'NOT-INLINE', id, `${id} has more than one inlet or outlet. Valves, instruments and pumps must be in-line with one pipe in and one out: add a tee and branch from that.`)));
+    st.flatBend.forEach(id => out.push(F('WARN', 'BEND-FLAT', id, `Bend ${id} does not change the pipe direction, so it is not needed. Remove it to reduce bends.`)));
+    st.dogleg.forEach(x => out.push(F('QUESTION', 'BEND-JOG', x.split(' > ')[0], `Bends ${x} follow each other directly (a dog-leg). Can the pipe run straight, or be moved in line, to save bends?`, x.split(' > '))));
+    if (L.mode === 'sketch' && st.sketch !== null && st.total > st.sketch) out.push(F('ERROR', 'BEND-COUNT', 'drawing', `The drawing has ${st.total} bends but the hand sketch has only ${st.sketch}. Rule: never more bends than the sketch. Check the sketch positions of the items around the extra corners (turns drawn at the pipe ends, ${st.implied} implied).`, []));
+  } catch (err) { /* layout not available */ }
   return out.sort((a, b) => ORDER[a.sev] - ORDER[b.sev] || String(a.target).localeCompare(String(b.target)) || a.rule.localeCompare(b.rule));
 }
 

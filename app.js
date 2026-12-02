@@ -5,6 +5,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = {
   tab: 'symbols', dtab: 'pid', sel: null, findings: [], aiReview: null, listTab: 'equipment', fchip: 'ALL',
   base: null, ink: null, imgW: 0, imgH: 0, zoom: 1, skAuto: true, drZoom: 1, drAuto: true,
+  marks: { pid: [], iso: [] }, mark: false, markTool: 'pen', stroke: null, isoSig: '',
   pen: false, crop: false, conn: false, connFrom: null, layoutMode: 'sketch', isoScale: 'schematic', dots: true,
   lib: { exemplars: [], useStarter: true }, legendBlob: null, accept: false, dl: null,
 };
@@ -215,8 +216,11 @@ function addLine(a, b) {
 /* ================= drawing viewer ================= */
 function renderDrawing() {
   const v = $('#drViewer'), st = $('#drStage');
-  const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, findings: view.findings, selected: view.sel });
-  view.drawing = r; st.innerHTML = r.svg;
+  const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel });
+  const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
+  if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
+  r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>');
+  view.drawing = r; st.innerHTML = r.svg; st.classList.toggle('marking', view.mark);
   if (view.drAuto) view.drZoom = Math.max(.2, Math.min(1.3, (v.clientWidth - 16) / r.w, (v.clientHeight - 16) / r.h));
   st.style.width = r.w * view.drZoom + 'px';
   const iso = view.dtab === 'iso';
@@ -225,13 +229,167 @@ function renderDrawing() {
   st.classList.toggle('iso', iso);
   $('#rngYaw').value = Math.round(ISO.yaw); $('#outYaw').textContent = Math.round(ISO.yaw) + '°'; $('#rngPitch').value = Math.round(ISO.pitch); $('#outPitch').textContent = Math.round(ISO.pitch) + '°';
 }
+
+/* ================= mark-up pen on the drawing + AI "apply corrections" ================= */
+function marksSVG() {
+  const m = view.marks[view.dtab] || [], cur = view.stroke ? [...m, view.stroke] : m;
+  return `<g id="marks" fill="none" stroke="#d62728" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">${cur.map(s => `<polyline vector-effect="non-scaling-stroke" points="${s.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`).join('')}</g>`;
+}
+function drawPoint(stg, e) {
+  const svg = stg.querySelector('svg'); if (!svg) return null;
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y];
+}
+const currentSVG = () => view.drawing.svg.replace(/<g id="marks"[\s\S]*?<\/g>\s*<\/svg>\s*$/, marksSVG() + '</svg>');
+function liveMarks(stg) { const g = stg.querySelector('#marks'); if (g) g.outerHTML = marksSVG(); }
+function bindMarkup(stg) {
+  stg.addEventListener('pointerdown', e => {
+    if (!view.mark || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); try { stg.setPointerCapture(e.pointerId); } catch {}
+    const q = drawPoint(stg, e); if (!q) return;
+    if (view.markTool === 'erase') { eraseAt(stg, q); view.stroke = 'erase'; return; }
+    view.stroke = [q];
+  }, true);
+  stg.addEventListener('pointermove', e => {
+    if (!view.mark || !view.stroke) return;
+    const q = drawPoint(stg, e); if (!q) return;
+    if (view.stroke === 'erase') { eraseAt(stg, q); return; }
+    view.stroke.push(q); liveMarks(stg);
+  });
+  const end = () => {
+    if (!view.stroke) return;
+    if (view.stroke !== 'erase') { if (view.stroke.length === 1) view.stroke.push([view.stroke[0][0] + .1, view.stroke[0][1]]); view.marks[view.dtab].push(view.stroke); }
+    view.stroke = null; liveMarks(stg); updateMarkButtons();
+  };
+  stg.addEventListener('pointerup', end); stg.addEventListener('pointercancel', end);
+}
+function eraseAt(stg, q) {
+  const r = 16 / Math.max(.05, view.drZoom), m = view.marks[view.dtab], n = m.length;
+  view.marks[view.dtab] = m.filter(s => !s.some(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < r));
+  if (view.marks[view.dtab].length !== n) liveMarks(stg);
+}
+function updateMarkButtons() {
+  const has = view.marks[view.dtab].length > 0;
+  $('#markTools').hidden = !view.mark; $('#btnMark').classList.toggle('on', view.mark); $('#btnMark').setAttribute('aria-pressed', view.mark);
+  $('#mkPen').classList.toggle('on', view.markTool === 'pen'); $('#mkErase').classList.toggle('on', view.markTool === 'erase');
+  $('#mkUndo').disabled = !has; $('#mkClear').disabled = !has; $('#mkApply').disabled = !has;
+}
+function bindMarkupButtons() {
+  $('#btnMark').onclick = () => { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); };
+  $('#mkPen').onclick = () => { view.markTool = 'pen'; updateMarkButtons(); };
+  $('#mkErase').onclick = () => { view.markTool = 'erase'; updateMarkButtons(); };
+  $('#mkUndo').onclick = () => { view.marks[view.dtab].pop(); liveMarks($('#drStage')); updateMarkButtons(); };
+  $('#mkClear').onclick = () => { view.marks[view.dtab] = []; liveMarks($('#drStage')); updateMarkButtons(); };
+  $('#mkApply').onclick = applyMarkup;
+  updateMarkButtons();
+}
+function svgToBlob(svg, w, h) {
+  return new Promise((res, rej) => {
+    const img = new Image(), k = Math.min(1, 1600 / w);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => b ? res(b) : rej(new Error('Could not render the drawing.')), 'image/jpeg', .9); };
+    img.onerror = () => rej(new Error('Could not render the drawing.'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+function sketchSpacing() {
+  const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2];
+  const d = S.lines.map(l => [E(l.from), E(l.to)]).filter(([a, b]) => a && b && has(a.x) && has(b.x)).map(([a, b]) => Math.hypot(c(a)[0] - c(b)[0], c(a)[1] - c(b)[1])).sort((a, b) => a - b);
+  return d.length ? d[Math.floor(d.length / 2)] : 100;
+}
+const MOVES = ['left_of', 'right_of', 'above', 'below', 'same_row_as', 'same_column_as'];
+function describeOp(o) {
+  switch (o.op) {
+    case 'reverse_line': return `Reverse flow direction of ${o.line}`;
+    case 'delete_line': return `Delete line ${o.line}`;
+    case 'delete_element': return `Delete ${o.id}`;
+    case 'add_line': return `Add a line ${o.from} → ${o.to}`;
+    case 'set_type': return `Change ${o.id} to ${tdef(o.type).name}`;
+    case 'set_attr': return `Set ${o.id} ${(ATTRS[o.attr] || {}).label || o.attr} = ${o.value}`;
+    case 'set_branch': return `Draw ${o.line} leaving to the ${o.dir} (auto layout)`;
+    case 'move': return `Move ${o.id} ${nice(o.where)} ${o.ref}`;
+    default: return o.text || '';
+  }
+}
+function validOp(o) {
+  if (!o || typeof o !== 'object') return false;
+  const el = x => !!E(x), ln = x => S.lines.some(l => l.id === x);
+  switch (o.op) {
+    case 'reverse_line': case 'delete_line': return ln(o.line);
+    case 'delete_element': return el(o.id);
+    case 'add_line': return el(o.from) && el(o.to) && o.from !== o.to;
+    case 'set_type': return el(o.id) && !!(TYPES[o.type] || S.custom[o.type]);
+    case 'set_attr': return (el(o.id) || ln(o.id)) && has(o.attr) && has(o.value);
+    case 'set_branch': return ln(o.line) && ['up', 'down', 'left', 'right'].includes(o.dir);
+    case 'move': return el(o.id) && el(o.ref) && MOVES.includes(o.where) && o.id !== o.ref;
+    case 'note': return has(o.text);
+    default: return false;
+  }
+}
+function applyOps(ops) {
+  let n = 0;
+  ops.forEach(o => {
+    if (o.op === 'reverse_line') { const l = S.lines.find(x => x.id === o.line); [l.from, l.to] = [l.to, l.from]; l.flow_dir_assumed = false; n++; }
+    else if (o.op === 'delete_line') { S.lines = S.lines.filter(l => l.id !== o.line); n++; }
+    else if (o.op === 'delete_element') { delEl(o.id); n++; }
+    else if (o.op === 'add_line') { if (!S.lines.some(l => l.from === o.from && l.to === o.to)) { S.lines.push({ id: nextLineId(), from: o.from, to: o.to }); n++; } }
+    else if (o.op === 'set_type') { const e = E(o.id); if (e) { retag(e, o.type); n++; } }
+    else if (o.op === 'set_attr') { const t = E(o.id) || S.lines.find(l => l.id === o.id); const d = ATTRS[o.attr]; t[o.attr] = d && d.type === 'num' && !isNaN(+o.value) ? +o.value : o.value; n++; }
+    else if (o.op === 'set_branch') { S.lines.find(l => l.id === o.line).branch = o.dir; n++; }
+    else if (o.op === 'move') {
+      const e = E(o.id), r = E(o.ref); if (!e || !r || !has(r.x)) return;
+      const k = sketchSpacing(), rc = [has(r.px) ? r.px : r.x + r.w / 2, has(r.py) ? r.py : r.y + r.h / 2], cur = [has(e.px) ? e.px : (has(e.x) ? e.x + e.w / 2 : rc[0]), has(e.py) ? e.py : (has(e.y) ? e.y + e.h / 2 : rc[1])];
+      const to = { left_of: [rc[0] - k, rc[1]], right_of: [rc[0] + k, rc[1]], above: [rc[0], rc[1] - k], below: [rc[0], rc[1] + k], same_row_as: [cur[0], rc[1]], same_column_as: [rc[0], cur[1]] }[o.where];
+      e.px = to[0]; e.py = to[1]; n++;
+    }
+  });
+  return n;
+}
+function markupPrompt(which) {
+  const els = S.elements.map(e => `${e.id} = ${tdef(e).name}${has(e.dn) ? ' DN' + e.dn : ''}`).join('; ');
+  const lns = S.lines.map(l => `${l.id}: ${l.from} -> ${l.to}`).join('; ');
+  return `You are checking an engineer's corrections on a ${which === 'pid' ? 'P&ID' : 'isometric'} drawing (water conveyance / mining, Western Australia).
+The image is the CURRENT drawing. Red freehand marks drawn over it are the engineer's corrections: circles, arrows, crosses, lines showing where a pipe or item should go, and short handwritten notes.
+Items (tag = type): ${els}
+Lines (id: from -> to, the arrow is the flow direction): ${lns}
+Work out what each red mark asks for and return ONLY JSON:
+{"summary":"one line","changes":[{"op":"...","reason":"what in the marks asks for this", ...}]}
+Allowed ops (use ONLY these, with tags exactly as listed above):
+- {"op":"move","id":"P-102","where":"left_of|right_of|above|below|same_row_as|same_column_as","ref":"P-101"}   (move item id relative to item ref; "same_row_as" lines it up horizontally with ref, "same_column_as" vertically. A parallel second pump train is made with same_row_as on its items, offset from the first train.)
+- {"op":"reverse_line","line":"L-003"}
+- {"op":"delete_line","line":"L-003"}   {"op":"delete_element","id":"IV-104"}
+- {"op":"add_line","from":"TE-101","to":"IV-105"}
+- {"op":"set_type","id":"IV-105","type":"check_valve"}   (types: ${[...Object.keys(TYPES), ...Object.keys(S.custom)].join(', ')})
+- {"op":"set_attr","id":"IV-105","attr":"dn","value":150}
+- {"op":"set_branch","line":"L-008","dir":"up|down|left|right"}   (which way a branch leaves a tee in the auto layout)
+- {"op":"note","text":"..."}   (anything you could not turn into one of the ops above, or are unsure of)
+Rules: valves and instruments must stay in-line on straight pipe, never on a bend; use as few bends as possible; never add more bends than the hand sketch. Do not invent items, sizes or materials. If a mark is unclear, return a "note" asking what it means instead of guessing.`;
+}
+async function applyMarkup() {
+  const marks = view.marks[view.dtab];
+  if (!marks.length) return toast('Draw your corrections on the drawing first (pen), then press Apply corrections.');
+  if (!AI.ready()) return toast('The AI needs access: add an API key under Project → Settings. You can also fix things by hand in the Item tab.');
+  const r = await withBusy('Reading your corrections…', async () => { const blob = await svgToBlob(currentSVG(), view.drawing.w, view.drawing.h); return AI.json(markupPrompt(view.dtab), [blob]); });
+  if (!r) return;
+  const all = (r.changes || []).filter(validOp);
+  if (!all.length) return toast('The AI found no changes it could apply from those marks. Try a clearer mark, or edit in the Item tab.');
+  const body = `<p class="hint">${esc(r.summary || 'Proposed changes from your marks.')} Untick anything that is wrong.</p>` + all.map((o, i) => `<label class="chg"><input type="checkbox" data-mf="c${i}" ${o.op === 'note' ? '' : 'checked'} ${o.op === 'note' ? 'disabled' : ''}><span><b>${esc(describeOp(o))}</b>${o.reason ? `<small>${esc(o.reason)}</small>` : ''}</span></label>`).join('');
+  const m = await modal('Apply your corrections?', body, [{ label: 'Cancel', value: 'no' }, { label: 'Apply selected', value: 'yes', pri: true }]);
+  if (m.value !== 'yes') return;
+  const chosen = all.filter((o, i) => o.op !== 'note' && m.inputs['c' + i]);
+  const n = applyOps(chosen);
+  view.marks[view.dtab] = []; view.layoutMode = 'sketch'; $('#selLayout').value = S.elements.some(e => has(e.x)) ? 'sketch' : 'auto'; if (!S.elements.some(e => has(e.x))) view.layoutMode = 'auto';
+  touch(); refresh({ side: true }); updateMarkButtons();
+  toast(n ? `Applied ${n} correction(s). The drawing has been re-laid out; check it, then carry on with the data.` : 'Nothing was applied.');
+}
+
 function bindDrawing() {
   const stg = $('#drStage');
-  stg.addEventListener('click', e => { if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
+  stg.addEventListener('click', e => { if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
+  bindMarkup(stg);
   stg.addEventListener('click', pick);
   let drag = null, raf = 0;
   const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderDrawing(); }); };
-  stg.addEventListener('pointerdown', e => { if (view.dtab !== 'iso' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, yaw: ISO.yaw, pitch: ISO.pitch, moved: false }; });
+  stg.addEventListener('pointerdown', e => { if (view.mark || view.dtab !== 'iso' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, yaw: ISO.yaw, pitch: ISO.pitch, moved: false }; });
   window.addEventListener('pointermove', e => {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return; drag.moved = true;
@@ -242,7 +400,7 @@ function bindDrawing() {
   $('#rngPitch').oninput = e => { ISO.pitch = +e.target.value; renderDrawing(); };
   $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
-  $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; renderDrawing(); });
+  $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; renderDrawing(); updateMarkButtons(); });
   $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
   $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
   $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
@@ -250,7 +408,7 @@ function bindDrawing() {
   $('#drZp').onclick = () => { view.drAuto = false; view.drZoom *= 1.25; renderDrawing(); };
   $('#drZm').onclick = () => { view.drAuto = false; view.drZoom *= .8; renderDrawing(); };
   $('#drFit').onclick = () => { view.drAuto = true; renderDrawing(); };
-  $('#btnSvg').onclick = () => saveFile(`${S.project.drawing_no}_${view.dtab === 'pid' ? 'PID' : 'ISO'}_rev${S.project.revision}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + view.drawing.svg);
+  $('#btnSvg').onclick = () => saveFile(`${S.project.drawing_no}_${view.dtab === 'pid' ? 'PID' : 'ISO'}_rev${S.project.revision}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + currentSVG());
   window.addEventListener('resize', () => { if (view.skAuto) layoutSketchStage(); if (view.drAuto) renderDrawing(); });
 }
 
@@ -629,7 +787,7 @@ async function init() {
   let restored = false;
   try { const j = JSON.parse(localStorage.getItem('pidstudio.project') || 'null'); if (j && j.elements && j.elements.length && !j.example) { S = { ...newState(), ...j }; restored = true; } } catch {}
   if (!S) { S = { ...newState(), ...exampleModel(), example: true }; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; }
-  bindSketch(); bindDrawing(); bindSide(); bindMenu();
+  bindSketch(); bindDrawing(); bindMarkupButtons(); bindSide(); bindMenu();
   $('#btnRecognise').onclick = recognise;
   $('#btnCheck').onclick = () => { view.tab = 'checks'; renderSide(); if (AI.ready()) aiReview(); else toast('Rule checks are live. The AI review needs AI access (Project → Settings).'); };
   $('#btnExcel').onclick = doExcel;

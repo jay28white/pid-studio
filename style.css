@@ -172,3 +172,9 @@ polyline.sel-pulse { animation-name: selpulse2; } @keyframes selpulse2 { 0%, 100
 .desc { color: var(--muted); font-size: 12px; font-style: italic; }
 .banner.copy { background: var(--info-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .cpl { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow: auto; }
+
+.markbar { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.btn.on { background: var(--info-bg); color: var(--accent); border-color: var(--accent); }
+#drStage.marking { cursor: crosshair; touch-action: none; }
+.chg { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.chg small { color: var(--muted); display: block; }

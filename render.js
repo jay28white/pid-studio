@@ -6,75 +6,6 @@ const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 14, scour_valve: 18, terminal: 8 };
 const SEV_COL = { ERROR: '#d62728', WARN: '#e69500' };
 
-/* ---------- layouts ---------- */
-function leadsTo(n, want, seen = new Set()) {
-  if (seen.has(n)) return false; seen.add(n);
-  const e = E(n); if (!e) return false;
-  if (e.type === want) return true;
-  return outs(n).some(l => leadsTo(l.to, want, seen));
-}
-function layoutAuto() {
-  const pos = {}, dir = {};
-  const place = (n, p, d) => {
-    const e = E(n); if (!e || pos[n]) return;
-    pos[n] = p; dir[n] = d;
-    let nd = d;
-    if (e.type === 'bend') nd = DIRS[e.turn] || (d[1] === 0 ? DIRS.down : DIRS.right);
-    outs(n).forEach((l, i) => {
-      let d2 = nd;
-      if (e.type === 'tee' && i > 0) {
-        let side = l.branch || (leadsTo(l.to, 'air_valve') ? 'up' : 'down');
-        if (d[1] !== 0) side = side === 'down' ? 'right' : 'left';
-        d2 = DIRS[side];
-      }
-      place(l.to, [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP], d2);
-    });
-  };
-  let row = 0;
-  S.elements.forEach(e => { if (!ins(e.id).length) place(e.id, [0, row++ * STEP * 2], [1, 0]); });
-  S.elements.forEach(e => { if (!pos[e.id]) place(e.id, [0, row++ * STEP * 2], [1, 0]); });
-  return { pos, dir };
-}
-function cluster(vals, tol) {
-  const idx = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
-  const out = new Array(vals.length); let grp = [];
-  const flush = () => { if (!grp.length) return; const m = grp.reduce((s, g) => s + g[0], 0) / grp.length; grp.forEach(g => out[g[1]] = m); grp = []; };
-  idx.forEach(g => { if (grp.length && g[0] - grp[grp.length - 1][0] > tol) flush(); grp.push(g); });
-  flush(); return out;
-}
-function layoutSketch() {
-  const els = S.elements.filter(e => has(e.x) && has(e.w));
-  if (els.length < 2 || els.length < S.elements.length * 0.8) return null;
-  const c = {}; els.forEach(e => c[e.id] = [e.x + e.w / 2, e.y + e.h / 2]);
-  const ds = S.lines.filter(l => c[l.from] && c[l.to]).map(l => Math.hypot(c[l.from][0] - c[l.to][0], c[l.from][1] - c[l.to][1])).sort((a, b) => a - b);
-  const dbar = ds.length ? ds[Math.floor(ds.length / 2)] || 100 : 100;
-  const tol = 0.3 * dbar;
-  const cx = cluster(els.map(e => c[e.id][0]), tol), cy = cluster(els.map(e => c[e.id][1]), tol);
-  const pos = {}, half = STEP / 2;
-  els.forEach((e, i) => { pos[e.id] = [Math.round(cx[i] / dbar * STEP / half) * half, Math.round(cy[i] / dbar * STEP / half) * half]; });
-  const ids = els.map(e => e.id);
-  for (let a = 0; a < ids.length; a++) for (let b = 0; b < a; b++) {
-    let guard = 0;
-    while (Math.abs(pos[ids[a]][0] - pos[ids[b]][0]) < STEP * 0.9 && Math.abs(pos[ids[a]][1] - pos[ids[b]][1]) < STEP * 0.45 && guard++ < 12) pos[ids[a]][0] += half;
-  }
-  let extra = 0;
-  const maxx = Math.max(...Object.values(pos).map(p => p[0]), 0), maxy = Math.max(...Object.values(pos).map(p => p[1]), 0);
-  S.elements.filter(e => !pos[e.id]).forEach(e => { pos[e.id] = [maxx + STEP, maxy + (extra++) * STEP]; });
-  const dir = {};
-  const axis = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1];
-  S.elements.forEach(e => {
-    const o = outs(e.id)[0], i = ins(e.id)[0];
-    if (o && pos[o.to]) dir[e.id] = axis(pos[o.to][0] - pos[e.id][0], pos[o.to][1] - pos[e.id][1]);
-    else if (i && pos[i.from]) dir[e.id] = axis(pos[e.id][0] - pos[i.from][0], pos[e.id][1] - pos[i.from][1]);
-    else dir[e.id] = [1, 0];
-  });
-  return { pos, dir };
-}
-function computeLayout(mode) {
-  if (mode !== 'auto') { const l = layoutSketch(); if (l) return { ...l, mode: 'sketch' }; }
-  return { ...layoutAuto(), mode: 'auto' };
-}
-
 /* ---------- watermark: this tool never produces a final model ---------- */
 function stampMain() { return (S.project.stamp || '').trim() || 'DRAFT MODEL'; }
 function stampSub() { const v = S.project.stamp_sub; return v === undefined ? 'NOT FINAL - NOT FOR CONSTRUCTION OR PROCUREMENT' : String(v).trim(); }
@@ -88,7 +19,7 @@ function watermark(cx, cy, W, H) {
 function symbolSVG(t, sw = 2) {
   const k = `stroke="${INK}" stroke-width="${sw}" fill="${PAPER}"`, ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${k}/>`;
   switch (t) {
-    case 'pump': return `<circle r="16" ${k}/><polygon points="-7,-9 -7,9 10,0" fill="${INK}"/>`;
+    case 'pump': return `<path d="M-13 21 L13 21 M-8 14 L-11 21 M8 14 L11 21" fill="none" stroke="${INK}" stroke-width="${sw}"/><line x1="0" y1="-16" x2="0" y2="-23" ${k}/><rect x="-9" y="-34" width="18" height="11" ${k}/><text y="-25.5" font-size="8" font-weight="bold" text-anchor="middle" fill="${INK}">M</text><circle r="16" ${k}/><polygon points="-7,-9 -7,9 10,0" fill="${INK}"/>`;
     case 'check_valve': return ln(-12, -10, -12, 10) + `<polygon points="-8,-9 10,0 -8,9" ${k}/>`;
     case 'isolation_valve': return ln(-14, -10, -14, 10) + ln(14, -10, 14, 10) + `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>`;
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
@@ -119,12 +50,6 @@ function elInfo(e) {
   if (has(e.pressure_class)) b.push('PN' + e.pressure_class);
   return [a.join(' '), b.join(' · ')];
 }
-function orthoRoute(a, b, da, db) {
-  if (a[0] === b[0] || a[1] === b[1]) return [a, b];
-  if (Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1])) { const mx = (a[0] + b[0]) / 2; return [a, [mx, a[1]], [mx, b[1]], b]; }
-  const my = (a[1] + b[1]) / 2; return [a, [a[0], my], [b[0], my], b];
-}
-
 /* ---------- P&ID ---------- */
 function renderPID(opts = {}) {
   const { mode = 'sketch', findings = [], selected = null, dots = true, forExport = false } = opts;
@@ -146,8 +71,7 @@ function renderPID(opts = {}) {
   // lines
   S.lines.forEach(l => {
     const a = E(l.from), b = E(l.to); if (!a || !b || !pos[a.id] || !pos[b.id]) return;
-    const pa = portOf(a, pos[a.id], dir[a.id], pos[b.id]), pb = portOf(b, pos[b.id], dir[b.id], pos[a.id]);
-    const pts = orthoRoute(pa, pb);
+    const pts = lay.routes[l.id]; if (!pts) return;
     let bi = 0, bl = -1;
     for (let i = 0; i < pts.length - 1; i++) { const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); if (len > bl) { bl = len; bi = i; } }
     const p0 = pts[bi], p1 = pts[bi + 1], mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI;
@@ -157,6 +81,7 @@ function renderPID(opts = {}) {
     s.push(`<g data-id="${esc(l.id)}" class="hit">`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${INK}" stroke-width="${2 + Math.min(2, (num(dn) || 100) / 150)}" stroke-linejoin="round" ${lget(l, 'installation') === 'buried' ? 'stroke-dasharray="10 4"' : ''}/>`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
+    pts.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="3.2" fill="${INK}"/>`));
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
     const vert = Math.abs(p1[1] - p0[1]) > Math.abs(p1[0] - p0[0]);
     const spec = `${l.id}  ${has(dn) ? 'DN' + dn : 'DN?'} ${has(mat) ? mat : 'material?'} ${has(pn) ? 'PN' + pn : ''}`.trim();
@@ -212,7 +137,7 @@ function renderPID(opts = {}) {
     s.push(`<g transform="translate(${x},${y}) scale(${t === 'tank' ? .35 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g><text x="${x + 24}" y="${y + 4}" font-size="9">${esc(tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
-  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Dots = open review findings.`];
+  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Dots on pipe = bends; dots on symbols = open review findings.`, `${fluids.length + 3}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Valves/instruments in-line, none on a bend.`];
   const nx = minx + W - 360, ny = maxy - 110;
   s.push(`<rect x="${nx}" y="${ny}" width="340" height="${notes.length * 12 + 10}" fill="none" stroke="${GREY}" stroke-width=".8"/>`);
   notes.forEach((n, i) => s.push(`<text x="${nx + 6}" y="${ny + 14 + i * 12}" font-size="9" ${i === 0 ? 'font-weight="bold"' : ''}>${esc(n)}</text>`));
@@ -223,7 +148,7 @@ function renderPID(opts = {}) {
   s.push(`<text x="${tx + 8}" y="${ty + 52}" font-size="10">PIPING AND INSTRUMENTATION DIAGRAM</text>`);
   s.push(`<text x="${tx + 8}" y="${ty + 72}" font-size="10" font-weight="bold" fill="${S.issued ? '#0a7a3b' : '#c00'}">${esc(stampMain())}${S.issued ? ' - ISSUED FOR REVIEW' : ''} - NOT FOR CONSTRUCTION${S.example ? ' - EXAMPLE' : ''}</text>`);
   s.push('</svg>');
-  return { svg: s.join('\n'), w: W, h: H, mode: lay.mode };
+  return { svg: s.join('\n'), w: W, h: H, mode: lay.mode, stats: lay.stats };
 }
 
 /* ---------- Isometric ---------- */
@@ -259,8 +184,83 @@ function layout3D(lenFn) {
   return { pos, dir };
 }
 
+/* Lift the P&ID layout into 3D: plan position = P&ID position (so the isometric always matches the drawing);
+   a line marked U/D in the Item tab rises or drops. */
+function layout3Dplan(lay) {
+  const pos = {}, dir = {}, routes = {}, H = 110, z = {};
+  Object.keys(lay.pos).forEach(id => { const p = lay.pos[id], d = lay.dir[id] || [1, 0]; pos[id] = [p[0], -p[1], 0]; dir[id] = [d[0], -d[1], 0]; });
+  const rise = l => (l.dir3 === 'U' || (!l.dir3 && l.branch3 === 'U')) ? 1 : (l.dir3 === 'D' || (!l.dir3 && l.branch3 === 'D')) ? -1 : 0;
+  Object.keys(pos).forEach(id => z[id] = 0);
+  for (let k = 0; k < S.elements.length + 2; k++) S.lines.forEach(l => { if (z[l.from] !== undefined && pos[l.to]) z[l.to] = z[l.from] + rise(l) * H; });
+  Object.keys(pos).forEach(id => pos[id][2] = z[id] || 0);
+  S.lines.forEach(l => { if (rise(l) && pos[l.from] && pos[l.to]) { dir[l.to] = [0, 0, rise(l)]; if (!ins(l.from).some(x => rise(x))) dir[l.from] = [0, 0, rise(l)]; } });
+  S.lines.forEach(l => {
+    const rt = lay.routes[l.id]; if (!rt || !pos[l.from] || !pos[l.to]) return;
+    const zf = pos[l.from][2], zt = pos[l.to][2];
+    const pts = rt.map((q, i) => [q[0], -q[1], i === rt.length - 1 ? zt : zf]);
+    if (zf !== zt) pts.splice(pts.length - 1, 0, [rt[rt.length - 1][0], -rt[rt.length - 1][1], zf]);
+    routes[l.id] = pts;
+  });
+  return { pos, dir, routes, stats: lay.stats };
+}
+
+
+/* ---------- small 3D helpers for the isometric equipment drawings ---------- */
+const v3 = { add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+function hull2(pts) {
+  const P = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  P.forEach(p => { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); });
+  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  up.pop(); lo.pop(); return lo.concat(up);
+}
+const polyS = (pts, fill, stroke = INK, sw = 1.2, extra = '') => `<polygon points="${pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" ${extra}/>`;
+function viewVec() { const y = ISO.yaw * Math.PI / 180, t = ISO.pitch * Math.PI / 180; return [Math.sin(y) * Math.cos(t), Math.cos(y) * Math.cos(t), Math.sin(t)]; }
+/* cylinder: start centre c, axis ax, length len, radius r */
+function cyl3(c, ax, len, r, fill, o = {}) {
+  const a = v3.norm(ax), h = Math.abs(a[2]) > .9 ? [1, 0, 0] : [0, 0, 1], u = v3.norm(v3.cross(a, h)), v = v3.cross(a, u);
+  const ring = ctr => Array.from({ length: 24 }, (_, i) => { const t = i / 24 * 2 * Math.PI; return proj(v3.add(ctr, v3.add(v3.mul(u, r * Math.cos(t)), v3.mul(v, r * Math.sin(t))))); });
+  const c2 = v3.add(c, v3.mul(a, len)), r1 = ring(c), r2 = ring(c2), V = viewVec();
+  const endVisible = a[0] * V[0] + a[1] * V[1] + a[2] * V[2] > 0;
+  const stroke = o.stroke || INK, sw = o.sw || 1.2, dash = o.dash ? 'stroke-dasharray="4 3"' : '';
+  let out = polyS(hull2([...r1, ...r2]), fill, stroke, sw, dash);
+  if (o.cap !== false) out += polyS(endVisible ? r2 : r1, o.capFill || '#eef2fb', stroke, sw * .9, dash);
+  return out;
+}
+/* rectangular block: centre c, along f (length L), along n (width W), up (height Hh) */
+function box3(c, f, n, L, W, Hh, fill) {
+  const pts = [], top = [];
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => { const base = v3.add(c, v3.add(v3.mul(f, i * L / 2), v3.mul(n, j * W / 2))); pts.push(proj(v3.add(base, [0, 0, -Hh / 2])), proj(v3.add(base, [0, 0, Hh / 2]))); top.push(proj(v3.add(base, [0, 0, Hh / 2]))); });
+  return polyS(hull2(pts), fill) + polyS(top, '#e3e9f5', INK, 1);
+}
+/* centrifugal pump on a baseplate (flow along d) or a submersible bore pump in its casing */
+function pump3(P, d, sub) {
+  const o = [];
+  if (sub === 'bore') {
+    const dn = [0, 0, -1];
+    o.push(cyl3(v3.add(P, [0, 0, -4]), dn, 104, 15, 'none', { stroke: '#8a5a2b', dash: true, cap: false }));
+    o.push(cyl3(v3.add(P, [0, 0, -4]), [0, 0, 1], 5, 21, '#d8d2c4'));
+    o.push(cyl3(v3.add(P, [0, 0, -98]), [0, 0, 1], 42, 8, '#8fa3c7'));
+    o.push(cyl3(v3.add(P, [0, 0, -56]), [0, 0, 1], 42, 9.5, '#b9c6e0'));
+    o.push(cyl3(v3.add(P, [0, 0, -14]), [0, 0, 1], 14, 4.5, '#cfd8e8'));
+    return o.join('');
+  }
+  const f = Math.abs(d[2]) > .5 ? [1, 0, 0] : v3.norm([d[0], d[1], 0]), n0 = [-f[1], f[0], 0];
+  const away = depthOf(n0) < 0 ? n0 : v3.mul(n0, -1);                  // motor goes to the far side so it never hides the pipe ports
+  o.push(box3(v3.add(P, [0, 0, -27]), f, away, 84, 64, 6, '#c9d3e6'));
+  o.push(box3(v3.add(P, [0, 0, -20]), f, away, 26, 20, 8, '#b5c2dc'));
+  o.push(cyl3(v3.add(P, v3.mul(away, 6)), away, 44, 12, '#a3b4d4'));        // motor
+  o.push(cyl3(v3.add(P, v3.mul(f, -34)), f, 34, 7, '#d3dbea'));              // suction nozzle
+  o.push(cyl3(v3.add(P, v3.mul(f, 0)), f, 34, 6, '#d3dbea'));                // discharge nozzle
+  o.push(cyl3(v3.add(P, v3.mul(away, -9)), away, 16, 17, '#b9c6e0', { capFill: '#e6ecf8' })); // volute casing
+  o.push(cyl3(v3.add(P, v3.mul(f, -36)), f, 4, 10, '#9aa8c4'));              // flanges
+  o.push(cyl3(v3.add(P, v3.mul(f, 32)), f, 4, 9, '#9aa8c4'));
+  return o.join('');
+}
+
 function renderIso(opts = {}) {
-  const { scaleMode = 'schematic', findings = [], selected = null } = opts;
+  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch' } = opts;
   const mlen = l => num(lget(l, 'length_m')) ?? 5;
   let lenFn, gridNote;
   if (scaleMode === 'true') {
@@ -271,11 +271,14 @@ function renderIso(opts = {}) {
     gridNote = `To scale (min. segment length enforced for legibility). Grid = 10 m`;
     lenFn.k = k;
   } else { lenFn = l => 62 + 46 * Math.log10(1 + mlen(l)); gridNote = 'Schematic: segment length compressed, not to scale. Grid is a visual reference only.'; }
-  const { pos, dir } = layout3D(lenFn);
+  let pos, dir, routes3 = null, stats = null;
+  if (scaleMode === 'true') ({ pos, dir } = layout3D(lenFn));
+  else { const L3 = layout3Dplan(computeLayout(mode)); pos = L3.pos; dir = L3.dir; routes3 = L3.routes; stats = L3.stats; gridNote = 'Follows the P&ID layout exactly (segment lengths are not to scale). Grid is a visual reference only.'; }
   const ids = Object.keys(pos);
   if (!ids.length) return { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"></svg>', w: 300, h: 80 };
   const cx = ids.reduce((a, i) => a + pos[i][0], 0) / ids.length, cy = ids.reduce((a, i) => a + pos[i][1], 0) / ids.length, cz = ids.reduce((a, i) => a + pos[i][2], 0) / ids.length;
   ids.forEach(i => { pos[i] = [pos[i][0] - cx, pos[i][1] - cy, pos[i][2] - cz]; });
+  if (routes3) Object.keys(routes3).forEach(k => { routes3[k] = routes3[k].map(q => [q[0] - cx, q[1] - cy, q[2] - cz]); });
   const gz = -cz;                                   // ground plane height after centring
   const pr = {}; ids.forEach(i => pr[i] = proj(pos[i]));
   const Rxy = Math.max(...ids.map(i => Math.hypot(pos[i][0], pos[i][1]))), Zr = Math.max(...ids.map(i => Math.abs(pos[i][2]))) + 100;
@@ -299,20 +302,23 @@ function renderIso(opts = {}) {
   }
   // drop lines for elevated nodes
   ids.forEach(i => { if (Math.abs(pos[i][2] - gz) > 1) { const a = pr[i], b = proj([pos[i][0], pos[i][1], gz]); s.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#9aa3b5" stroke-dasharray="2 4"/><circle cx="${b[0]}" cy="${b[1]}" r="2.5" fill="#9aa3b5"/>`); } });
-  // pipes sorted back to front
-  const segs = S.lines.filter(l => pos[l.from] && pos[l.to]).map(l => ({ l, depth: (depthOf(pos[l.from]) + depthOf(pos[l.to])) / 2 })).sort((a, b) => a.depth - b.depth);
-  segs.forEach(({ l }) => {
-    const a = pr[l.from], b = pr[l.to], dn = num(lget(l, 'dn')) || 100, w = 2.5 + dn / 55, inst = lget(l, 'installation');
+  // pipes sorted back to front (each pipe is a polyline through its bends)
+  const pts3 = l => (routes3 && routes3[l.id]) || [pos[l.from], pos[l.to]];
+  const segs = S.lines.filter(l => pos[l.from] && pos[l.to]).map(l => { const P3 = pts3(l); return { l, P3, depth: P3.reduce((t, q) => t + depthOf(q), 0) / P3.length }; }).sort((x, y) => x.depth - y.depth);
+  segs.forEach(({ l, P3 }) => {
+    const Q = P3.map(proj), pl = Q.map(q => q.join(',')).join(' '), dn = num(lget(l, 'dn')) || 100, w = 2.5 + dn / 55, inst = lget(l, 'installation');
     const col = inst === 'buried' ? '#8a5a2b' : inst === 'submerged' ? '#2c6fb5' : inst === 'in_structure' ? '#7a7a7a' : INK;
     const dash = inst === 'buried' ? 'stroke-dasharray="9 5"' : '';
-    s.push(`<g data-id="${esc(l.id)}" class="hit"><line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${col}" stroke-width="${w + 2}" stroke-linecap="round" ${dash}/>`);
-    s.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${inst === 'buried' ? '#d9b88f' : '#c9d3e6'}" stroke-width="${Math.max(1, w - 1.5)}" stroke-linecap="round" ${dash}/>`);
-    if (selected === l.id) s.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#2563eb" stroke-width="${w + 8}" opacity=".3"/>`);
-    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 40) s.push(`<polygon points="-6,-4 6,0 -6,4" fill="${INK}" transform="translate(${m[0]},${m[1]}) rotate(${ang})"/>`);
+    s.push(`<g data-id="${esc(l.id)}" class="hit"><polyline points="${pl}" fill="none" stroke="${col}" stroke-width="${w + 2}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
+    s.push(`<polyline points="${pl}" fill="none" stroke="${inst === 'buried' ? '#d9b88f' : '#c9d3e6'}" stroke-width="${Math.max(1, w - 1.5)}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
+    if (selected === l.id) s.push(`<polyline points="${pl}" fill="none" stroke="#f59e0b" stroke-width="${w + 8}" opacity=".5" class="sel-pulse"/>`);
+    Q.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${w * .7 + 1.5}" fill="${col}"/>`));
+    let bi = 0, bl = -1; for (let i = 0; i < Q.length - 1; i++) { const len = Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]); if (len > bl) { bl = len; bi = i; } }
+    const a = Q[bi], b = Q[bi + 1], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+    if (bl > 40) s.push(`<polygon points="-6,-4 6,0 -6,4" fill="${INK}" transform="translate(${m[0]},${m[1]}) rotate(${ang})"/>`);
     const lab = `${l.id} · ${has(lget(l, 'dn')) ? 'DN' + lget(l, 'dn') : 'DN?'}${has(lget(l, 'length_m')) ? ' · ' + lget(l, 'length_m') + ' m' : ''}`;
     s.push(`<text x="${m[0] + 8}" y="${m[1] - 9}" font-size="9" fill="#222" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(lab)}</text>`);
-    s.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="transparent" stroke-width="16"/></g>`);
+    s.push(`<polyline points="${pl}" fill="none" stroke="transparent" stroke-width="16"/></g>`);
   });
   // components sorted back to front
   const order = [...ids].sort((p, q) => depthOf(pos[p]) - depthOf(pos[q]) || pos[p][2] - pos[q][2]);
@@ -325,8 +331,7 @@ function renderIso(opts = {}) {
     if (t === 'tank') {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);
     } else if (t === 'pump') {
-      if (e.subtype === 'bore') s.push(`<rect x="${p[0] - 12}" y="${p[1]}" width="24" height="90" fill="#f3efe6" stroke="#8a5a2b" stroke-dasharray="4 3"/><ellipse cx="${p[0]}" cy="${p[1] + 90}" rx="12" ry="5" fill="#f3efe6" stroke="#8a5a2b" stroke-dasharray="4 3"/>`);
-      s.push(`<polygon points="${p[0] - 26},${p[1] - 6} ${p[0]},${p[1] + 8} ${p[0]},${p[1] + 26} ${p[0] - 26},${p[1] + 12}" fill="#9fb0cf" stroke="${INK}"/><polygon points="${p[0] + 26},${p[1] - 6} ${p[0]},${p[1] + 8} ${p[0]},${p[1] + 26} ${p[0] + 26},${p[1] + 12}" fill="#7f92b6" stroke="${INK}"/><polygon points="${p[0]},${p[1] - 20} ${p[0] + 26},${p[1] - 6} ${p[0]},${p[1] + 8} ${p[0] - 26},${p[1] - 6}" fill="#cdd8ee" stroke="${INK}"/><ellipse cx="${p[0]}" cy="${p[1] - 28}" rx="11" ry="5" fill="#e6ecf8" stroke="${INK}"/><rect x="${p[0] - 11}" y="${p[1] - 28}" width="22" height="14" fill="#e6ecf8" stroke="none"/><line x1="${p[0] - 11}" y1="${p[1] - 28}" x2="${p[0] - 11}" y2="${p[1] - 14}" stroke="${INK}"/><line x1="${p[0] + 11}" y1="${p[1] - 28}" x2="${p[0] + 11}" y2="${p[1] - 14}" stroke="${INK}"/>`);
+      s.push(pump3(pos[id], dir[id], e.subtype));
     } else if (t === 'tee' || t === 'bend') {
       s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${t === 'tee' ? 5 : 4}" fill="${INK}"/>`);
     } else {

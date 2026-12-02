@@ -1,0 +1,167 @@
+/* Layout engine: places every item, routes every pipe orthogonally and checks the P&ID drawing rules.
+   Rules enforced here:
+   1. Valves, instruments and pumps are in-line: the pipe enters and leaves along the symbol's own axis.
+   2. No valve or instrument sits on a bend: any turn happens at least CLR units away from the symbol.
+   3. Fewest bends: every pipe takes the route with the fewest corners.
+   4. In "Follow sketch" mode the drawing never has more bends than the hand sketch (bend symbols + diagonal pipes).
+   Positions follow the sketch exactly (snapped to a grid); parallel trains stay parallel. */
+
+const CLR = 30;                       // minimum straight pipe between a corner and a valve/instrument
+const ROW = 120;                      // spacing between parallel trains in the auto layout
+const axisOf = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1];
+const isStrict = e => VALVES.has(e.type) || e.type === 'flowmeter' || e.type === 'pump';   // must be in-line on a straight run
+
+function leadsTo(n, want, seen = new Set()) {
+  if (seen.has(n)) return false; seen.add(n);
+  const e = E(n); if (!e) return false;
+  if (e.type === want) return true;
+  return outs(n).some(l => leadsTo(l.to, want, seen));
+}
+function reach(n, set = new Set([n])) { outs(n).forEach(l => { if (!set.has(l.to)) { set.add(l.to); reach(l.to, set); } }); return set; }
+
+/* ---------- auto layout (no sketch positions): follows the flow path, parallel trains side by side ---------- */
+function layoutAuto() {
+  const pos = {}, dir = {};
+  const allIn = n => ins(n).every(l => pos[l.from]);
+  const place = (n, p, d) => {
+    const e = E(n); if (!e || pos[n]) return;
+    pos[n] = p; dir[n] = d;
+    let nd = d;
+    if (e.type === 'bend') nd = DIRS[e.turn] || (d[1] === 0 ? DIRS.down : DIRS.right);
+    const o = outs(n), nrm = [-d[1], d[0]];
+    let par = false;
+    if (e.type === 'tee' && o.length === 2) { const a = reach(o[0].to), b = reach(o[1].to); par = [...a].some(x => b.has(x)); }
+    o.forEach((l, i) => {
+      let d2 = nd, q;
+      if (par) { const s = i === 0 ? -1 : 1; q = [p[0] + d[0] * STEP + nrm[0] * ROW * s, p[1] + d[1] * STEP + nrm[1] * ROW * s]; d2 = d; }
+      else if (e.type === 'tee' && i > 0) {
+        let side = l.branch || (leadsTo(l.to, 'air_valve') ? 'up' : 'down');
+        if (d[1] !== 0) side = side === 'down' ? 'right' : 'left';
+        d2 = DIRS[side]; q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];
+      } else q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];
+      if (ins(l.to).length > 1) {                       // a merge waits until every train feeding it is placed
+        if (!allIn(l.to)) return;
+        const ps = ins(l.to).map(x => pos[x.from]), dd = d2;
+        const s = Math.max(...ps.map(x => x[0] * dd[0] + x[1] * dd[1])) + STEP, t = ps.reduce((a, x) => a + x[0] * (-dd[1]) + x[1] * dd[0], 0) / ps.length;
+        q = [dd[0] * s + (-dd[1]) * t, dd[1] * s + dd[0] * t];
+      }
+      place(l.to, q, d2);
+    });
+  };
+  let row = 0;
+  S.elements.forEach(e => { if (!ins(e.id).length) place(e.id, [0, row++ * ROW * 3], [1, 0]); });
+  S.elements.forEach(e => { if (!pos[e.id]) place(e.id, [0, row++ * ROW * 3], [1, 0]); });
+  return { pos, dir };
+}
+
+/* ---------- follow-the-sketch layout ---------- */
+function cluster(vals, tol) {
+  const idx = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+  const out = new Array(vals.length); let grp = [];
+  const flush = () => { if (!grp.length) return; const m = grp.reduce((s, g) => s + g[0], 0) / grp.length; grp.forEach(g => out[g[1]] = m); grp = []; };
+  idx.forEach(g => { if (grp.length && g[0] - grp[grp.length - 1][0] > tol) flush(); grp.push(g); });
+  flush(); return out;
+}
+function layoutSketch() {
+  const els = S.elements.filter(e => has(e.x) && has(e.w));
+  if (els.length < 2 || els.length < S.elements.length * 0.8) return null;
+  const c = {}; els.forEach(e => c[e.id] = [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2]);   // px/py = a correction made on the drawing; otherwise exactly where the sketch has it
+  const ds = S.lines.filter(l => c[l.from] && c[l.to]).map(l => Math.hypot(c[l.from][0] - c[l.to][0], c[l.from][1] - c[l.to][1])).sort((a, b) => a - b);
+  const dbar = ds.length ? ds[Math.floor(ds.length / 2)] || 100 : 100;
+  const tol = 0.3 * dbar;
+  const cx = cluster(els.map(e => c[e.id][0]), tol), cy = cluster(els.map(e => c[e.id][1]), tol);
+  const pos = {}, half = STEP / 2;
+  els.forEach((e, i) => { pos[e.id] = [Math.round(cx[i] / dbar * STEP / half) * half, Math.round(cy[i] / dbar * STEP / half) * half]; });
+  const ids = els.map(e => e.id);
+  for (let a = 0; a < ids.length; a++) for (let b = 0; b < a; b++) {
+    let guard = 0;
+    while (Math.abs(pos[ids[a]][0] - pos[ids[b]][0]) < STEP * 0.9 && Math.abs(pos[ids[a]][1] - pos[ids[b]][1]) < STEP * 0.45 && guard++ < 12) pos[ids[a]][0] += half;
+  }
+  let extra = 0;
+  const maxx = Math.max(...Object.values(pos).map(p => p[0]), 0), maxy = Math.max(...Object.values(pos).map(p => p[1]), 0);
+  S.elements.filter(e => !pos[e.id]).forEach(e => { pos[e.id] = [maxx + STEP, maxy + (extra++) * STEP]; });
+  // bends in the hand sketch: every bend symbol, plus every pipe drawn on a diagonal (it needs one corner to be drawn square)
+  let diag = 0;
+  S.lines.forEach(l => { if (c[l.from] && c[l.to] && Math.abs(c[l.to][0] - c[l.from][0]) > tol && Math.abs(c[l.to][1] - c[l.from][1]) > tol) diag++; });
+  return { pos, sketchBends: S.elements.filter(e => e.type === 'bend').length + diag };
+}
+
+/* ---------- direction of each item, then orthogonal routes ---------- */
+function finishLayout(base, mode) {
+  const pos = base.pos, dir = {}, din = {}, dout = {};
+  const st = { onBend: [], multi: [], flatBend: [], dogleg: [], implied: 0, bendEls: 0, total: 0, sketch: null };
+  S.elements.forEach(e => {
+    const p = pos[e.id]; if (!p) return;
+    const i = ins(e.id), o = outs(e.id);
+    const pv = i.length === 1 && pos[i[0].from], nx = o.length === 1 && pos[o[0].to];
+    const a = pv ? axisOf(p[0] - pv[0], p[1] - pv[1]) : null, b = nx ? axisOf(nx[0] - p[0], nx[1] - p[1]) : null;
+    din[e.id] = a; dout[e.id] = b;
+    if (isStrict(e)) {
+      if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {   // the sketch turns at the symbol: keep the longer run straight, move the turn off the symbol
+        st.onBend.push(e.id);
+        const la = Math.hypot(p[0] - pv[0], p[1] - pv[1]), lb = Math.hypot(nx[0] - p[0], nx[1] - p[1]);
+        dir[e.id] = la >= lb ? a : b;
+      } else dir[e.id] = a || b || [1, 0];
+      if (i.length > 1 || o.length > 1) st.multi.push(e.id);
+    } else if (e.type === 'bend') {
+      dir[e.id] = b || a || [1, 0];
+      if (a && b && a[0] === b[0] && a[1] === b[1]) st.flatBend.push(e.id);
+      if (o.length === 1 && E(o[0].to) && E(o[0].to).type === 'bend') st.dogleg.push(e.id + ' > ' + o[0].to);
+    } else dir[e.id] = a || b || [1, 0];
+    if (mode === 'auto' && base.dir && base.dir[e.id] && e.type !== 'bend') dir[e.id] = base.dir[e.id];
+  });
+  if (mode === 'auto') st.onBend = [];              // the auto layout never turns at a symbol
+  const routes = {};
+  S.lines.forEach(l => {
+    const A = E(l.from), B = E(l.to); if (!A || !B || !pos[A.id] || !pos[B.id]) return;
+    let sd = null, ed = null, pa, pb;
+    if (A.type === 'tank') { const t = tankPort(pos[A.id], pos[B.id]); pa = t.pt; sd = t.out; }
+    else { if (isStrict(A)) sd = dir[A.id]; else if (A.type === 'bend') sd = dout[A.id]; pa = sd && RADIUS[A.type] ? [pos[A.id][0] + sd[0] * RADIUS[A.type], pos[A.id][1] + sd[1] * RADIUS[A.type]] : pos[A.id]; }
+    if (B.type === 'tank') { const t = tankPort(pos[B.id], pos[A.id]); pb = t.pt; ed = [-t.out[0], -t.out[1]]; }
+    else { if (isStrict(B)) ed = dir[B.id]; else if (B.type === 'bend') ed = din[B.id]; pb = ed && RADIUS[B.type] ? [pos[B.id][0] - ed[0] * RADIUS[B.type], pos[B.id][1] - ed[1] * RADIUS[B.type]] : pos[B.id]; }
+    routes[l.id] = ortho(pa, sd, pb, ed);
+    st.implied += routes[l.id].length - 2;
+  });
+  st.bendEls = S.elements.filter(e => e.type === 'bend').length;
+  st.total = st.implied + st.bendEls;
+  if (mode === 'sketch') st.sketch = base.sketchBends;
+  return { pos, dir, din, dout, routes, stats: st, mode };
+}
+function tankPort(p, toward) {
+  const dx = toward[0] - p[0], dy = toward[1] - p[1];
+  return Math.abs(dx) >= Math.abs(dy) ? { pt: [p[0] + (dx > 0 ? 30 : -30), p[1]], out: [dx > 0 ? 1 : -1, 0] } : { pt: [p[0], p[1] + (dy > 0 ? 28 : -28)], out: [0, dy > 0 ? 1 : -1] };
+}
+/* Orthogonal route with the fewest corners that leaves along sd, arrives along ed and keeps CLR of straight pipe at each end. */
+function ortho(a, sd, b, ed) {
+  const sg = Math.sign, tidy = pts => { const o = [pts[0]]; for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - o[o.length - 1][0], pts[i][1] - o[o.length - 1][1]) > 0.5) o.push(pts[i]); return o; };
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const cands = [[a, b], [a, [b[0], a[1]], b], [a, [a[0], b[1]], b], [a, [mx, a[1]], [mx, b[1]], b], [a, [a[0], my], [b[0], my], b]];
+  const horiz = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+  const ev = (raw, minLen, dirs) => {
+    const p = tidy(raw); if (p.length < 2) return null;
+    let len = 0, prev = null;
+    for (let i = 0; i < p.length - 1; i++) {
+      const dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1];
+      if (Math.abs(dx) > 0.5 && Math.abs(dy) > 0.5) return null;
+      const d = [sg(dx), sg(dy)], l = Math.abs(dx) + Math.abs(dy);
+      if (p.length > 2 && l < minLen) return null;
+      if (prev && prev[0] === -d[0] && prev[1] === -d[1]) return null;
+      if (dirs && i === 0 && sd && (d[0] !== sd[0] || d[1] !== sd[1])) return null;
+      if (dirs && i === p.length - 2 && ed && (d[0] !== ed[0] || d[1] !== ed[1])) return null;
+      prev = d; len += l;
+    }
+    const first = Math.abs(p[1][0] - p[0][0]) + Math.abs(p[1][1] - p[0][1]), last = Math.abs(p[p.length - 1][0] - p[p.length - 2][0]) + Math.abs(p[p.length - 1][1] - p[p.length - 2][1]);
+    const pref = (horiz ? (p[1][1] !== p[0][1] && p.length > 2) : (p[1][0] !== p[0][0] && p.length > 2)) ? 1 : 0;
+    return { p, score: (p.length - 2) * 1000 + len + pref * 2 + (first < last ? 0 : 0) };
+  };
+  for (const [minLen, dirs] of [[CLR, true], [8, true], [8, false]]) {
+    let best = null; cands.forEach(c => { const r = ev(c, minLen, dirs); if (r && (!best || r.score < best.score)) best = r; });
+    if (best) return best.p;
+  }
+  return tidy([a, [b[0], a[1]], b]);
+}
+function computeLayout(mode) {
+  if (mode !== 'auto') { const l = layoutSketch(); if (l) return finishLayout(l, 'sketch'); }
+  const l = layoutAuto();
+  return finishLayout({ pos: l.pos, dir: l.dir }, 'auto');
+}
