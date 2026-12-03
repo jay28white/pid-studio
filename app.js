@@ -40,9 +40,53 @@ function saveLib() { try { localStorage.setItem('pidstudio.lib', JSON.stringify(
 function loadLib() { try { const j = JSON.parse(localStorage.getItem('pidstudio.lib') || 'null'); if (j) view.lib = { exemplars: j.exemplars || [], useStarter: j.useStarter !== false }; } catch {} }
 function autosave() { try { localStorage.setItem('pidstudio.project', JSON.stringify(strip({ ...S, example: S.example }))); } catch {} }
 
+
+/* ================= undo / redo and save ================= */
+const HIST = { u: [], r: [], cur: null, lock: false, dirty: false, saved: null };
+const histSnap = () => JSON.stringify({ m: strip(S), k: view.marks, l: view.layoutMode });
+function histInit() { HIST.u = []; HIST.r = []; HIST.cur = histSnap(); updateHistUI(); }
+function histPush() {
+  if (HIST.lock || HIST.cur === null) return;
+  const sn = histSnap(); if (sn === HIST.cur) return;
+  HIST.u.push(HIST.cur); if (HIST.u.length > 100) HIST.u.shift(); HIST.r = []; HIST.cur = sn; HIST.dirty = true; updateHistUI();
+}
+function histRestore(sn) {
+  const o = JSON.parse(sn); HIST.lock = true;
+  try {
+    S = { ...newState(), ...o.m }; view.marks = o.k || { pid: [], iso: [] }; view.stroke = null; view.sel = null; view.sec = []; view.secAnchor = null; view.layoutMode = o.l || view.layoutMode; $('#selLayout').value = view.layoutMode;
+    view.aiReview = null; autosave(); refresh({ side: true });
+  } finally { HIST.lock = false; }
+  HIST.cur = sn; HIST.dirty = true; updateHistUI();
+}
+function undo() { if (!HIST.u.length) return toast('Nothing to undo.'); HIST.r.push(HIST.cur); histRestore(HIST.u.pop()); }
+function redo() { if (!HIST.r.length) return toast('Nothing to redo.'); HIST.u.push(HIST.cur); histRestore(HIST.r.pop()); }
+function updateHistUI() {
+  const u = $('#btnUndo'), r = $('#btnRedo'); if (!u) return;
+  u.disabled = !HIST.u.length; r.disabled = !HIST.r.length;
+  const mu = $('#mkUndo'), mr = $('#mkRedo'); if (mu) { mu.disabled = !HIST.u.length; mr.disabled = !HIST.r.length; }
+  const st = $('#saveStat'); if (st) { st.className = 'savestat' + (HIST.dirty ? ' dirty' : ''); st.textContent = HIST.dirty ? 'Unsaved changes' : (HIST.saved ? 'Saved ' + HIST.saved : ''); }
+}
+async function doSave() {
+  autosave();
+  const name = `${S.project.drawing_no}_rev${S.project.revision}.pidproject.json`;
+  await saveFile(name, JSON.stringify({ v: 2, model: strip(S), marks: view.marks, layout: view.layoutMode, image: view.base ? view.base.toDataURL('image/jpeg', .85) : null }));
+  HIST.dirty = false; HIST.saved = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); updateHistUI();
+}
+function bindHistory() {
+  $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo; $('#btnSave').onclick = doSave; $('#mkRedo').onclick = redo;
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase(), typing = /^(input|textarea|select)$/i.test((e.target.tagName || '')) || e.target.isContentEditable;
+    if (k === 's') { e.preventDefault(); doSave(); }
+    else if (!typing && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (!typing && k === 'y') { e.preventDefault(); redo(); }
+  });
+}
+
 /* ================= refresh pipeline ================= */
 function touch() { if (S.issued) { S.issued = false; toast('Edited after issue: status is back to draft.'); } S.example = S.example && false; autosave(); refresh({ side: false }); }
 function refresh(o = {}) {
+  histPush();
   view.findings = runRules();
   $('#projName').textContent = S.project.name + (S.example ? '' : '');
   renderSteps(); renderBadges();
@@ -368,8 +412,9 @@ function bindMarkup(stg) {
   });
   const end = () => {
     if (!view.stroke) return;
+    if (view.stroke === 'erase') { view.stroke = null; histPush(); updateMarkButtons(); return; }
     if (view.stroke !== 'erase') { if (view.stroke.length === 1) view.stroke.push([view.stroke[0][0] + .1, view.stroke[0][1]]); view.marks[view.dtab].push(view.stroke); }
-    view.stroke = null; liveMarks(stg); updateMarkButtons();
+    view.stroke = null; liveMarks(stg); histPush(); updateMarkButtons();
   };
   stg.addEventListener('pointerup', end); stg.addEventListener('pointercancel', end);
 }
@@ -382,14 +427,14 @@ function updateMarkButtons() {
   const has = (view.marks[view.dtab] || []).length > 0;
   $('#markTools').hidden = !view.mark; $('#btnMark').classList.toggle('on', view.mark); $('#btnMark').setAttribute('aria-pressed', view.mark);
   $('#mkPen').classList.toggle('on', view.markTool === 'pen'); $('#mkErase').classList.toggle('on', view.markTool === 'erase');
-  $('#mkUndo').disabled = !has; $('#mkClear').disabled = !has; $('#mkApply').disabled = !has;
+  $('#mkClear').disabled = !has; $('#mkApply').disabled = !has;
 }
 function bindMarkupButtons() {
   $('#btnMark').onclick = () => { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); };
   $('#mkPen').onclick = () => { view.markTool = 'pen'; updateMarkButtons(); };
   $('#mkErase').onclick = () => { view.markTool = 'erase'; updateMarkButtons(); };
-  $('#mkUndo').onclick = () => { view.marks[view.dtab].pop(); liveMarks($('#drStage')); updateMarkButtons(); };
-  $('#mkClear').onclick = () => { view.marks[view.dtab] = []; liveMarks($('#drStage')); updateMarkButtons(); };
+  $('#mkUndo').onclick = undo;
+  $('#mkClear').onclick = () => { view.marks[view.dtab] = []; liveMarks($('#drStage')); histPush(); updateMarkButtons(); };
   $('#mkApply').onclick = applyMarkup;
   updateMarkButtons();
 }
@@ -839,8 +884,8 @@ function bindMenu() {
     const a = e.target.dataset.m; if (!a) return; m.hidden = true;
     if (a === 'new') { S = newState(); view.aiReview = null; view.sel = null; refresh({ side: true }); }
     if (a === 'example') { S = { ...newState(), ...exampleModel(), example: true }; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; refresh({ side: true }); }
-    if (a === 'save') saveFile(`${S.project.drawing_no}_rev${S.project.revision}.pidproject.json`, JSON.stringify({ v: 1, model: strip(S), image: view.base ? view.base.toDataURL('image/jpeg', .85) : null }));
-    if (a === 'open') { const inp = $('#projIn'); inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const j = JSON.parse(r.result); S = { ...newState(), ...j.model }; view.sel = null; view.aiReview = null; if (j.image) setImageFrom(j.image); view.layoutMode = 'sketch'; refresh({ side: true }); } catch { toast('That file is not a project file.'); } }; r.readAsText(f); }; inp.click(); }
+    if (a === 'save') doSave();
+    if (a === 'open') { const inp = $('#projIn'); inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const j = JSON.parse(r.result); S = { ...newState(), ...j.model }; view.sel = null; view.aiReview = null; if (j.image) setImageFrom(j.image); view.layoutMode = j.layout || 'sketch'; view.marks = j.marks || { pid: [], iso: [] }; $('#selLayout').value = view.layoutMode; HIST.lock = true; refresh({ side: true }); HIST.lock = false; histInit(); HIST.dirty = false; updateHistUI(); } catch { toast('That file is not a project file.'); } }; r.readAsText(f); }; inp.click(); }
     if (a === 'key') { const r = await modal('API key', '<p>Outside the Claude app, AI calls go straight from your browser to the Anthropic API with your own key. It is kept for this browser session only.</p><input class="in" data-mf="k" type="password" placeholder="sk-ant-…" autocomplete="off">', [{ label: 'Cancel', value: 0 }, { label: 'Save', value: 1, pri: true }]); if (r.value && r.inputs.k) { AI.setKey(r.inputs.k.trim()); toast('Key set for this session.'); renderSide(); } }
   });
 }
@@ -907,12 +952,12 @@ async function init() {
   let restored = false;
   try { const j = JSON.parse(localStorage.getItem('pidstudio.project') || 'null'); if (j && j.elements && j.elements.length && !j.example) { S = { ...newState(), ...j }; restored = true; } } catch {}
   if (!S) { S = { ...newState(), ...exampleModel(), example: true }; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; }
-  bindSketch(); bindDrawing(); bindMarkupButtons(); bindFlow(); bindSide(); bindMenu();
+  bindSketch(); bindDrawing(); bindMarkupButtons(); bindFlow(); bindSide(); bindMenu(); bindHistory();
   $('#btnRecognise').onclick = recognise;
   $('#btnCheck').onclick = () => { view.tab = 'checks'; renderSide(); if (AI.ready()) aiReview(); else toast('Rule checks are live. The AI review needs AI access (Project → Settings).'); };
   $('#btnExcel').onclick = doExcel;
   view.tab = S.example ? 'checks' : (restored ? 'data' : 'symbols');
-  refresh({ side: true });
+  refresh({ side: true }); histInit();
   if (restored) toast('Restored your last project from this browser.');
   AI.init().then(b => { if (!b) $('#btnRecognise').title = 'AI unavailable here: add an API key under Project → Settings'; renderSide(); });
   try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { if (d) view.dl = d; }).catch(() => {}); } catch {}

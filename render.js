@@ -30,8 +30,12 @@ function symbolSVG(t, sw = 2) {
     case 'isolation_valve': return ln(-14, -10, -14, 10) + ln(14, -10, 14, 10) + `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>`;
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
     case 'flowmeter': return `<rect x="-16" y="-11" width="32" height="22" ${k}/><path d="M-9 0 q4 -8 9 0 t9 0" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
-    // air valve (engineer's drawing): flange bar with end ticks, a coiled stem, and a small triangle vent on top. Stem runs along +x.
-    case 'air_valve': return `<path d="M-9 0 L0 0 M-9 -8 L-9 8 M0 -8 L0 8" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 0 L3 -4 L6 4 L9 -4 L12 4 L14 0" fill="none" stroke="${INK}" stroke-width="${sw * .85}" stroke-linejoin="round"/><polygon points="14,-6 25,0 14,6" ${k}/>`;
+    // air valve (engineer's sketch): a hatched triangle, apex up, on a short stem from the pipe. The isolating valve under it is its own item.
+    // Drawn along +x from the pipe port (x = -9); symRot() always stands it upright so the apex points up.
+    case 'air_valve': {
+      const hatch = [.25, .5, .75].map(r => `M6 ${(10 - 20 * r).toFixed(2)} L${(6 + 20 * r).toFixed(2)} ${(10 - 10 * r).toFixed(2)}`).join(' ');
+      return `<path d="M-9 0 L6 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="6,-10 6,10 26,0" ${k}/><path d="${hatch}" fill="none" stroke="${INK}" stroke-width="${sw * .6}"/>`;
+    }
     // scour valve (engineer's drawing): two flanges "I--I" in line with the pipe, one diagonal line off the body to a small discharge arrow.
     case 'scour_valve': return `<path d="M-7 0 L7 0 M-7 -8 L-7 8 M7 -8 L7 8" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(0, 0, 5, 6.4) + `<polygon points="9.4,11.8 2.7,8.3 7.3,4.5" fill="${INK}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
@@ -58,6 +62,90 @@ function elInfo(e) {
   if (has(e.pressure_class)) b.push('PN' + e.pressure_class);
   return [a.join(' '), b.join(' · ')];
 }
+
+/* ---------- label placement: oriented boxes that never overlap ---------- */
+const MAT_ABBR = { carbon_steel_unlined: 'CS', steel_epoxy_lined: 'SEL', super_duplex: 'SDX', duplex: 'DX' };
+const matAbbr = m => !has(m) ? 'mat?' : (MAT_ABBR[m] || String(m));
+const textW = (str, fs, bold) => String(str).length * fs * (bold ? .6 : .55);
+function mkPlacer() {
+  const boxes = [];
+  const cn = b => { const c = Math.cos(b.a), s = Math.sin(b.a); return [[-b.hw, -b.hh], [b.hw, -b.hh], [b.hw, b.hh], [-b.hw, b.hh]].map(([x, y]) => [b.c[0] + x * c - y * s, b.c[1] + x * s + y * c]); };
+  const hit = (A, B, pad) => {
+    if (Math.hypot(A.c[0] - B.c[0], A.c[1] - B.c[1]) > Math.hypot(A.hw, A.hh) + Math.hypot(B.hw, B.hh) + pad) return false;
+    const ca = cn(A), cb = cn(B);
+    for (const t of [A.a, A.a + Math.PI / 2, B.a, B.a + Math.PI / 2]) {
+      const ax = Math.cos(t), ay = Math.sin(t); let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      ca.forEach(q => { const d = q[0] * ax + q[1] * ay; a0 = Math.min(a0, d); a1 = Math.max(a1, d); });
+      cb.forEach(q => { const d = q[0] * ax + q[1] * ay; b0 = Math.min(b0, d); b1 = Math.max(b1, d); });
+      if (a1 + pad <= b0 || b1 + pad <= a0) return false;
+    }
+    return true;
+  };
+  const P = {
+    add(b) { boxes.push(b); return b; },
+    rect(x0, y0, x1, y1, tag) { return P.add({ c: [(x0 + x1) / 2, (y0 + y1) / 2], hw: Math.abs(x1 - x0) / 2, hh: Math.abs(y1 - y0) / 2, a: 0, tag }); },
+    seg(p, q, tag) { return P.add({ c: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], hw: Math.hypot(q[0] - p[0], q[1] - p[1]) / 2 + 1, hh: 2.5, a: Math.atan2(q[1] - p[1], q[0] - p[0]), tag }); },
+    count(list, skip) { let n = 0; for (const b of list) for (const o of boxes) if (!(skip && skip(o)) && hit(b, o, 1.5)) n++; return n; },
+  };
+  return P;
+}
+/* a label box centred at c, rotated by a (rad), text w x h */
+const lbox = (c, a, w, h) => ({ c, hw: w / 2 + 1, hh: h / 2 + 1, a });
+/* local symbol boxes [x0,y0,x1,y1] in symbol space, rotated by the symbol's own orientation */
+const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 28, 11], scour_valve: [-9, -9, 11, 14], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
+function symAABB(type, p, angDeg) {
+  const b = SYMBOX[type] || [-15, -11, 15, 11], a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [p[0] + x * c - y * s, p[1] + x * s + y * c]);
+  return [Math.min(...q.map(v => v[0])) - 1, Math.min(...q.map(v => v[1])) - 1, Math.max(...q.map(v => v[0])) + 1, Math.max(...q.map(v => v[1])) + 1];
+}
+/* text angle that always reads left-to-right or bottom-to-top */
+function readAng(dx, dy) { let a = Math.atan2(dy, dx) * 180 / Math.PI; if (a > 90.5 || a <= -89.5) a += a > 0 ? -180 : 180; if (Math.abs(a - 90) < 1) a = -90; return a; }
+/* Place a pipe label parallel to the line. rows: [{t,fs,b,col}] top row sits above the pipe, the rest below it.
+   Tries each tier of shorter wording until the whole label fits inside one straight run without touching anything. */
+function placeLineLabel(P, pts, tiers, own, pipeW) {
+  const segs = pts.slice(0, -1).map((a, i) => ({ i, a, b: pts[i + 1], len: Math.hypot(pts[i + 1][0] - a[0], pts[i + 1][1] - a[1]) })).sort((x, y) => y.len - x.len);
+  const skip = o => o.tag === own.concat(':', 'x');
+  let best = null;
+  const tryTier = (rows, strict) => {
+    const wmax = Math.max(...rows.map(r => textW(r.t, r.fs, r.b))), off = (pipeW || 3) / 2 + 3;
+    for (const sg of segs.slice(0, 3)) {
+      if (strict && sg.len < wmax + 8) continue;
+      const adeg = readAng(sg.b[0] - sg.a[0], sg.b[1] - sg.a[1]), a = adeg * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], nrm = [Math.sin(a), -Math.cos(a)];   // nrm = "above" the text
+      const dirSign = ((sg.b[0] - sg.a[0]) * u[0] + (sg.b[1] - sg.a[1]) * u[1]) >= 0 ? 1 : -1, m0 = [sg.a[0] + (sg.b[0] - sg.a[0]) / 2, sg.a[1] + (sg.b[1] - sg.a[1]) / 2];
+      const span = Math.max(0, sg.len - wmax - 8);
+      for (const f of [0, -.25, .25, -.5, .5, -.75, .75, -1, 1]) for (const flip of [1, -1]) {
+        const shift = strict ? f * span / 2 : f * Math.max(8, sg.len / 3), cx = m0[0] + u[0] * shift, cy = m0[1] + u[1] * shift;
+        const placed = rows.map((r, ri) => { const h = r.fs + 2, d = ri === 0 ? off + h / 2 : -(off + h / 2 + (ri - 1) * (h + 1)); const c = [cx + nrm[0] * d * flip, cy + nrm[1] * d * flip]; return { r, h, c, w: textW(r.t, r.fs, r.b) }; });
+        const n = P.count(placed.map(q => lbox(q.c, a, q.w, q.h)), o => o.tag === own + ':' + sg.i);
+        if (n === 0) return { a: adeg, placed, n };
+        if (!best || n < best.n) best = { a: adeg, placed, n };
+      }
+    }
+    return null;
+  };
+  for (const rows of tiers) { const r = tryTier(rows, true); if (r) { r.placed.forEach(q => P.add(lbox(q.c, r.a * Math.PI / 180, q.w, q.h))); return r; } }
+  const last = tiers[tiers.length - 1]; best = null; tryTier(last, false);
+  if (best) best.placed.forEach(q => P.add(lbox(q.c, best.a * Math.PI / 180, q.w, q.h)));
+  return best;
+}
+const rotText = (q, a, extra = '') => `<text transform="translate(${q.c[0].toFixed(1)},${q.c[1].toFixed(1)}) rotate(${a.toFixed(1)})" y="${(q.r.fs * .34).toFixed(1)}" text-anchor="middle" font-size="${q.r.fs}" fill="${q.r.col}" ${q.r.b ? 'font-weight="bold"' : ''} ${extra}>${esc(q.r.t)}</text>`;
+/* Place a block of text lines near an anchor, nearest free spot first. rows: [{t,fs,b,col}] */
+function placeBlock(P, rows, anchor, align = 'middle', radius = 120) {
+  const lh = rows.map(r => r.fs + 2), h = lh.reduce((x, y) => x + y, 0), w = Math.max(...rows.map(r => textW(r.t, r.fs, r.b)));
+  const cands = [];
+  for (let dy = -radius; dy <= radius; dy += 6) for (let dx = -radius; dx <= radius; dx += 8) cands.push([dx, dy, Math.hypot(dx * .8, dy)]);
+  cands.sort((x, y) => x[2] - y[2]);
+  let best = null;
+  for (const [dx, dy] of cands) {
+    const cx = anchor[0] + dx, cy = anchor[1] + dy, bx = lbox([cx, cy], 0, w, h), n = P.count([bx]);
+    if (n === 0) { best = { cx, cy, n }; break; }
+    if (!best || n < best.n) best = { cx, cy, n };
+  }
+  P.add(lbox([best.cx, best.cy], 0, w, h));
+  let y = best.cy - h / 2;
+  return rows.map((r, i) => { const yy = y + lh[i] / 2; y += lh[i]; return `<text x="${best.cx.toFixed(1)}" y="${(yy + r.fs * .34).toFixed(1)}" text-anchor="middle" font-size="${r.fs}" fill="${r.col}" ${r.b ? 'font-weight="bold"' : ''}>${esc(r.t)}</text>`; }).join('');
+}
+
 /* ---------- P&ID ---------- */
 function renderPID(opts = {}) {
   const { mode = 'sketch', findings = [], selected = null, dots = true, forExport = false } = opts;
@@ -76,6 +164,18 @@ function renderPID(opts = {}) {
   // severity map
   const sev = {};
   findings.forEach(f => { if (f.sev in SEV_COL) f.ids.forEach(t => { if (sev[t] !== 'ERROR') sev[t] = f.sev; }); });
+  // label placement: every symbol, pipe run and spec box is an obstacle, so no text lands on top of anything
+  const PL = mkPlacer(), labS = [], elObs = {};
+  S.lines.forEach(l => { const pts = lay.routes[l.id]; if (pts) for (let i = 0; i < pts.length - 1; i++) PL.seg(pts[i], pts[i + 1], l.id + ':' + i); });
+  S.elements.forEach(e => {
+    const p = pos[e.id], d = dir[e.id]; if (!p) return;
+    const t = tdef(e), ang = e.type === 'air_valve' ? -90 : e.type === 'tank' || t.rot === false ? 0 : Math.atan2(d[1], d[0]) * 180 / Math.PI;
+    const bb = symAABB(e.type, p, ang); PL.rect(bb[0], bb[1], bb[2], bb[3], 'sym:' + e.id); elObs[e.id] = bb;
+    if (e.type === 'pump' || e.type === 'tank') { const n = e.type === 'pump' ? 5 : 2; PL.rect(p[0] - 47, p[1] + (e.type === 'tank' ? 57 : 49), p[0] + 47, p[1] + (e.type === 'tank' ? 57 : 49) + n * 11 + 8, 'box:' + e.id); }
+    if (e.type === 'flowmeter') { const off = d[1] !== 0 ? [56, 0] : [0, -58]; PL.rect(p[0] + off[0] - 15, p[1] + off[1] - 15, p[0] + off[0] + 15, p[1] + off[1] + 15, 'ft:' + e.id); }
+  });
+  const abbrUsed = [...new Set(S.lines.map(l => lget(l, 'material')).filter(m => has(m) && MAT_ABBR[m]))];
+  const abbrNote = abbrUsed.length ? 'Abbreviations: ' + abbrUsed.map(m => `${MAT_ABBR[m]} = ${nice(m)}`).join(', ') : '';
   // lines
   S.lines.forEach(l => {
     const a = E(l.from), b = E(l.to); if (!a || !b || !pos[a.id] || !pos[b.id]) return;
@@ -91,12 +191,14 @@ function renderPID(opts = {}) {
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
     pts.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="3.2" fill="${INK}"/>`));
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
-    const vert = Math.abs(p1[1] - p0[1]) > Math.abs(p1[0] - p0[0]);
-    const spec = `${l.id}  ${has(dn) ? 'DN' + dn : 'DN?'} ${has(mat) ? mat : 'material?'} ${has(pn) ? 'PN' + pn : ''}`.trim();
+    const dnS = has(dn) ? 'DN' + dn : 'DN?', pnS = has(pn) ? ' PN' + pn : '', lc = sx ? SEV_COL.WARN : INK;
     const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? lget(l, 'flow_ls') + ' L/s' : ''].filter(Boolean).join(' · ');
-    const tx = vert ? mid[0] + 10 : mid[0], ty = vert ? mid[1] - 2 : mid[1] - 20, an = vert ? 'start' : 'middle';
-    s.push(`<text x="${tx}" y="${ty}" font-size="10" text-anchor="${an}" fill="${sx ? SEV_COL.WARN : INK}" font-weight="bold">${esc(spec)}</text>`);
-    if (t2) s.push(`<text x="${tx}" y="${ty + 11}" font-size="9" text-anchor="${an}" fill="${GREY}">${esc(t2)}</text>`);
+    const R1 = (t, fs = 9.5) => ({ t, fs, b: true, col: lc }), R2 = { t: t2, fs: 8.5, b: false, col: GREY };
+    const tiers = [[R1(`${l.id}  ${dnS} ${has(mat) ? nice(mat) : 'material?'}${pnS}`), ...(t2 ? [R2] : [])],
+      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${pnS}`), ...(t2 ? [R2] : [])],
+      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${pnS}`)], [R1(`${l.id}  ${dnS}`)], [R1(l.id)]];
+    const lab = placeLineLabel(PL, pts, tiers, l.id, 2 + Math.min(2, (num(dn) || 100) / 150));
+    if (lab) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
     if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#16a34a" stroke-width="12" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
     s.push('</g>');
@@ -111,13 +213,12 @@ function renderPID(opts = {}) {
     const rot = t.rot !== false && e.type !== 'tank';
     s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? symRot(e.type, ang) : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
     const [i1, i2] = elInfo(e);
-    let tx, ty, an;
-    if (e.type === 'tee' || e.type === 'bend') { tx = p[0] + 8; ty = p[1] + 22; an = 'start'; }
-    else if (d[1] !== 0 && e.type !== 'tank') { tx = p[0] + 28; ty = p[1] - 4; an = 'start'; }
-    else { tx = p[0]; ty = p[1] + (e.type === 'tank' ? 46 : 38); an = 'middle'; }
-    s.push(`<text x="${tx}" y="${ty}" font-size="11" font-weight="bold" text-anchor="${an}" fill="${INK}">${esc(e.id)}</text>`);
-    if (i1) s.push(`<text x="${tx}" y="${ty + 11}" font-size="9" text-anchor="${an}" fill="#333">${esc(i1)}</text>`);
-    if (i2) s.push(`<text x="${tx}" y="${ty + 21}" font-size="9" text-anchor="${an}" fill="${GREY}">${esc(i2)}</text>`);
+    {
+      const rows = [{ t: e.id, fs: 11, b: true, col: INK }]; if (i1) rows.push({ t: i1, fs: 9, b: false, col: '#333' }); if (i2) rows.push({ t: i2, fs: 9, b: false, col: GREY });
+      const bb = elObs[e.id], w = Math.max(...rows.map(r => textW(r.t, r.fs, r.b))), h = rows.length * 11 + 2;
+      const anc = (e.type === 'pump' || e.type === 'tank') ? [p[0], (bb[3] + 8 + h / 2) + (e.type === 'tank' ? 0 : 0)] : d[1] !== 0 && e.type !== 'tank' ? [bb[2] + 6 + w / 2, p[1]] : [p[0], bb[3] + 5 + h / 2];
+      labS.push(placeBlock(PL, rows, anc, 'middle', 110));
+    }
     if (e.type === 'flowmeter') {
       const off = d[1] !== 0 ? [56, 0] : [0, -58], bp = [p[0] + off[0], p[1] + off[1]];
       s.push(`<line x1="${p[0]}" y1="${p[1] + (d[1] !== 0 ? 0 : -11)}" x2="${bp[0] + (d[1] !== 0 ? -14 : 0)}" y2="${bp[1] + (d[1] !== 0 ? 0 : 14)}" stroke="${INK}" stroke-dasharray="3 3"/>`);
@@ -136,6 +237,7 @@ function renderPID(opts = {}) {
     s.push(`<rect x="${p[0] - 28}" y="${p[1] - 30}" width="56" height="60" fill="transparent"/>`);
     s.push('</g>');
   });
+  s.push(`<g pointer-events="none">${labS.join('')}</g>`);
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
     s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
   // legend, notes, title block
@@ -143,12 +245,13 @@ function renderPID(opts = {}) {
   s.push(`<text x="${minx + 20}" y="${ly + 4}" font-size="10" font-weight="bold">LEGEND</text>`);
   used.forEach((t, i) => {
     const col = i % 3, row = Math.floor(i / 3), x = minx + 40 + col * 190, y = ly + 26 + row * 26;
-    s.push(`<g transform="translate(${x},${y}) scale(${t === 'tank' ? .35 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g><text x="${x + 24}" y="${y + 4}" font-size="9">${esc(tdef(t).name)}</text>`);
+    s.push(`<g transform="translate(${x},${y + (t === 'air_valve' ? 12 : 0)})${t === 'air_valve' ? ' rotate(-90)' : ''} scale(${t === 'tank' ? .35 : t === 'air_valve' ? .5 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g><text x="${x + 24}" y="${y + 4}" font-size="9">${esc(tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
   const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Dots on pipe = bends; dots on symbols = open review findings.`, `${fluids.length + 3}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Valves/instruments in-line, none on a bend.`];
-  const nx = minx + W - 360, ny = maxy - 110;
-  s.push(`<rect x="${nx}" y="${ny}" width="340" height="${notes.length * 12 + 10}" fill="none" stroke="${GREY}" stroke-width=".8"/>`);
+  if (abbrNote) notes.push(abbrNote.length > 62 ? abbrNote.slice(0, 62).replace(/,[^,]*$/, ',') : abbrNote, ...(abbrNote.length > 62 ? [abbrNote.slice(abbrNote.slice(0, 62).replace(/,[^,]*$/, ',').length).trim()] : []));
+  const nx = minx + W - 420, ny = maxy - 110;
+  s.push(`<rect x="${nx}" y="${ny}" width="400" height="${notes.length * 12 + 10}" fill="none" stroke="${GREY}" stroke-width=".8"/>`);
   notes.forEach((n, i) => s.push(`<text x="${nx + 6}" y="${ny + 14 + i * 12}" font-size="9" ${i === 0 ? 'font-weight="bold"' : ''}>${esc(n)}</text>`));
   const tx = minx + W - 360, ty = maxy + 28;
   s.push(`<rect x="${tx}" y="${ty}" width="340" height="86" fill="${PAPER}" stroke="${INK}" stroke-width="1.2"/>`);
@@ -355,7 +458,8 @@ function renderIso(opts = {}) {
     const a = Q[bi], b = Q[bi + 1], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
     if (bl > 40) s.push(`<polygon points="-6,-4 6,0 -6,4" fill="${INK}" transform="translate(${m[0]},${m[1]}) rotate(${ang})"/>`);
     const lab = `${l.id} · ${has(lget(l, 'dn')) ? 'DN' + lget(l, 'dn') : 'DN?'}${has(lget(l, 'length_m')) ? ' · ' + lget(l, 'length_m') + ' m' : ''}`;
-    s.push(`<text x="${m[0] + 8}" y="${m[1] - 9}" font-size="9" fill="#222" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(lab)}</text>`);
+    { const ra = readAng(b[0] - a[0], b[1] - a[1]), rr = ra * Math.PI / 180, off = w / 2 + 8, fit = bl > textW(lab, 9) + 10;
+      s.push(`<text transform="translate(${(m[0] + Math.sin(rr) * off).toFixed(1)},${(m[1] - Math.cos(rr) * off).toFixed(1)}) rotate(${ra.toFixed(1)})" text-anchor="middle" font-size="9" fill="#222" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(fit ? lab : l.id)}</text>`); }
     s.push(`<polyline points="${pl}" fill="none" stroke="transparent" stroke-width="16"/></g>`);
   });
   // components sorted back to front

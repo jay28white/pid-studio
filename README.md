@@ -13,13 +13,13 @@ temperature, sizes, materials -> rule checks + AI review -> P&ID drawing, isomet
 ## Files
 | File | Purpose |
 |---|---|
-| `data.js` | Symbol types, questions, WA defaults, materials/salinity table, vendors. **Edit this to tune the tool.** |
-| `model.js` | Model, rule checks, missing-data finder, lists + Excel (SheetJS) |
-| `layout.js` | Layout engine: follows the sketch, routes pipes, enforces the bend / in-line rules |
-| `render.js` | Layouts, P&ID SVG, isometric SVG, sketch overlay |
-| `ai.js` | AI adapter (Claude artifact or API key) and prompts |
-| `app.js` | UI |
-| `legend.js` | Your starter symbol legend (image) |
+| `js/data.js` | Symbol types, questions, WA defaults, materials/salinity table, vendors. **Edit this to tune the tool.** |
+| `js/model.js` | Model, rule checks, missing-data finder, lists + Excel (SheetJS) |
+| `js/layout.js` | Layout engine: follows the sketch, routes pipes, enforces the bend / in-line rules |
+| `js/render.js` | Layouts, P&ID SVG, isometric SVG, sketch overlay |
+| `js/ai.js` | AI adapter (Claude artifact or API key) and prompts |
+| `js/app.js` | UI |
+| `js/legend.js` | Your starter symbol legend (image) |
 
 All defaults are starter values for the responsible engineer to verify. Outputs are DRAFT until issued for review.
 
@@ -42,3 +42,9 @@ All defaults are starter values for the responsible engineer to verify. Outputs 
 Not modelled: air valve action, column separation/rejoining, unsteady friction, VSD ramps, pump reverse rotation. Check any result against a recognised surge package before design use.
 
 Supplier data: the tool cannot read a supplier website or PDF. Use *Download catalogue template* on the Spool tab, fill it from the supplier's catalogue, and *Import catalogue (CSV)*. Items still on starter data are listed under "Data to confirm with the supplier".
+
+## Build 2026-12-03c
+- Save button (Ctrl+S) writes a project file including pen marks; Undo / Redo (Ctrl+Z / Ctrl+Y) cover edits and mark-ups.
+- P&ID labels run parallel to the pipe, shortened where space is tight (abbreviations listed in the notes box), and never overlap symbols or each other.
+- Air valve symbol redrawn from the hand sketch (hatched triangle, apex up).
+- Hydraulics: new system profile chart (ground, steady HGL, max/min surge envelopes, rating, vapour limit, equipment markers, pipe utilisation and velocity strips).

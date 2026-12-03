@@ -210,3 +210,7 @@ tr.rowbad td { background: var(--err-bg); } table.t tr[data-hsel] { cursor: poin
 .sheetbox { border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: auto; }
 .rowsel td { background: var(--info-bg); font-weight: 600; } table.t tr[data-ssel] { cursor: pointer; }
 .sheetbox svg { width: 100%; height: auto; display: block; }
+
+.hgrp{display:inline-flex;gap:0}.hgrp .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}.hgrp .btn:last-child{border-top-left-radius:0;border-bottom-left-radius:0;border-left:0}
+.btn:disabled{opacity:.45;cursor:default}
+.savestat{font-size:11px;color:#9fb0cc;align-self:center;white-space:nowrap;min-width:84px}.savestat.dirty{color:#fbbf24}
