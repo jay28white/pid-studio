@@ -69,6 +69,26 @@ const OPTIONAL = {
   air_valve: ['model'], scour_valve: ['model'], flowmeter: ['model'],
 };
 ATTRS.power_kw = { label: 'Power (kW)', type: 'num' };
+// hydraulic inputs (optional, used by the Hydraulics tab; blanks fall back to listed assumptions)
+Object.assign(ATTRS, {
+  elev_m:           { label: 'Elevation (m RL)', type: 'num' },
+  base_elev_m:      { label: 'Tank floor (m RL)', type: 'num' },
+  init_level_m:     { label: 'Start water level (m)', type: 'num' },
+  min_level_m:      { label: 'Low level / pump cut-off (m)', type: 'num' },
+  max_level_m:      { label: 'High level / tank height (m)', type: 'num' },
+  shutoff_head_m:   { label: 'Shut-off head (m)', type: 'num' },
+  efficiency_pct:   { label: 'Pump efficiency (%)', type: 'num' },
+  speed_rpm:        { label: 'Speed (rpm)', type: 'num' },
+  inertia_kgm2:     { label: 'Rotating inertia (kg m2)', type: 'num' },
+  suction_level_m:  { label: 'Suction water level (m RL)', type: 'num' },
+  closure_delay_s:  { label: 'Closing delay after flow reverses (s)', type: 'num' },
+  closing_time_s:   { label: 'Closing time (s)', type: 'num' },
+  k_open:           { label: 'Loss coefficient K (open)', type: 'num' },
+});
+Object.keys(OPTIONAL).forEach(k => OPTIONAL[k].push('elev_m'));
+OPTIONAL.pump.push('suction_level_m', 'shutoff_head_m', 'efficiency_pct', 'speed_rpm', 'inertia_kgm2');
+OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('k_open'); OPTIONAL.flowmeter.push('k_open');
+OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 
 const REF = {
   climate: { ambientMax: 50, ambientMin: 0 },

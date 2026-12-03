@@ -350,3 +350,11 @@ function buildWorkbook(findings, aiNotes) {
   const w4 = XLSX.utils.aoa_to_sheet(oi); w4['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 80 }, { wch: 30 }]; XLSX.utils.book_append_sheet(wb, w4, 'Open Items');
   return wb;
 }
+
+/* tank geometry for level visuals and hydraulics. Heights in m above the tank floor. */
+function tankGeom(e, role) {
+  const H = num(e.max_level_m) ? Math.max(num(e.max_level_m), 0.5) : 6, minL = num(e.min_level_m) ?? Math.min(0.5, H * .2);
+  const vol = num(e.volume_kl) || 300, A = vol / H;
+  const init = num(e.init_level_m) ?? (role === 'src' ? H * .9 : role === 'dst' ? H * .15 : H * .5);
+  return { H, maxL: H, minL, A, init: Math.max(0, Math.min(H, init)), base: num(e.base_elev_m) ?? num(e.elev_m) ?? 0 };
+}

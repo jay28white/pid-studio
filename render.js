@@ -3,7 +3,13 @@
 const INK = '#111', PAPER = '#fff', GREY = '#555';
 const STEP = 150;
 const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
-const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 14, scour_valve: 14, terminal: 8 };
+/* orientation of a symbol: the air valve always points up; the scour valve keeps its discharge arrow pointing down */
+function symRot(type, ang) {
+  if (type === 'air_valve') return ' rotate(-90)';
+  if (type === 'scour_valve') { const cs = Math.cos(ang * Math.PI / 180); return cs < -.5 ? ' scale(-1,1)' : ` rotate(${ang})`; }
+  return ` rotate(${ang})`;
+}
+const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, terminal: 8 };
 const SEV_COL = { ERROR: '#d62728', WARN: '#e69500' };
 
 /* ---------- watermark: this tool never produces a final model ---------- */
@@ -25,9 +31,9 @@ function symbolSVG(t, sw = 2) {
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
     case 'flowmeter': return `<rect x="-16" y="-11" width="32" height="22" ${k}/><path d="M-9 0 q4 -8 9 0 t9 0" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
     // air valve (engineer's drawing): flange bar with end ticks, a coiled stem, and a small triangle vent on top. Stem runs along +x.
-    case 'air_valve': return `<path d="M-14 -9 L-14 9 M-17 -9 L-11 -9 M-17 9 L-11 9" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-14 0 L-9 -4.5 L-5 4.5 L-1 -4.5 L3 4.5 L7 -4.5 L9 0" fill="none" stroke="${INK}" stroke-width="${sw * .85}" stroke-linejoin="round"/><polygon points="9,-6 21,0 9,6" ${k}/>`;
-    // scour valve (engineer's drawing): flange bar with end ticks and a line running off at an angle to a small discharge arrow
-    case 'scour_valve': return `<path d="M-14 -9 L-14 9 M-17 -9 L-11 -9 M-17 9 L-11 9" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(-14, 0, 8, 10) + `<polygon points="6.5,13.2 9.5,6.8 14,12.5" fill="${INK}"/><line x1="11.4" y1="17" x2="15.5" y2="7.9" stroke="${INK}" stroke-width="${sw * .8}"/>`;
+    case 'air_valve': return `<path d="M-9 0 L0 0 M-9 -8 L-9 8 M0 -8 L0 8" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 0 L3 -4 L6 4 L9 -4 L12 4 L14 0" fill="none" stroke="${INK}" stroke-width="${sw * .85}" stroke-linejoin="round"/><polygon points="14,-6 25,0 14,6" ${k}/>`;
+    // scour valve (engineer's drawing): two flanges "I--I" in line with the pipe, one diagonal line off the body to a small discharge arrow.
+    case 'scour_valve': return `<path d="M-7 0 L7 0 M-7 -8 L-7 8 M7 -8 L7 8" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(0, 0, 5, 6.4) + `<polygon points="9.4,11.8 2.7,8.3 7.3,4.5" fill="${INK}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
     case 'tee': case 'bend': return `<circle r="3" fill="${INK}"/>`;
     case 'tank': return `<rect x="-30" y="-28" width="60" height="56" fill="#eef2fb" stroke="${INK}" stroke-width="${sw}"/>`;
@@ -92,6 +98,7 @@ function renderPID(opts = {}) {
     s.push(`<text x="${tx}" y="${ty}" font-size="10" text-anchor="${an}" fill="${sx ? SEV_COL.WARN : INK}" font-weight="bold">${esc(spec)}</text>`);
     if (t2) s.push(`<text x="${tx}" y="${ty + 11}" font-size="9" text-anchor="${an}" fill="${GREY}">${esc(t2)}</text>`);
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
+    if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#16a34a" stroke-width="12" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
     s.push('</g>');
   });
   // elements
@@ -102,7 +109,7 @@ function renderPID(opts = {}) {
     s.push(`<g data-id="${esc(e.id)}" class="hit"><title>${esc(e.id)}: ${esc(descOf(e))}</title>`);
     if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
-    s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? ` rotate(${ang})` : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
+    s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? symRot(e.type, ang) : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
     const [i1, i2] = elInfo(e);
     let tx, ty, an;
     if (e.type === 'tee' || e.type === 'bend') { tx = p[0] + 8; ty = p[1] + 22; an = 'start'; }
@@ -196,8 +203,11 @@ function layout3Dplan(lay) {
   for (let k = 0; k < S.elements.length + 2; k++) S.lines.forEach(l => { if (z[l.from] !== undefined && pos[l.to]) z[l.to] = z[l.from] + rise(l) * H; });
   Object.keys(pos).forEach(id => pos[id][2] = z[id] || 0);
   S.lines.forEach(l => { if (rise(l) && pos[l.from] && pos[l.to]) { dir[l.to] = [0, 0, rise(l)]; if (!ins(l.from).some(x => rise(x))) dir[l.from] = [0, 0, rise(l)]; } });
+  // an air valve stands on a vertical riser straight above its tee, in line with the riser pipe
+  const risers = S.lines.filter(l => E(l.to) && E(l.to).type === 'air_valve' && !l.dir3 && pos[l.from] && pos[l.to]);
+  risers.forEach(l => { const f = pos[l.from]; pos[l.to] = [f[0], f[1], f[2] + H * .55]; dir[l.to] = [0, 0, 1]; routes[l.id] = [f.slice(), pos[l.to].slice()]; });
   S.lines.forEach(l => {
-    const rt = lay.routes[l.id]; if (!rt || !pos[l.from] || !pos[l.to]) return;
+    const rt = lay.routes[l.id]; if (!rt || !pos[l.from] || !pos[l.to] || routes[l.id]) return;
     const zf = pos[l.from][2], zt = pos[l.to][2];
     const pts = rt.map((q, i) => [q[0], -q[1], i === rt.length - 1 ? zt : zf]);
     if (zf !== zt) pts.splice(pts.length - 1, 0, [rt[rt.length - 1][0], -rt[rt.length - 1][1], zf]);
@@ -339,6 +349,7 @@ function renderIso(opts = {}) {
     s.push(`<polyline points="${pl}" fill="none" stroke="${inst === 'buried' ? '#d9b88f' : '#c9d3e6'}" stroke-width="${Math.max(1, w - 1.5)}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
     if (flow) { const ww = Math.max(1.4, w - 1.5); s.push(`<polyline class="water" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#2f8fff" stroke-width="${ww}" stroke-linejoin="round" stroke-dasharray="0 99999"/><polyline class="sheen" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${Math.max(1, ww * .42)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 19" opacity="0"/>`); }
     if (selected === l.id) s.push(`<polyline points="${pl}" fill="none" stroke="#f59e0b" stroke-width="${w + 8}" opacity=".5" class="sel-pulse"/>`);
+    if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pl}" fill="none" stroke="#16a34a" stroke-width="${w + 9}" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
     Q.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="${w * .7 + 1.5}" fill="${col}"/>`));
     let bi = 0, bl = -1; for (let i = 0; i < Q.length - 1; i++) { const len = Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]); if (len > bl) { bl = len; bi = i; } }
     const a = Q[bi], b = Q[bi + 1], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
@@ -351,14 +362,22 @@ function renderIso(opts = {}) {
   const order = [...ids].sort((p, q) => depthOf(pos[p]) - depthOf(pos[q]) || pos[p][2] - pos[q][2]);
   order.forEach(id => {
     const e = E(id), p = pr[id], d = dir[id], dp = proj(d), vertical = Math.abs(d[2]) > 0;
-    const ang = e.type === 'air_valve' ? -90 : e.type === 'scour_valve' ? 90 : Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
+    const ang = Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
     s.push(`<g data-id="${esc(id)}" class="hit"><title>${esc(id)}: ${esc(descOf(e))}</title>`);
     if (selected === id) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="46" fill="#facc15" fill-opacity=".3" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/>`);
     const t = e.type;
     if (t === 'tank') {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);
-      if (flow) { const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', tw = tankWaterD(p[0], p[1], role === 'src' ? .88 : role === 'dst' ? .12 : .5);
-        s.push(`<path class="tw-body" data-tk="${esc(id)}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="43" ry="16.5" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`); }
+      if (flow) {
+        const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', g = tankGeom(e, role), tw = tankWaterD(p[0], p[1], g.init / g.H);
+        const yb = p[1] + 34, yl = f => yb - 68 * f, gx = p[0] + 60;
+        s.push(`<path class="tw-body" data-tk="${esc(id)}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="43" ry="16.5" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`);
+        // level gauge: low level (pump cut-off) in red, high level in green, a marker that follows the water surface
+        s.push(`<line x1="${gx}" y1="${yl(0)}" x2="${gx}" y2="${yl(1)}" stroke="#555" stroke-width="1.5"/><line x1="${p[0] - 43}" y1="${yl(g.minL / g.H)}" x2="${gx + 6}" y2="${yl(g.minL / g.H)}" stroke="#d62728" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${gx + 9}" y="${yl(g.minL / g.H) + 3}" font-size="8" fill="#d62728" stroke="#fff" stroke-width="2.5" paint-order="stroke">LWL ${g.minL.toFixed(1)} m</text>`);
+        s.push(`<line x1="${p[0] + 43}" y1="${yl(g.maxL / g.H)}" x2="${gx + 6}" y2="${yl(g.maxL / g.H)}" stroke="#1a9a52" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${gx + 9}" y="${yl(g.maxL / g.H) + 3}" font-size="8" fill="#1a9a52" stroke="#fff" stroke-width="2.5" paint-order="stroke">HWL ${g.maxL.toFixed(1)} m</text>`);
+        s.push(`<polygon class="tw-mark" data-tk="${esc(id)}" data-yb="${yb}" points="${gx},0 ${gx - 8},-4 ${gx - 8},4" fill="#0b5fd6" transform="translate(0,${yl(g.init / g.H)})"/><text class="tw-lbl" data-tk="${esc(id)}" data-yb="${yb}" x="${gx + 9}" y="${yl(g.init / g.H) - 6}" font-size="12" font-weight="bold" fill="#0b5fd6" stroke="#fff" stroke-width="3" paint-order="stroke">${g.init.toFixed(2)} m</text>`);
+        s.push(`<text x="${p[0]}" y="${p[1] - 56}" font-size="9" text-anchor="middle" fill="#333" stroke="#fff" stroke-width="3" paint-order="stroke">${role === 'src' ? 'draw-down' : role === 'dst' ? 'filling' : ''}</text>`);
+      }
     } else if (t === 'pump') {
       s.push(pump3(pos[id], dir[id], e.subtype));
     } else if (t === 'tee' || t === 'bend') {
@@ -370,8 +389,11 @@ function renderIso(opts = {}) {
         if (t === 'control_valve') s.push(`<path d="M${p[0] + stem[0] - 10} ${p[1] + stem[1]} A10 10 0 0 1 ${p[0] + stem[0] + 10} ${p[1] + stem[1]} Z" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
         else if (t !== 'check_valve') s.push(`<ellipse cx="${p[0] + stem[0]}" cy="${p[1] + stem[1] - (vertical ? 0 : 2)}" rx="${vertical ? 3 : 10}" ry="${vertical ? 10 : 3.5}" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
       }
-      s.push(`<g transform="translate(${p[0]},${p[1]}) rotate(${ang}) scale(1.15)">${symbolSVG(TYPES[t] ? t : 'custom', 1.8)}</g>`);
-      if (t === 'flowmeter') s.push(`<text x="${p[0]}" y="${p[1] - 26}" font-size="8" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">FT</text>`);
+      s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(TYPES[t] ? t : 'custom', 1.8)}</g>`);
+      if (t === 'flowmeter') {
+        s.push(`<text x="${p[0]}" y="${p[1] - 26}" font-size="8" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">FT</text>`);
+        if (flow) s.push(`<rect x="${p[0] - 42}" y="${p[1] - 60}" width="84" height="24" rx="4" fill="#0b2a55" stroke="#fff" stroke-width="1.2"/><text class="ft-read" data-ft="${esc(id)}" x="${p[0]}" y="${p[1] - 42}" font-size="15" font-weight="bold" text-anchor="middle" fill="#7dd3fc">0.0 L/s</text>`);
+      }
     }
     const info = elInfo(e)[0];
     s.push(`<text x="${p[0] + 14}" y="${p[1] + (t === 'tank' || t === 'pump' ? 62 : 26)}" font-size="10.5" font-weight="bold" fill="${INK}" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(id)}</text>`);
@@ -384,6 +406,7 @@ function renderIso(opts = {}) {
   [['E', proj([1, 0, 0])], ['N', proj([0, -1, 0])], ['Up', proj([0, 0, 1])]].forEach(([n, v]) => {
     s.push(`<line x1="${ox}" y1="${oy}" x2="${ox + v[0] * 46}" y2="${oy + v[1] * 46}" stroke="${INK}" stroke-width="1.5"/><text x="${ox + v[0] * 56 - 6}" y="${oy + v[1] * 56 + 4}" font-size="10" font-weight="bold">${n}</text>`);
   });
+  if (flow) s.push(`<text id="flowClock" x="${minx + 140}" y="${miny + 30}" font-size="18" font-weight="bold" fill="#0b5fd6">Pumping 0 h 00 min</text>`);
   s.push(`<text x="${minx + 140}" y="${maxy - 52}" font-size="10" fill="#333">${esc(gridNote)}</text>`);
   s.push(`<text x="${minx + 140}" y="${maxy - 38}" font-size="10" fill="#333">Dashed brown = buried · solid = above ground. Drag to rotate, or use the Rotate/Tilt sliders. Turn directions are editable in the Item tab.</text>`);
   s.push(`<text x="${minx + 140}" y="${maxy - 24}" font-size="10" font-weight="bold" fill="${S.issued ? '#0a7a3b' : '#c00'}">${esc(stampMain())} - ISOMETRIC CHECK VIEW - ${esc(S.project.drawing_no)} Rev ${esc(S.project.revision)}${S.issued ? ' - ISSUED FOR REVIEW' : ''}</text>`);

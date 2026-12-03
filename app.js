@@ -5,7 +5,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = {
   tab: 'symbols', dtab: 'pid', sel: null, findings: [], aiReview: null, listTab: 'equipment', fchip: 'ALL',
   base: null, ink: null, imgW: 0, imgH: 0, zoom: 1, skAuto: true, drZoom: 1, drAuto: true,
-  marks: { pid: [], iso: [] }, mark: false, markTool: 'pen', stroke: null, isoSig: '',
+  marks: { pid: [], iso: [] }, sec: [], secMode: false, secAnchor: null, mark: false, markTool: 'pen', stroke: null, isoSig: '',
   pen: false, crop: false, conn: false, connFrom: null, layoutMode: 'sketch', isoScale: 'schematic', dots: true,
   lib: { exemplars: [], useStarter: true }, legendBlob: null, accept: false, dl: null,
 };
@@ -184,7 +184,44 @@ function pick(ev) {
     if (view.connFrom !== id) { addLine(view.connFrom, id); }
     view.connFrom = null; return;
   }
+  if (view.secMode && S.lines.some(l => l.id === id)) { secClick(id); return; }
   select(id);
+}
+/* ---- section select: pick the first and last line of a run to change material / PN together ---- */
+function linePath(a, b) {
+  const adj = {}; S.lines.forEach(l => { (adj[l.from] = adj[l.from] || []).push([l.to, l.id]); (adj[l.to] = adj[l.to] || []).push([l.from, l.id]); });
+  let best = null;
+  [a.from, a.to].forEach(s => [b.from, b.to].forEach(t => {
+    const prev = { [s]: null }, q = [s];
+    while (q.length) { const n = q.shift(); if (n === t) break; (adj[n] || []).forEach(([m, lid]) => { if (!(m in prev)) { prev[m] = [n, lid]; q.push(m); } }); }
+    if (!(t in prev)) return; const ids = []; let c = t; while (prev[c]) { ids.unshift(prev[c][1]); c = prev[c][0]; }
+    if (!best || ids.length < best.length) best = ids;
+  }));
+  return best ? [...new Set([a.id, ...best, b.id])] : [a.id, b.id];
+}
+function secClick(id) {
+  const l = S.lines.find(x => x.id === id);
+  if (!view.secAnchor || view.sec.length > 1) { view.secAnchor = id; view.sec = [id]; toast(`Section starts at ${id}. Click the last line of the section.`); }
+  else { view.sec = view.secAnchor === id ? [id] : linePath(S.lines.find(x => x.id === view.secAnchor), l); toast(`Section: ${view.sec.length} line(s). Change the material in the Item tab.`); view.secAnchor = null; }
+  view.tab = 'item'; renderDrawing(); renderSide();
+}
+function secOff() { view.secMode = false; view.sec = []; view.secAnchor = null; const b = $('#btnSec'); if (b) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); } renderDrawing(); renderSide(); }
+function secCard() {
+  if (!view.sec.length) return '';
+  const ls = view.sec.map(i => S.lines.find(x => x.id === i)).filter(Boolean), tot = ls.reduce((s, l) => s + (num(lget(l, 'length_m')) || 0), 0), cnt = {};
+  ls.forEach(l => { const m = lget(l, 'material') || '(none)'; cnt[m] = (cnt[m] || 0) + 1; });
+  const f = (k, list) => `<div class="fld"><label>${esc(ATTRS[k].label)}</label><select id="sec_${k}">${optHTML(list, '', '(keep)')}</select></div>`;
+  return `<div class="sec secbox"><h3>Section: ${ls.length} line${ls.length > 1 ? 's' : ''} <span class="hint">${tot ? tot + ' m' : ''}</span></h3>
+    <p class="hint">${ls.map(l => esc(l.id)).join(' → ')}<br>Now: ${Object.entries(cnt).map(([m, n]) => `${esc(nice(m))} × ${n}`).join(', ')}</p>
+    ${f('material', Object.keys(REF.materials))}${f('pressure_class', ATTRS.pressure_class.choices)}${f('dn', ATTRS.dn.choices)}${f('installation', ATTRS.installation.choices)}
+    <div class="row sp"><button class="btn sm pri" data-act="secApply">Apply to ${ls.length} line${ls.length > 1 ? 's' : ''}</button><button class="btn sm" data-act="secClear">Clear section</button></div>
+    <p class="hint">Hydraulics (pipe ID, wave speed, rating) and spool data pick up the new material automatically.</p></div>`;
+}
+function secApply() {
+  const ks = ['material', 'pressure_class', 'dn', 'installation'], vals = {}; ks.forEach(k => { const v = $('#sec_' + k).value; if (v !== '') vals[k] = ATTRS[k].type === 'num' ? +v : v; });
+  if (!Object.keys(vals).length) { toast('Pick at least one value to change.'); return; }
+  view.sec.forEach(id => { const l = S.lines.find(x => x.id === id); if (l) Object.assign(l, vals); });
+  toast(`Updated ${view.sec.length} line(s): ${Object.entries(vals).map(([k, v]) => k + ' = ' + v).join(', ')}`); touch(); refresh();
 }
 function select(id, find) { view.sel = id; view.tab = 'item'; renderSketchOverlay(); renderDrawing(); renderSide(); if (find) locate(id); }
 /* Scroll the drawing so the selected item sits in the middle of the viewer (the item pulses so it is easy to spot). */
@@ -224,7 +261,15 @@ function flowAttach() {
   $$('#drStage .water').forEach(w => { lines[w.dataset.wl] = { w, s: st.querySelector(`.sheen[data-wl="${CSS.escape(w.dataset.wl)}"]`), len: w.getTotalLength(), dist: 0 }; });
   for (let k = 0; k <= S.lines.length; k++) S.lines.forEach(l => { const me = lines[l.id]; if (!me) return; ins(l.from).forEach(u => { const up = lines[u.id]; if (up) me.dist = Math.max(me.dist, up.dist + up.len); }); });
   const total = Math.max(1, ...Object.values(lines).map(x => x.dist + x.len));
-  flow.refs = { lines, total, tanks: $$('#drStage .tw-body'), tops: $$('#drStage .tw-top'), spins: $$('#drStage .rotpart') };
+  // flows for the readouts and tank levels: from the steady hydraulic solution (falls back to the line data)
+  const q = {}; let asm = 0;
+  try { const net = hydBuild(), sol = hydSteady(net); asm = net.assume.length; sol.pipes.forEach(x => q[x.id] = Math.abs(x.Q)); } catch (e) { S.lines.forEach(l => q[l.id] = num(lget(l, 'flow_ls')) || 0); }
+  const tk = {}; S.elements.filter(e => e.type === 'tank').forEach(e => { const role = !ins(e.id).length ? 'src' : !outs(e.id).length ? 'dst' : 'mid', g = tankGeom(e, role);
+    tk[e.id] = { role, g, q: role === 'src' ? outs(e.id).reduce((s, l) => s + (q[l.id] || 0), 0) : ins(e.id).reduce((s, l) => s + (q[l.id] || 0), 0) }; });
+  const src = Object.values(tk).find(x => x.role === 'src'), dst = Object.values(tk).find(x => x.role === 'dst');
+  const Qs = S.lines.filter(l => !ins(l.from).length && E(l.from) && E(l.from).type !== 'air_valve').reduce((s, l) => s + (q[l.id] || 0), 0);
+  const comp = Math.max(30, Math.min(7200, Qs > 0 ? (src ? .5 * src.g.A * Math.max(.2, src.g.init - src.g.minL) : dst ? .5 * dst.g.A * Math.max(.2, dst.g.maxL - dst.g.init) : 0) / (Qs / 1000) / 20 || 600 : 600));
+  flow.refs = { lines, total, q, tk, comp, Qs, asm, tanks: $$('#drStage .tw-body'), tops: $$('#drStage .tw-top'), marks: $$('#drStage .tw-mark'), lbls: $$('#drStage .tw-lbl'), reads: $$('#drStage .ft-read'), clock: $('#flowClock'), spins: $$('#drStage .rotpart') };
   flowFrame();
 }
 function flowFrame() {
@@ -235,10 +280,25 @@ function flowFrame() {
     o.w.setAttribute('stroke-dasharray', `${vis.toFixed(1)} ${(o.len + 30).toFixed(1)}`);
     if (o.s) { o.s.setAttribute('opacity', vis >= o.len - .5 ? 1 : 0); o.s.setAttribute('stroke-dashoffset', (-((t * 80) % 26)).toFixed(1)); }
   });
-  R.tanks.forEach((el, i) => {
-    const role = el.dataset.role, f = role === 'src' ? Math.max(.14, .88 - .03 * t) : role === 'dst' ? Math.min(.92, .12 + Math.max(0, t - arrive) * .03) : .5;
-    const g = tankWaterD(+el.dataset.cx, +el.dataset.cy, f); el.setAttribute('d', g.body); if (R.tops[i]) R.tops[i].setAttribute('cy', g.top);
+  const level = {};
+  Object.entries(R.tk).forEach(([id, x]) => {
+    const g = x.g, vol = x.q / 1000 * R.comp;                 // m3 moved per display second
+    let L = g.init;
+    if (x.role === 'src') L = Math.max(g.minL, g.init - vol * t / g.A);
+    else if (x.role === 'dst') L = Math.min(g.maxL, g.init + vol * Math.max(0, t - arrive) / g.A);
+    level[id] = L;
   });
+  R.tanks.forEach((el, i) => {
+    const id = el.dataset.tk, g = R.tk[id].g, f = level[id] / g.H, w = tankWaterD(+el.dataset.cx, +el.dataset.cy, f); el.setAttribute('d', w.body); if (R.tops[i]) R.tops[i].setAttribute('cy', w.top);
+  });
+  R.marks.forEach(m => { const id = m.dataset.tk, g = R.tk[id].g, y = +m.dataset.yb - 68 * level[id] / g.H; m.setAttribute('transform', `translate(0,${y})`); });
+  R.lbls.forEach(m => { const id = m.dataset.tk, g = R.tk[id].g, y = +m.dataset.yb - 68 * level[id] / g.H; m.setAttribute('y', y - 6); m.textContent = `${level[id].toFixed(2)} m${g.base ? ' (RL ' + (g.base + level[id]).toFixed(2) + ')' : ''}${level[id] <= g.minL + 1e-6 && R.tk[id].role === 'src' ? ' LWL' : ''}`; });
+  R.reads.forEach(el => {
+    const fm = E(el.dataset.ft), up = fm && ins(fm.id)[0], o = up && R.lines[up.id];
+    const reached = o ? Math.max(0, Math.min(1, (front - (o.dist + o.len)) / 60)) : 0, qv = up ? (R.q[up.id] || 0) * reached : 0;
+    el.textContent = `${qv.toFixed(1)} L/s`;
+  });
+  if (R.clock) { const secs = Math.max(0, t) * R.comp, hh = Math.floor(secs / 3600), mm = Math.floor((secs % 3600) / 60); R.clock.textContent = `Pumping ${hh} h ${String(mm).padStart(2, '0')} min  ·  ${R.Qs.toFixed(1)} L/s  ·  1 s = ${Math.round(R.comp / 60)} min${R.asm ? '  ·  draft flows' : ''}`; }
   const th = t * 11;                                      // rad/s: fast enough to read as spinning, slow enough not to strobe
   R.spins.forEach(el => { const sp = ISO_SPIN[+el.dataset.sp]; if (sp) el.setAttribute('d', spinPath(sp, th)); });
 }
@@ -262,7 +322,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage');
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = view.dtab === 'hyd' || view.dtab === 'spool';
+  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -317,7 +379,7 @@ function eraseAt(stg, q) {
   if (view.marks[view.dtab].length !== n) liveMarks(stg);
 }
 function updateMarkButtons() {
-  const has = view.marks[view.dtab].length > 0;
+  const has = (view.marks[view.dtab] || []).length > 0;
   $('#markTools').hidden = !view.mark; $('#btnMark').classList.toggle('on', view.mark); $('#btnMark').setAttribute('aria-pressed', view.mark);
   $('#mkPen').classList.toggle('on', view.markTool === 'pen'); $('#mkErase').classList.toggle('on', view.markTool === 'erase');
   $('#mkUndo').disabled = !has; $('#mkClear').disabled = !has; $('#mkApply').disabled = !has;
@@ -449,6 +511,7 @@ function bindDrawing() {
   $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
   $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; if (view.dtab !== 'iso') flowPause(); renderDrawing(); updateMarkButtons(); });
+  $('#btnSec').onclick = () => { view.secMode = !view.secMode; const b = $('#btnSec'); b.classList.toggle('on', view.secMode); b.setAttribute('aria-pressed', view.secMode); if (view.secMode) { view.secAnchor = null; view.sec = []; toast('Select section: click the first line, then the last line of the run.'); } else { view.sec = []; view.secAnchor = null; } renderDrawing(); renderSide(); };
   $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
   $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
   $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
@@ -518,8 +581,12 @@ function tabSymbols() {
 
 /* ---- Item ---- */
 function tabItem() {
+  const sc = secCard(), body = tabItem0();
+  return sc + body;
+}
+function tabItem0() {
   const id = view.sel, e = E(id), l = S.lines.find(x => x.id === id);
-  if (!e && !l) return `<p class="hint">Click a symbol or a line in the sketch or the drawing to edit it here.</p>`;
+  if (!e && !l) return `<p class="hint">Click a symbol or a line in the sketch or the drawing to edit it here. Or use <b>Select section</b> above the drawing to change the material of a whole run of pipe.</p>`;
   if (e) {
     const t = tdef(e), fields = [...(t.req || []), ...(OPTIONAL[e.type] || [])].filter((a, i, arr) => arr.indexOf(a) === i);
     const o = outs(id), i = ins(id);
@@ -555,6 +622,7 @@ function tabItem() {
     ${l.flow_dir_assumed ? `<p class="hint">The sketch had no flow arrow here; direction was assumed. Check it.</p>` : ''}${l.note ? `<p class="hint">Handwriting on the sketch: ${esc(l.note)}</p>` : ''}</div>
     <div class="sec"><h3>Data</h3>${LINE_REQ.map(a => fieldHTML('line', l, a)).join('')}
     <div class="fld"><label>Pipe ID (mm)</label><input type="number" step="any" data-sc="line" data-id="${esc(id)}" data-at="id_mm" value="${esc(l.id_mm ?? '')}" placeholder="defaults to DN"></div>
+    <div class="fld"><label>Roughness (mm)</label><input type="number" step="any" data-sc="line" data-id="${esc(id)}" data-at="roughness_mm" value="${esc(l.roughness_mm ?? '')}" placeholder="from material"></div>
     <div class="fld"><label>UV protection</label><select data-sc="line" data-id="${esc(id)}" data-at="uv_protection">${optHTML(['yes'], l.uv_protection, 'none')}</select></div></div>
     <div class="sec"><h3>Drawing direction</h3>
     <div class="fld"><label>P&amp;ID branch</label><select data-sc="line" data-id="${esc(id)}" data-at="branch">${optHTML(['up', 'down', 'left', 'right'], l.branch, '(auto)')}</select></div>
@@ -785,6 +853,8 @@ function bindSide() {
     const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
     if (a === 'sel') select(id, true);
     if (a === 'locate') select(id, true);
+    if (a === 'secApply') secApply();
+    if (a === 'secClear') secOff();
     if (a === 'copyFrom') copyData(t.dataset.from, [id], false);
     if (a === 'copyFromSel') copyData($('#cpFrom').value, [id], false);
     if (a === 'copyTo') copyData(id, $$('[data-cpto]').filter(x => x.checked).map(x => x.dataset.cpto), $('#cpOver').checked);

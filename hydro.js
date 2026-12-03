@@ -1,0 +1,422 @@
+/* Hydraulics: steady-state (Darcy-Weisbach + Colebrook-White, global gradient solver) and transient (method of characteristics).
+   Pure calculation, no DOM. All inputs come from the model S (lines, elements). EVERY default below is an assumption for a first look:
+   the responsible engineer must replace them with real pump curves, pipe-supplier dimensions/moduli and valve curves before relying on any result. */
+
+const G = 9.81;
+const HYD = {
+  last: null,                       // last result set
+  steadyQ: null,                    // last steady flows by line id (m3/s), used by the isometric Play view
+  p: { scenario: 'trip', tsim: 60, tEvent: 2, valve: '', closeT: 3, cvDelay: 1.5, off: {}, chart: 'hgl' },
+};
+
+/* ---------------- pipe data (STARTER VALUES, verify against the supplier catalogue) ---------------- */
+const PE_OD = { 50: 63, 80: 90, 100: 110, 150: 160, 200: 225, 250: 280, 300: 315, 350: 355, 400: 400, 450: 450, 500: 500, 600: 630, 700: 710, 750: 800, 800: 800, 900: 900, 1000: 1000 };
+const STEEL_OD = { 50: 60.3, 80: 88.9, 100: 114.3, 150: 168.3, 200: 219.1, 250: 273.1, 300: 323.9, 350: 355.6, 400: 406.4, 450: 457.2, 500: 508, 600: 610, 700: 711, 750: 762, 800: 813, 900: 914, 1000: 1016 };
+const PE_SDR = { 6.3: 26, 8: 21, 10: 17, 12.5: 13.6, 16: 11, 20: 9, 25: 7.4 };
+// family: E in MPa at 20 C, eps = design roughness (mm), surge = allowable occasional pressure / PN
+const MATH = {
+  'PE100': { fam: 'pe', E: 1000, eps: .06, surge: 1.5 }, 'PVC-U': { fam: 'pvc', E: 3000, sg: 12.5, eps: .06, surge: 1.4 }, 'PVC-M': { fam: 'pvc', E: 3000, sg: 17.5, eps: .06, surge: 1.4 },
+  'PVC-O': { fam: 'pvc', E: 4000, sg: 25, eps: .06, surge: 1.4 }, 'GRP': { fam: 'grp', E: 12000, eps: .06, surge: 1.4 },
+  'MSCL': { fam: 'steel', E: 200000, eps: .1, lining: 6, surge: 1.1 }, 'steel_epoxy_lined': { fam: 'steel', E: 200000, eps: .06, lining: .5, surge: 1.1 },
+  'carbon_steel_unlined': { fam: 'steel', E: 200000, eps: .3, lining: 0, surge: 1.1 }, 'DICL': { fam: 'di', E: 170000, eps: .1, surge: 1.1 },
+  'SS316': { fam: 'ss', E: 200000, eps: .05, surge: 1.1 }, 'duplex': { fam: 'ss', E: 200000, eps: .05, surge: 1.1 }, 'super_duplex': { fam: 'ss', E: 200000, eps: .05, surge: 1.1 },
+};
+const KOPEN = { isolation_valve: { butterfly: .4, gate_resilient_seat: .2, knife_gate: .2, ball: .1, plug: .5, other: .4 }, control_valve: 4, flowmeter: .1, bend: .3, check_valve: { swing: 1.5, dual_plate: 1.2, nozzle: .8, tilting_disc: 1.0, ball: 1.5, other: 1.5 } };
+
+function fluidProps(l) {
+  const fl = (l && fluidOf(l)) || {}, sg = num(fl.sg) ?? REF.fluidPresets[fl.preset]?.sg ?? 1, T = num(fl.temp_c) ?? 25;
+  const mu = 2.414e-5 * Math.pow(10, 247.8 / (T + 273.15 - 140)) * (1 + 3 * Math.max(0, sg - 1)), rho = 1000 * sg;
+  return { sg, T, rho, nu: mu / rho, K: 2.2e9 * (1 + .3 * (sg - 1)) };
+}
+function pipeGeom(l) {
+  const dn = num(lget(l, 'dn')) || 100, mat = lget(l, 'material') || 'PE100', m = MATH[mat] || MATH.PE100, pn = num(lget(l, 'pressure_class')) || 16, fp = fluidProps(l);
+  let OD, e, D, notes = [];
+  if (m.fam === 'pe' || m.fam === 'pvc') {
+    OD = PE_OD[dn] || dn * 1.05;
+    if (m.fam === 'pe') e = OD / (PE_SDR[pn] || 11); else e = OD * (pn / 10) / (2 * m.sg + pn / 10);
+    e = Math.max(e, 1.8); D = OD - 2 * e;
+  } else if (m.fam === 'steel' || m.fam === 'ss') {
+    OD = STEEL_OD[dn] || dn * 1.05; e = m.fam === 'ss' ? (dn <= 200 ? 3 : 4) : (OD <= 115 ? 3.6 : OD <= 220 ? 4.5 : OD <= 330 ? 6 : OD <= 510 ? 6.4 : 7.9);
+    D = OD - 2 * e - 2 * (m.lining || 0);
+  } else if (m.fam === 'di') { e = Math.max(6, 9 * (.5 + .001 * dn)); D = dn - 8; OD = D + 2 * e + 8; }
+  else { D = dn; e = 3 + dn * .02 * Math.max(pn, 10) / 16; OD = D + 2 * e; }   // GRP sized by internal diameter
+  const dT = Math.max(0, fp.T - 20), Ef = (m.fam === 'pe' ? 1 - .012 * dT : m.fam === 'pvc' ? 1 - .006 * dT : 1) * m.E * 1e6;
+  if (num(l.id_mm) > 0) D = num(l.id_mm);
+  const Dm = D / 1000, em = e / 1000, a = Math.sqrt((fp.K / fp.rho) / (1 + (fp.K / Ef) * (Dm / em)));
+  const eps = (num(l.roughness_mm) ?? m.eps) / 1000;
+  const derate = (m.fam === 'pe' || m.fam === 'pvc') ? Math.max(.4, 1 - .0125 * dT) : 1;
+  return { dn, mat, pn, D: Dm, e: em, OD: OD / 1000, A: Math.PI * Dm * Dm / 4, eps, E: Ef, a, rho: fp.rho, nu: fp.nu, K: fp.K, T: fp.T, derate, ratingKPa: pn * 100 * derate, surgeFactor: m.surge, fam: m.fam };
+}
+
+/* Colebrook-White friction factor (Darcy). Laminar below Re 2000, blended 2000-4000. */
+function colebrook(Re, rel) {
+  Re = Math.max(Re, 1e-9);
+  const turb = () => { let f = Math.pow(-1.8 * Math.log10(Math.pow(rel / 3.7, 1.11) + 6.9 / Re), -2); for (let i = 0; i < 30; i++) { const n = Math.pow(-2 * Math.log10(rel / 3.7 + 2.51 / (Re * Math.sqrt(f))), -2); if (Math.abs(n - f) < 1e-9) { f = n; break; } f = n; } return f; };
+  if (Re < 2000) return 64 / Re; if (Re > 4000) return turb();
+  const t = (Re - 2000) / 2000; return (1 - t) * 64 / 2000 + t * turb();
+}
+
+/* ---------------- network build ---------------- */
+const INLINE_H = new Set(['pump', 'check_valve', 'isolation_valve', 'control_valve', 'flowmeter', 'bend', 'scour_valve']);
+function elevOf(e) { return num(e.elev_m) ?? num(e.base_elev_m) ?? 0; }
+function leadsToTank(id, seen = new Set()) { if (seen.has(id)) return false; seen.add(id); return outs(id).some(l => (E(l.to) && E(l.to).type === 'tank') || leadsToTank(l.to, seen)); }
+function hydBuild() {
+  const warn = [], assume = [], pipes = [], elems = {}, node = {}, idx = {};
+  const noElev = S.elements.filter(e => !has(e.elev_m) && !has(e.base_elev_m) && e.type !== 'terminal').length;
+  if (noElev) assume.push(`${noElev} element(s) have no elevation (m RL): assumed 0 m. Enter elevations in the Item tab for a real profile.`);
+  const inl = id => { const e = E(id); return e && INLINE_H.has(e.type) && ins(id).length === 1 && outs(id).length === 1; };
+  const nIn = (id) => inl(id) ? id + ':u' : id, nOut = (id) => inl(id) ? id + ':d' : id;
+  S.lines.forEach((l, i) => {
+    if (!E(l.from) || !E(l.to)) return;
+    const g = pipeGeom(l); let L = num(lget(l, 'length_m'));
+    if (L === null || L <= 0) { L = 10; assume.push(`${l.id}: no length entered, assumed 10 m.`); }
+    if (!has(lget(l, 'dn'))) assume.push(`${l.id}: no DN entered, assumed 100.`);
+    if (!MATH[lget(l, 'material')]) assume.push(`${l.id}: material "${lget(l, 'material') ?? 'none'}" unknown to the hydraulics model, PE100 assumed.`);
+    const p = { i: pipes.length, id: l.id, l, from: l.from, to: l.to, s: nOut(l.from), t: nIn(l.to), L, z1: elevOf(E(l.from)), z2: elevOf(E(l.to)), ...g };
+    p.f0 = colebrook(Math.max(.5, 1) * g.D / g.nu, g.eps / g.D);   // friction factor at ~1 m/s, used by the transient solver
+    pipes.push(p);
+  });
+  // element nodes
+  S.elements.forEach(e => {
+    const t = e.type, fp = pipes.find(p => p.to === e.id || p.from === e.id), gD = fp ? fp.D : .1;
+    const o = { id: e.id, e, type: t, u: null, d: null };
+    if (t !== 'scour_valve' && inl(e.id)) { o.mode = 'inline'; o.u = e.id + ':u'; o.d = e.id + ':d'; }
+    else if (t === 'scour_valve' && ins(e.id).length === 1 && outs(e.id).length === 1) { o.u = e.id + ':u'; o.d = e.id + ':d'; o.mode = leadsToTank(e.id) ? 'inline' : 'closed'; o.K = num(e.k_open) ?? .2; }   // a scour valve on a branch to a drain is shut in service; one on the main route passes flow
+    else if (t === 'scour_valve') o.mode = 'dead';
+    const A = Math.PI * gD * gD / 4;
+    if (t === 'isolation_valve') { o.K = num(e.k_open) ?? (KOPEN.isolation_valve[e.style] ?? .4); o.closeT = num(e.closing_time_s); }
+    else if (t === 'control_valve') o.K = num(e.k_open) ?? KOPEN.control_valve;
+    else if (t === 'flowmeter') o.K = num(e.k_open) ?? KOPEN.flowmeter;
+    else if (t === 'bend') o.K = .3;
+    else if (t === 'check_valve') { o.K = num(e.k_open) ?? (KOPEN.check_valve[e.style] ?? 1.5); o.delay = num(e.closure_delay_s) ?? 0; }
+    if (t === 'pump') {
+      const Qd = (num(e.duty_flow_ls) || 25) / 1000, Hd = num(e.duty_head_m) || 50;
+      if (!has(e.duty_flow_ls) || !has(e.duty_head_m)) assume.push(`${e.id}: no duty point entered, assumed ${Qd * 1000} L/s at ${Hd} m.`);
+      const Hs = num(e.shutoff_head_m) ?? 1.25 * Hd, eta = (num(e.efficiency_pct) ?? 75) / 100;
+      const rpm = num(e.speed_rpm) ?? 1480, Pk = num(e.power_kw) ?? (1000 * G * Qd * Hd / eta / 1000) * 1.1;
+      const I = num(e.inertia_kgm2) ?? 1.5e7 * Math.pow(Pk / Math.pow(rpm, 3), .9556);
+      Object.assign(o, { Qd, Hd, Hs, kp: Math.max(1e-6, (Hs - Hd) / (Qd * Qd)), eta, rpm, w0: rpm * 2 * Math.PI / 60, Pk, I, fixed: !/vsd/.test(e.drive || ''), run: !HYD.p.off[e.id] });
+      if (!has(e.shutoff_head_m)) assume.push(`${e.id}: no pump curve entered: shut-off head assumed 125% of duty head, parabolic curve through the duty point, efficiency ${Math.round(eta * 100)}%.`);
+      if (!has(e.inertia_kgm2)) assume.push(`${e.id}: rotating inertia assumed ${I.toFixed(2)} kg m2 (Thorley estimate from ${Pk.toFixed(0)} kW at ${rpm} rpm).`);
+      if (/vsd/.test(e.drive || '')) assume.push(`${e.id}: VSD drive modelled as a fixed-speed pump (soft-start / trip ramps not included).`);
+      if (!ins(e.id).length) { o.sump = num(e.suction_level_m) ?? elevOf(e); assume.push(`${e.id}: no suction line: suction head taken as ${o.sump} m RL (set "Suction level" on the pump).`); }
+      if (!(outs(e.id).length === 1)) warn.push(`${e.id}: pump must have exactly one discharge line.`);
+    }
+    if (t === 'tank') { const role = !ins(e.id).length ? 'src' : 'dst', g = tankGeom(e, role); o.head = g.base + g.init; o.geom = g; o.role = role; }
+    if (t === 'terminal') o.head = elevOf(e);
+    elems[e.id] = o;
+  });
+  // nodes
+  const add = (id, k, head) => { if (!node[id]) node[id] = { id, kind: k, head, pipes: [] }; return node[id]; };
+  Object.values(elems).forEach(o => {
+    if (o.type === 'tank' || o.type === 'terminal') add(o.id, 'fixed', o.head);
+    else if (o.u) { add(o.u, 'free'); add(o.d, 'free'); }
+    else add(o.id, 'free');
+  });
+  pipes.forEach(p => { if (!node[p.s]) add(p.s, 'free'); if (!node[p.t]) add(p.t, 'free'); node[p.s].pipes.push({ p, end: 's' }); node[p.t].pipes.push({ p, end: 't' }); });
+  // pump without a suction line: virtual fixed-head suction node
+  Object.values(elems).forEach(o => { if (o.type === 'pump' && !ins(o.id).length) { o.u = o.id + ':u'; o.d = o.id + ':d'; o.mode = 'inline'; add(o.u, 'fixed', o.sump); add(o.d, 'free'); const outp = pipes.find(p => p.from === o.id); if (outp) { outp.s = o.d; node[o.id] && delete node[o.id]; } } });
+  // rebuild pipe lists after any change
+  Object.values(node).forEach(n => n.pipes = []);
+  pipes.forEach(p => { if (!node[p.s]) add(p.s, 'free'); if (!node[p.t]) add(p.t, 'free'); node[p.s].pipes.push({ p, end: 's' }); node[p.t].pipes.push({ p, end: 't' }); });
+  Object.values(node).forEach(n => { if (n.kind === 'free' && n.pipes.length === 1 && !Object.values(elems).some(o => o.u === n.id || o.d === n.id)) n.kind = 'dead'; });
+  const pumps = Object.values(elems).filter(o => o.type === 'pump');
+  if (!pumps.length) warn.push('No pump in the model: flow can only be driven by tank levels.');
+  if (!pipes.length) warn.push('No pipelines to analyse.');
+  const tanks = Object.values(elems).filter(o => o.type === 'tank');
+  tanks.forEach(o => { if (!has(o.e.base_elev_m) && !has(o.e.elev_m)) {} });
+  return { pipes, elems, node, warn, assume, pumps, tanks };
+}
+
+/* ---------------- steady state: global gradient algorithm ---------------- */
+function hydSteady(net, o = {}) {
+  const RB = 1e7, links = [];
+  net.pipes.forEach(p => links.push({ k: 'pipe', id: p.id, a: p.s, b: p.t, p, r: 0 }));
+  Object.values(net.elems).forEach(el => {
+    if (!el.u) return;
+    const A = (() => { const q = net.pipes.find(p => p.t === el.u || p.s === el.d); return q ? q.A : .01; })();
+    const base = { id: el.id, a: el.u, b: el.d, el };
+    if (el.type === 'pump') links.push(el.run ? { ...base, k: 'pump' } : { ...base, k: 'minor', kk: 10 / (2 * G * A * A) });   // stopped pump = open passage, K=10
+    else if (el.type === 'check_valve') links.push({ ...base, k: 'cv', kk: el.K / (2 * G * A * A) });
+    else if (el.mode === 'closed') links.push({ ...base, k: 'closed' });
+    else links.push({ ...base, k: 'minor', kk: (el.K || 0) / (2 * G * A * A), closedV: o.closedValve === el.id });
+  });
+  const ids = Object.keys(net.node), unk = ids.filter(i => net.node[i].kind !== 'fixed'), ix = {}; unk.forEach((i, n) => ix[i] = n);
+  const Hn = {}; ids.forEach(i => Hn[i] = net.node[i].kind === 'fixed' ? net.node[i].head : (o.H0 ?? 0));
+  const meanFixed = (() => { const f = ids.filter(i => net.node[i].kind === 'fixed'); return f.length ? f.reduce((s, i) => s + net.node[i].head, 0) / f.length : 0; })();
+  unk.forEach(i => Hn[i] = meanFixed);
+  links.forEach(l => l.Q = l.k === 'closed' ? 0 : .005);
+  const FN = l => {                                              // loss F (head a minus head b) and slope N for link flow Q
+    const Q = l.Q;
+    if (l.k === 'pipe') { const p = l.p, Re = Math.abs(Q) / p.A * p.D / p.nu, f = colebrook(Math.max(Re, 1), p.eps / p.D), r = f * p.L / (2 * G * p.D * p.A * p.A); l.f = f; l.Re = Re; return [r * Q * Math.abs(Q), Math.max(2 * r * Math.abs(Q), .5)]; }
+    if (l.k === 'minor') return l.closedV ? [RB * Q, RB] : [l.kk * Q * Math.abs(Q), Math.max(2 * l.kk * Math.abs(Q), .05)];
+    if (l.k === 'cv') return Q >= 0 ? [l.kk * Q * Q, Math.max(2 * l.kk * Q, .05)] : [RB * Q, RB];
+    if (l.k === 'pump') { const e = l.el; return Q >= 0 ? [-e.Hs + e.kp * Q * Q, Math.max(2 * e.kp * Q, 1)] : [-e.Hs + RB * Q, RB]; }
+    return [RB * Q, RB];
+  };
+  let it = 0, conv = false;
+  for (; it < 400; it++) {
+    const n = unk.length, M = Array.from({ length: n }, () => new Float64Array(n + 1));
+    const gcond = 1e-10;
+    unk.forEach(i => { M[ix[i]][ix[i]] += gcond; M[ix[i]][n] += gcond * meanFixed; });
+    links.forEach(l => {
+      const [F, N] = FN(l), c = 1 / N, s = l.Q - F * c; l._c = c; l._s = s;
+      const ia = ix[l.a], ib = ix[l.b];
+      if (ia !== undefined) { M[ia][ia] += c; M[ia][n] -= s; if (ib !== undefined) M[ia][ib] -= c; else M[ia][n] += c * Hn[l.b]; }
+      if (ib !== undefined) { M[ib][ib] += c; M[ib][n] += s; if (ia !== undefined) M[ib][ia] -= c; else M[ib][n] += c * Hn[l.a]; }
+    });
+    for (let c = 0; c < n; c++) {                                  // gaussian elimination, partial pivoting
+      let pv = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[pv][c])) pv = r;
+      [M[c], M[pv]] = [M[pv], M[c]];
+      const d = M[c][c] || 1e-12;
+      for (let r = c + 1; r < n; r++) { const f = M[r][c] / d; if (f) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    const X = new Float64Array(n);
+    for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * X[k]; X[r] = s / (M[r][r] || 1e-12); }
+    let dmax = 0; unk.forEach((i, k) => { dmax = Math.max(dmax, Math.abs(X[k] - Hn[i])); Hn[i] = X[k]; });
+    links.forEach(l => { const q = l._s + l._c * (Hn[l.a] - Hn[l.b]); dmax = Math.max(dmax, Math.abs(q - l.Q) * 1e3); l.Q = q; });
+    if (dmax < 1e-7) { conv = true; break; }
+  }
+  const Q = {}, res = { H: Hn, links, iter: it, conv, pipes: [], elems: [] };
+  links.forEach(l => { Q[l.id] = l.Q; });
+  net.pipes.forEach(p => {
+    const q = Q[p.id], V = q / p.A, hf = Hn[p.s] - Hn[p.t], Re = Math.abs(V) * p.D / p.nu, f = colebrook(Math.max(Re, 1), p.eps / p.D);
+    const pr = h => (h - (h === Hn[p.s] ? p.z1 : p.z2)) * p.rho * G / 1000;
+    res.pipes.push({ id: p.id, Q: q * 1000, V, hf, hfkm: hf / p.L * 1000, Re, f, pS: (Hn[p.s] - p.z1) * p.rho * G / 1000, pT: (Hn[p.t] - p.z2) * p.rho * G / 1000, p });
+  });
+  net.pumps.forEach(el => {
+    const q = Q[el.id] || 0, Hp = Hn[el.d] - Hn[el.u];
+    res.elems.push({ id: el.id, type: 'pump', Q: q * 1000, H: Hp, P: q > 0 ? HYD_P(el, q, Hp) : 0, el });
+  });
+  net.steady = res; HYD.steadyQ = Q;
+  return res;
+}
+function HYD_P(el, q, H) { return 1000 * G * q * H / el.eta / 1000; }       // kW at the shaft (approx, rho = 1000)
+
+/* ---------------- transient: method of characteristics ---------------- */
+function hydTransient(net, sc) {
+  const t0 = performance.now(), sol = sc.initial, tsim = sc.tsim, tEv = sc.tEvent;
+  const pipes = net.pipes, nodes = net.node, els = Object.values(net.elems);
+  // time step: shortest "real" pipe sets it; very short pipes use one reach with adjusted wave speed
+  const Lmax = Math.max(...pipes.map(p => p.L)), Lref = 2;
+  let dt = Math.min(...pipes.filter(p => p.L >= Lref).map(p => p.L / p.a)); if (!isFinite(dt)) dt = Math.min(...pipes.map(p => p.L / p.a));
+  const cells = dt0 => pipes.reduce((s, p) => s + Math.max(1, Math.round(p.L / (p.a * dt0))), 0);
+  const pl = pipes.reduce((a, b) => b.L > a.L ? b : a); dt = Math.min(dt, pl.L / (pl.a * 20));   // at least 20 reaches in the longest pipe; pipes shorter than 2 m are lumped
+  while (cells(dt) > 9000) dt *= 1.25;
+  while (tsim / dt > 400000) dt *= 1.25;
+  pipes.forEach(p => {
+    p.N = Math.max(1, Math.round(p.L / (p.a * dt))); p.aa = p.L / (p.N * dt); p.dx = p.L / p.N;
+    { const v = Math.abs(sol.Q[p.id] || 0) / p.A; p.f0 = colebrook((v > .3 ? v : 1) * p.D / p.nu, p.eps / p.D); }
+    p.Bc = p.aa / (G * p.A); p.R = p.f0 * p.dx / (2 * G * p.D * p.A * p.A);
+    const q0 = sol.Q[p.id] || 0, Hs = sol.H[p.s], Ht = sol.H[p.t];
+    p.H = new Float64Array(p.N + 1); p.Qa = new Float64Array(p.N + 1); p.H2 = new Float64Array(p.N + 1); p.Q2 = new Float64Array(p.N + 1);
+    for (let i = 0; i <= p.N; i++) { p.H[i] = Hs + (Ht - Hs) * i / p.N; p.Qa[i] = q0; }
+    p.Hmax = new Float64Array(p.N + 1).fill(-1e9); p.Hmin = new Float64Array(p.N + 1).fill(1e9); p.Vmax = 0;
+    p.zz = i => p.z1 + (p.z2 - p.z1) * i / p.N;
+    p.pmax = -1e9; p.pmin = 1e9; p.pmaxAt = 0; p.pminAt = 0; p.pmaxT = 0; p.pminT = 0;
+  });
+  // element dynamic state
+  els.forEach(el => {
+    if (el.type === 'pump') { el.w = el.run && sc.kind !== 'start' ? 1 : 0; el.on = sc.kind === 'start' ? false : el.run; el.tripped = false; }
+    if (el.type === 'check_valve') { const q = sol.Q[el.id] || 0; el.st = q > 1e-6 ? 'open' : 'closed'; el.tRev = 0; el.delayUsed = sc.kind === 'slam' ? sc.cvDelay : el.delay; }
+    if (el.type === 'isolation_valve' || el.type === 'control_valve') el.tau = 1;
+  });
+  const valveEl = sc.kind === 'valve' ? net.elems[sc.valve] : null;
+  const cavTol = 10.0, rec = { t: [], series: {} };
+  const recEvery = Math.max(1, Math.round(tsim / dt / 1500));
+  const keyU = el => el.id + ' U', keyD = el => el.id + ' D';
+  const ser = (k, u) => rec.series[k] || (rec.series[k] = { u, v: [] });
+  const ptrs = {};
+  // node classification: which element sits on which node
+  const elOfU = {}, elOfD = {}; els.forEach(el => { if (el.u) { elOfU[el.u] = el; elOfD[el.d] = el; } });
+  const nid = Object.keys(nodes);
+  let cav = 0, cavNodes = {}, nStep = 0;
+  const pHead = (H, z) => H - z;
+  const tauFn = t => Math.max(0, Math.min(1, 1 - (t - tEv) / Math.max(sc.closeT, 1e-3)));
+  const quad = (k, B, X) => X <= 0 ? 0 : (k < 1e-12 ? X / B : (-B + Math.sqrt(B * B + 4 * k * X)) / (2 * k));
+  const stepN = Math.ceil(tsim / dt);
+  for (let n = 0; n <= stepN; n++) {
+    const t = n * dt;
+    // 1. interior points
+    pipes.forEach(p => {
+      const N = p.N, H = p.H, Q = p.Qa, H2 = p.H2, Q2 = p.Q2, Bc = p.Bc, R = p.R;
+      for (let i = 1; i < N; i++) {
+        const cp = H[i - 1] + Bc * Q[i - 1] - R * Q[i - 1] * Math.abs(Q[i - 1]), cm = H[i + 1] - Bc * Q[i + 1] + R * Q[i + 1] * Math.abs(Q[i + 1]);
+        H2[i] = .5 * (cp + cm); Q2[i] = .5 * (cp - cm) / Bc;
+      }
+    });
+    // helper: characteristic constants at the two ends of a pipe
+    const Cp = p => { const N = p.N, q = p.Qa[N - 1]; return p.H[N - 1] + p.Bc * q - p.R * q * Math.abs(q); };
+    const Cm = p => { const q = p.Qa[1]; return p.H[1] - p.Bc * q + p.R * q * Math.abs(q); };
+    const setEnd = (p, end, H, Q) => { if (end === 's') { p.H2[0] = H; p.Q2[0] = Q; } else { p.H2[p.N] = H; p.Q2[p.N] = Q; } };
+    // 2. boundary nodes
+    nid.forEach(id => {
+      const nd = nodes[id], el = elOfU[id] || elOfD[id];
+      if (el && el.u) return;                                     // handled with its element below
+      if (nd.kind === 'fixed') { nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', nd.head, (Cp(p) - nd.head) / p.Bc); else setEnd(p, 's', nd.head, (nd.head - Cm(p)) / p.Bc); }); return; }
+      if (nd.kind === 'dead') { nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', Cp(p), 0); else setEnd(p, 's', Cm(p), 0); }); return; }
+      let sw = 0, sb = 0; nd.pipes.forEach(({ p, end }) => { const C = end === 't' ? Cp(p) : Cm(p); sw += C / p.Bc; sb += 1 / p.Bc; });
+      const H = sw / sb; nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
+    });
+    // 3. in-line elements
+    els.forEach(el => {
+      if (!el.u) return;
+      const pu = nodes[el.u].pipes[0] && nodes[el.u].pipes[0].p, pd = nodes[el.d].pipes[0] && nodes[el.d].pipes[0].p;
+      const uFixed = nodes[el.u].kind === 'fixed';
+      if (!pd) return;
+      const cd = pd ? Cm(pd) : 0, Bd = pd.Bc;
+      let Q = 0;
+      const cu = uFixed ? nodes[el.u].head : (pu ? Cp(pu) : 0), Bu = uFixed ? 0 : (pu ? pu.Bc : 0), Bs = Bu + Bd, Cd = cu - cd;
+      const A = (pu || pd).A;
+      if (el.type === 'pump') {
+        let al = el.w, X = Cd + al * al * el.Hs;
+        if (el.on || al >= .02) Q = X >= 0 ? quad(el.kp, Bs, X) : -quad(5 * el.kp, Bs, -X);
+        else { const ks = 10 / (2 * G * A * A); Q = Cd >= 0 ? quad(ks, Bs, Cd) : -quad(ks, Bs, -Cd); }   // stopped pump: open passage (K = 10)
+      } else if (el.type === 'check_valve') {
+        const k = el.K / (2 * G * A * A);
+        if (el.st === 'closed') { Q = 0; if (Cd > .2) { el.st = 'open'; } }
+        if (el.st === 'open' || el.st === 'rev') {
+          Q = Cd >= 0 ? quad(k, Bs, Cd) : -quad(k, Bs, -Cd);
+          if (Q <= 1e-5 && el.st === 'open') { if (el.delayUsed <= dt) { el.st = 'closed'; Q = 0; el.slamT = t; } else { el.st = 'rev'; el.tRev = t; } }
+          else if (el.st === 'rev') { if (Q > 1e-5) el.st = 'open'; else if (t - el.tRev >= el.delayUsed) { el.st = 'closed'; Q = 0; el.slamT = t; } }
+        }
+      } else if (el.mode === 'closed') Q = 0;
+      else {
+        let K = el.K || 0, tau = 1;
+        if (el === valveEl) { tau = tauFn(t); el.tau = tau; }
+        if (tau <= .002) Q = 0; else { const eff = tau >= .999 ? 1 : Math.pow(tau, 1.5); K = K / (eff * eff); const k = K / (2 * G * A * A); Q = Cd >= 0 ? quad(k, Bs, Cd) : -quad(k, Bs, -Cd); }
+      }
+      el.Q = Q;
+      const Hu = uFixed ? nodes[el.u].head : cu - Bu * Q, Hd = cd + Bd * Q;
+      if (pu && !uFixed) setEnd(pu, 't', Hu, Q); else if (pu) setEnd(pu, 't', Hu, Q);
+      setEnd(pd, 's', Hd, Q);
+      el.Hu = Hu; el.Hd = Hd;
+    });
+    // 4. vapour clamp + swap + envelopes
+    pipes.forEach(p => {
+      for (let i = 0; i <= p.N; i++) {
+        const z = p.zz(i), lo = z - cavTol;
+        if (p.H2[i] < lo) { p.H2[i] = lo; cav++; cavNodes[p.id] = (cavNodes[p.id] || 0) + 1; }
+        if (p.H2[i] > p.Hmax[i]) p.Hmax[i] = p.H2[i]; if (p.H2[i] < p.Hmin[i]) p.Hmin[i] = p.H2[i];
+        const pr = (p.H2[i] - z) * p.rho * G / 1000;
+        if (pr > p.pmax) { p.pmax = pr; p.pmaxAt = i * p.dx; p.pmaxT = t; } if (pr < p.pmin) { p.pmin = pr; p.pminAt = i * p.dx; p.pminT = t; }
+        const v = Math.abs(p.Q2[i]) / p.A; if (v > p.Vmax) p.Vmax = v;
+      }
+      let a = p.H; p.H = p.H2; p.H2 = a; a = p.Qa; p.Qa = p.Q2; p.Q2 = a;
+    });
+    // 5. pump speed
+    els.forEach(el => {
+      if (el.type !== 'pump') return;
+      const Q = el.Q || 0, Hp = (el.Hd !== undefined && el.Hu !== undefined) ? el.Hd - el.Hu : 0, Tr = el.Pk * 1000 / el.w0;
+      const ow = el.w;
+      if (sc.kind === 'start' && el.run) {
+        if (!el.on && t >= tEv) el.on = true;
+        if (el.on) { const al = ow, Tm = Tr * Math.max(1, 2 - al), Tp = (Q > 0 && al > .05) ? Math.min(3 * Tr, 1000 * G * Q * Math.max(Hp, 0) / (el.eta * al * el.w0)) : .35 * Tr * al * al; el.w = Math.min(1, ow + dt * (Tm - Tp) / el.I / el.w0); }
+      } else if (sc.kind === 'trip' || sc.kind === 'slam') {
+        if (t >= tEv && el.run) { el.on = false; const al = ow, Tp = (Q > 0 && al > .02) ? Math.min(3 * Tr, 1000 * G * Q * Math.max(Hp, 0) / (el.eta * al * el.w0)) : .35 * Tr * al * al; el.w = Math.max(0, ow - dt * Tp / el.I / el.w0); }
+      }
+    });
+    // 6. record
+    if (n % recEvery === 0) {
+      rec.t.push(+t.toFixed(3));
+      els.forEach(el => {
+        if (el.type === 'pump') { ser(el.id + ' speed (%)', '%').v.push(+(el.w * 100).toFixed(2)); ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3)); }
+        if (el.type === 'check_valve') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
+        if (el.u && el.Hu !== undefined) {
+          const pu = nodes[el.u].pipes[0] && nodes[el.u].pipes[0].p, pd = nodes[el.d].pipes[0] && nodes[el.d].pipes[0].p;
+          if (el.type === 'pump' || el.type === 'check_valve' || el === valveEl) { ser(el.id + ' upstream (kPa)', 'kPa').v.push(+((el.Hu - (pu ? pu.z2 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); ser(el.id + ' downstream (kPa)', 'kPa').v.push(+((el.Hd - (pd ? pd.z1 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); }
+          if (el === valveEl) ser(el.id + ' opening (%)', '%').v.push(+((el.tau ?? 1) * 100).toFixed(1));
+          if (el.type === 'flowmeter') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
+        }
+      });
+    }
+    nStep++;
+  }
+  const out = { kind: sc.kind, dt, steps: nStep, tsim, rec, cav, cavPipes: cavNodes, ms: performance.now() - t0, cells: cells(dt) };
+  out.pipes = pipes.map(p => ({ id: p.id, pmax: p.pmax, pmin: p.pmin, pmaxAt: p.pmaxAt, pminAt: p.pminAt, pmaxT: p.pmaxT, pminT: p.pminT, Vmax: p.Vmax, Hmax: Array.from(p.Hmax), Hmin: Array.from(p.Hmin), N: p.N, L: p.L, z1: p.z1, z2: p.z2, rating: p.ratingKPa, surge: p.surgeFactor, a: p.aa, mat: p.mat, pn: p.pn, rho: p.rho }));
+  out.slam = els.filter(e => e.type === 'check_valve' && e.slamT !== undefined).map(e => ({ id: e.id, t: e.slamT }));
+  return out;
+}
+
+/* ---------------- run a scenario and judge it ---------------- */
+const SCEN = {
+  steady: 'Steady state: friction head loss (Colebrook-White, Darcy-Weisbach)',
+  start: 'Pump start-up, fixed-speed pumps (direct on line)',
+  trip: 'Pump shutdown on power failure',
+  valve: 'Isolation valve sudden closure',
+  slam: 'Check valve closing during pump shutdown (slam)',
+};
+function hydRun(kind) {
+  const net = hydBuild(), p = HYD.p;
+  const res = { kind, label: SCEN[kind], net, assume: net.assume, warn: net.warn.slice(), findings: [], when: new Date().toISOString() };
+  if (!net.pipes.length) { res.error = 'No pipelines in the model.'; return res; }
+  const vlv = kind === 'valve' ? (p.valve && E(p.valve) ? p.valve : (S.elements.find(e => e.type === 'isolation_valve') || {}).id) : null;
+  if (kind === 'valve' && !vlv) { res.error = 'Pick an isolation valve to close (none found in the model).'; return res; }
+  // pumps may be stopped for the initial condition of the start-up case
+  const saveRun = {}; net.pumps.forEach(el => { saveRun[el.id] = el.run; });
+  res.steady = hydSteady(net, { closedValve: null });
+  if (!res.steady.conv) res.warn.push('Steady-state solver did not fully converge.');
+  res.steadyRunning = res.steady;
+  if (kind === 'steady') { judgeSteady(net, res); HYD.last = res; return res; }
+  let initial;
+  if (kind === 'start') { net.pumps.forEach(el => el.run = false); const st = hydSteady(net); net.pumps.forEach(el => el.run = saveRun[el.id]); res.initialNote = 'Initial condition: pumps stopped, check valves closed.'; HYD.steadyQ = res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}); initial = { H: st.H, Q: st.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) }; res.static = st; }
+  else initial = { H: res.steady.H, Q: res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) };
+  const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0) };
+  res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
+  res.tr = hydTransient(net, sc);
+  judgeTransient(net, res);
+  HYD.last = res; return res;
+}
+
+function judgeSteady(net, res) {
+  const F = (sev, code, ids, msg) => res.findings.push({ sev, code, ids, msg });
+  const vmax = REF.criteria.vMax, vmin = REF.criteria.vMin;
+  const hi = [], lo = [];
+  res.steady.pipes.forEach(r => {
+    const p = r.p, V = Math.abs(r.V), qn = Math.abs(r.Q);
+    if (qn > 0.5 && V > vmax) hi.push({ id: r.id, V }); if (qn > 0.5 && V < vmin) lo.push({ id: r.id, V });
+    const maxP = Math.max(r.pS, r.pT);
+    if (maxP > p.ratingKPa) F('ERROR', 'PRESSURE-RATING', [r.id], `${r.id}: steady pressure ${maxP.toFixed(0)} kPa exceeds the pipe rating ${p.ratingKPa.toFixed(0)} kPa (PN${p.pn}${p.derate < 1 ? ` derated for ${p.T} °C` : ''}).`);
+    if (Math.min(r.pS, r.pT) < -5 && qn > 0.5) F('WARN', 'NEG-PRESSURE', [r.id], `${r.id}: steady pressure below atmospheric (${Math.min(r.pS, r.pT).toFixed(0)} kPa): check suction conditions / vacuum rating.`);
+  });
+  const list = a => a.slice(0, 10).map(x => `${x.id} ${x.V.toFixed(2)}`).join(', ') + (a.length > 10 ? ` and ${a.length - 10} more` : '');
+  if (hi.length) F('WARN', 'VELOCITY-HIGH', hi.map(x => x.id), `${hi.length} line(s) above ${vmax} m/s: ${list(hi)} (m/s). Check DN, flow, or the pump duty.`);
+  if (lo.length) F('WARN', 'VELOCITY-LOW', lo.map(x => x.id), `${lo.length} line(s) below ${vmin} m/s: ${list(lo)} (m/s).`);
+  res.steady.elems.forEach(r => {
+    const el = r.el;
+    if (el.run && r.Q > 0) {
+      const dq = (r.Q - el.Qd * 1000) / (el.Qd * 1000);
+      if (Math.abs(dq) > .1) F('WARN', 'PUMP-DUTY', [r.id], `${r.id} operates at ${r.Q.toFixed(1)} L/s, ${(dq * 100).toFixed(0)}% from its ${(el.Qd * 1000).toFixed(0)} L/s duty flow: check system curve or pump curve.`);
+      if (r.Q < .3 * el.Qd * 1000) F('WARN', 'PUMP-LOW-FLOW', [r.id], `${r.id} operates at less than 30% of duty flow.`);
+    } else if (el.run) F('WARN', 'PUMP-NOFLOW', [r.id], `${r.id} produces no flow: shut-off head ${el.Hs.toFixed(0)} m is below the static head or a valve/check valve blocks the path.`);
+  });
+  if (!res.findings.some(f => f.sev !== 'INFO')) F('INFO', 'OK', [], 'No steady-state issues against the starter criteria.');
+}
+function judgeTransient(net, res) {
+  const F = (sev, code, ids, msg) => res.findings.push({ sev, code, ids, msg });
+  judgeSteady(net, res); res.findings = res.findings.filter(f => f.code !== 'OK');
+  const tr = res.tr; let gmax = { v: -1e9 }, gmin = { v: 1e9 };
+  tr.pipes.forEach(r => {
+    if (r.pmax > gmax.v) gmax = { v: r.pmax, id: r.id, x: r.pmaxAt, t: r.pmaxT }; if (r.pmin < gmin.v) gmin = { v: r.pmin, id: r.id, x: r.pminAt, t: r.pminT };
+    const lim = r.rating * r.surge;
+    if (r.pmax > lim) F('ERROR', 'SURGE-HIGH', [r.id], `${r.id}: maximum surge pressure ${r.pmax.toFixed(0)} kPa at ${r.pmaxAt.toFixed(0)} m along the line exceeds the allowable ${lim.toFixed(0)} kPa (${r.surge} x rating ${r.rating.toFixed(0)} kPa, ${r.mat} PN${r.pn}).`);
+    else if (r.pmax > r.rating) F('WARN', 'SURGE-OVER-PN', [r.id], `${r.id}: surge pressure ${r.pmax.toFixed(0)} kPa is above the PN rating ${r.rating.toFixed(0)} kPa (within the ${r.surge} x occasional-surge allowance): confirm with the pipe supplier.`);
+    if (r.pmin <= -95) F('ERROR', 'CAVITATION', [r.id], `${r.id}: pressure reaches vapour pressure (${r.pmin.toFixed(0)} kPa) at ${r.pminAt.toFixed(0)} m: water-column separation is likely and the closing collapse can cause a much larger surge. This model clamps at vapour pressure and does not predict the rejoining surge.`);
+    else if (r.pmin < -50) F('WARN', 'NEG-SURGE', [r.id], `${r.id}: minimum pressure ${r.pmin.toFixed(0)} kPa (vacuum): check pipe vacuum rating and consider air valves or a surge-control device.`);
+  });
+  res.gmax = gmax; res.gmin = gmin;
+  tr.slam.forEach(s => F('INFO', 'CV-SLAM', [s.id], `${s.id} closed at t = ${s.t.toFixed(2)} s.`));
+  if (res.kind === 'valve') { const p = net.pipes.find(q => q.to === res.params.valve || q.from === res.params.valve); if (p) { const V = Math.abs((res.steady.pipes.find(r => r.id === p.id) || {}).V || 0); F('INFO', 'JOUKOWSKY', [res.params.valve], `For reference, instantaneous closure would give about ${(p.aa * V / G).toFixed(0)} m (${(p.aa * V / G * p.rho * G / 1000).toFixed(0)} kPa) rise (a = ${p.aa.toFixed(0)} m/s, V = ${V.toFixed(2)} m/s). Closure over ${res.params.closeT} s vs wave reflection time 2L/a = ${(2 * p.L / p.aa).toFixed(2)} s.`); } }
+  if (tr.cav) F('WARN', 'CAV-STEPS', [], `Vapour-pressure clamping was applied ${tr.cav} times: results after the first column separation are indicative only.`);
+  if (!res.findings.some(f => f.sev === 'ERROR' || f.sev === 'WARN')) F('INFO', 'OK', [], 'Pressures stay within the starter allowances for this event.');
+}
+
+/* chainage of the main path source -> pump -> destination, for the profile charts */
+function hydMainPath(net) {
+  const reach = new Map(), tanks = new Set(net.tanks.map(t => t.id)), term = new Set(S.elements.filter(e => e.type === 'terminal').map(e => e.id));
+  const toDest = id => { if (reach.has(id)) return reach.get(id); reach.set(id, false); const e = E(id); let ok = false; if (e && (e.type === 'tank' && ins(id).length) ) ok = true; else outs(id).forEach(l => { if (toDest(l.to)) ok = true; }); reach.set(id, ok); return ok; };
+  const start = S.elements.find(e => !ins(e.id).length && e.type !== 'air_valve' && toDest(e.id)); if (!start) return [];
+  const path = []; let cur = start.id, guard = 0;
+  while (guard++ < 200) { const o = outs(cur).find(l => toDest(l.to) || (E(l.to) && E(l.to).type === 'tank' && ins(l.to).length)); if (!o) break; path.push(o.id); cur = o.to; if (E(cur) && E(cur).type === 'tank') break; }
+  return path;
+}

@@ -28,3 +28,17 @@ All defaults are starter values for the responsible engineer to verify. Outputs 
 2. No valve or instrument sits on a bend (any turn is kept clear of the symbol).
 3. Fewest possible bends on every pipe.
 4. Never more bends than the hand sketch (bend symbols + diagonal pipes). Rules are checked live in the Checks tab.
+
+
+## Hydraulics, spool drawings and section edits (build 2026-12-03b)
+
+| File | What it does |
+|---|---|
+| `hydro.js` | Steady state (Darcy-Weisbach + Colebrook-White, global gradient solver over the whole network) and transients (method of characteristics): pump start-up, power-failure trip, isolation valve closure, check valve closing/slam. |
+| `hydui.js` | Hydraulics tab: scenario controls, results, head and pressure envelopes, time histories, Excel export. |
+| `spool.js` | Spool tab: spool list, cut lengths, BOM, one sheet per spool, catalogue import (CSV). |
+
+**Every default is an assumption** (pump curve = 125% shut-off head, pipe modulus, valve K, flange and face-to-face dimensions...). The Hydraulics tab lists the assumptions used on each run. Enter real values in the Item tab (elevations, tank levels, pump curve, inertia, lengths) and re-run.
+Not modelled: air valve action, column separation/rejoining, unsteady friction, VSD ramps, pump reverse rotation. Check any result against a recognised surge package before design use.
+
+Supplier data: the tool cannot read a supplier website or PDF. Use *Download catalogue template* on the Spool tab, fill it from the supplier's catalogue, and *Import catalogue (CSV)*. Items still on starter data are listed under "Data to confirm with the supplier".
