@@ -577,6 +577,30 @@ function bindDrawing() {
   };
   window.addEventListener('pointerup', mvEnd); window.addEventListener('pointercancel', mvEnd);
   $('#btnResetPos').onclick = () => { S.elements.forEach(e => { delete e.mx; delete e.my; }); touch(); renderDrawing(); updateResetPos(); };
+  // ---- drag a hydraulic node along its pipe (P&ID tab only); its chainage (m) updates ----
+  let nd = null;
+  stg.addEventListener('pointerdown', e => {
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    const g = e.target.closest('g.node[data-nid]'); if (!g) return;
+    const l = S.lines.find(x => x.id === g.dataset.id), n = l && lineNodes(l).find(q => q.id === g.dataset.nid); if (!n) return;
+    const svg = stg.querySelector('svg'); if (!svg) return;
+    e.stopPropagation(); nd = { l, n, svg, moved: false, x: e.clientX, y: e.clientY, pid: e.pointerId };
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!nd) return; if (!nd.moved) { if (Math.hypot(e.clientX - nd.x, e.clientY - nd.y) < 4) return; nd.moved = true; stg.classList.add('dragging'); }
+    const pts = computeLayout(view.layoutMode).routes[nd.l.id]; if (!pts || pts.length < 2) return;
+    const sv = stg.querySelector('svg'); const m = sv && sv.getScreenCTM(); if (!m) return; const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse());
+    let tot = 0, best = 1e18, bd = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, len = Math.sqrt(L2);
+      const t = L2 ? Math.max(0, Math.min(1, ((q.x - a[0]) * dx + (q.y - a[1]) * dy) / L2)) : 0, d = Math.hypot(q.x - (a[0] + dx * t), q.y - (a[1] + dy * t));
+      if (d < best) { best = d; bd = tot + t * len; } tot += len;
+    }
+    const L = num(lget(nd.l, 'length_m')) || 10; nd.n.at_m = Math.round(Math.max(0, Math.min(1, tot ? bd / tot : .5)) * L * 10) / 10;
+    if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); });
+  });
+  const ndEnd = () => { if (!nd) return; const done = nd.moved, n = nd.n, l = nd.l; nd = null; stg.classList.remove('dragging'); if (!done) return; view.noClick = true; touch(); renderDrawing(); renderSide(); toast(`${n.id} is now ${n.at_m} m along ${l.id}.`); };
+  window.addEventListener('pointerup', ndEnd); window.addEventListener('pointercancel', ndEnd);
   let drag = null, raf = 0;
   const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderDrawing(); }); };
   stg.addEventListener('pointerdown', e => { if (view.mark || view.dtab !== 'iso' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, yaw: ISO.yaw, pitch: ISO.pitch, moved: false }; });
@@ -847,6 +871,23 @@ function parseLineText(t) {
   Object.keys(REF.materials).forEach(k => { if (t.toLowerCase().includes(k.toLowerCase())) o.material = k; });
   return o;
 }
+/* Air and scour valves are always branches. If the reading wired one in series on the pipe, turn it into tee + branch. */
+function repairTopology(j) {
+  const els = (j.elements || []).slice(), lines = (j.lines || []).map(l => ({ ...l }));
+  const ctr = e => { const b = e.bbox.map(Number); return [b[0] + b[2] / 2, b[1] + b[3] / 2]; };
+  els.forEach((e, i) => {
+    if (!e || !['air_valve', 'scour_valve'].includes(e.type) || !Array.isArray(e.bbox)) return;
+    const inn = lines.filter(l => l.to === i), out = lines.filter(l => l.from === i);
+    if (!(inn.length >= 1 && out.length >= 1)) return;              // already a branch end (or isolated)
+    const a = els[inn[0].from], b = els[out[0].to]; if (!a || !b || !Array.isArray(a.bbox) || !Array.isArray(b.bbox)) return;
+    const ca = ctr(a), cb = ctr(b), c = ctr(e), horiz = Math.abs(cb[0] - ca[0]) >= Math.abs(cb[1] - ca[1]);
+    const k = horiz ? 1 : 0, nearA = Math.abs(c[k] - ca[k]) <= Math.abs(c[k] - cb[k]), pipe = nearA ? ca : cb, t = horiz ? [c[0], pipe[1]] : [pipe[0], c[1]];
+    const ti = els.length; els.push({ type: 'tee', bbox: [t[0] - 8, t[1] - 8, 16, 16], confidence: .8, note: 'added: ' + e.type.replace('_', ' ') + ' is a branch' });
+    inn.forEach(l => { l.to = ti; }); out.forEach(l => { l.from = ti; });
+    lines.push({ from: ti, to: i, flow_known: false, corners: 0, text: null });
+  });
+  return { ...j, elements: els, lines };
+}
 function applyRecognition(j) {
   const keepP = S.project, keepF = S.fluids, keepD = S.defaults, keepC = S.custom;
   S = newState(); S.project = keepP; S.fluids = keepF; S.defaults = keepD; S.custom = keepC;
@@ -885,7 +926,9 @@ async function recognise() {
     const blobs = [await canvasToBlob(m)];
     if (view.lib.useStarter) { blobs.push(dataUriToBlob(LEGEND_DATAURI)); blobs.push(dataUriToBlob(LEGEND_UPDATE_DATAURI)); }
     if (view.lib.exemplars.length) blobs.push(await exemplarSheet(view.lib.exemplars));
-    const j = await AI.json(recognisePrompt(view.imgW, view.imgH, hasInk, blobs.length > 1), blobs);
+    let j = await AI.json(recognisePrompt(view.imgW, view.imgH, hasInk, blobs.length > 1), blobs);
+    try { const j2 = await AI.json(auditPrompt(view.imgW, view.imgH, j), blobs); if (j2 && j2.elements && j2.elements.length >= Math.ceil(j.elements.length * .7)) j = j2; } catch (e) { /* keep the first pass */ }
+    j = repairTopology(j);
     if (!j.elements || !j.elements.length) throw new Error('No symbols were found. Check that the sketch is cropped to the drawing and the lines are dark and clear.');
     applyRecognition(j);
     view.sel = null; view.aiReview = null; view.tab = unknowns().length || lowConf().length ? 'symbols' : 'data'; view.layoutMode = 'sketch';

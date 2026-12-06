@@ -259,7 +259,7 @@ function renderPID(opts = {}) {
     s.push('</g>');
   });
   Object.entries(nodeAt).forEach(([id, { q, l }]) => {
-    s.push(`<g data-id="${esc(l.id)}" class="hit"><title>Hydraulic node ${esc(id)} on ${esc(l.id)}</title>${nodeSVG(q[0], q[1])}<rect x="${q[0] - 10}" y="${q[1] - 10}" width="20" height="20" fill="transparent"/></g>`);
+    s.push(`<g data-id="${esc(l.id)}" data-nid="${esc(id)}" class="hit node"><title>Hydraulic node ${esc(id)} on ${esc(l.id)} (drag along the pipe)</title>${nodeSVG(q[0], q[1])}<rect x="${q[0] - 10}" y="${q[1] - 10}" width="20" height="20" fill="transparent"/></g>`);
     labS.push(placeBlock(PL, [{ t: id, fs: 9, b: true, col: INK }], [q[0], q[1] - 18], 'middle', 60));
   });
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);

@@ -103,7 +103,11 @@ function layoutSketch() {
 /* ---------- drawing rules applied to the positions: straight runs for in-line items, air valves square to the pipe, user moves ---------- */
 const RAD = e => (typeof RADIUS !== 'undefined' && RADIUS[e.type]) || 14;
 const isMoved = e => has(e.mx) || has(e.my);
-const hasAV = e => e.type === 'tee' && outs(e.id).some(l => E(l.to) && E(l.to).type === 'air_valve');
+const isBranchEl = e => e && (e.type === 'air_valve' || e.type === 'scour_valve');
+const hasAV = e => e.type === 'tee' && outs(e.id).some(l => isBranchEl(E(l.to)));
+// a tee that carries an air/scour valve sits ON a straight run: the main pipe goes straight through it, the valve hangs square to it
+const mainOut = e => e.type === 'tee' && hasAV(e) && ins(e.id).length === 1 ? outs(e.id).filter(l => !isBranchEl(E(l.to))) : [];
+const isMainTee = e => mainOut(e).length === 1;
 function upstreamOf(id) { const set = new Set(); const go = n => ins(n).forEach(l => { if (!set.has(l.from)) { set.add(l.from); go(l.from); } }); go(id); return set; }
 function fixLayout(pos) {
   // 1. items the user dragged on the drawing keep exactly where they were put
@@ -111,7 +115,7 @@ function fixLayout(pos) {
   // 2. an in-line item (or a tee carrying an air valve) never sits on a corner: it needs CLR of straight pipe after it before the pipe turns.
   //    The item slides back along its own pipe; if there is no room the rest of the run moves on instead.
   S.elements.forEach(e => {
-    const p = pos[e.id]; if (!p || isMoved(e) || !(isStrict(e) || hasAV(e))) return;
+    const p = pos[e.id]; if (!p || isMoved(e) || !isStrict(e)) return;
     const i = ins(e.id), o = outs(e.id).filter(l => !(E(l.to) && E(l.to).type === 'air_valve'));
     if (i.length !== 1 || o.length !== 1) return;
     const pv = pos[i[0].from], nx = pos[o[0].to]; if (!pv || !nx) return;
@@ -127,15 +131,17 @@ function fixLayout(pos) {
   });
   // 3. an air valve always stands square to the pipeline it taps (riser up from a horizontal pipe, sideways from a vertical one)
   S.elements.forEach(e => {
-    if (e.type !== 'air_valve' || !pos[e.id]) return;
+    if (!isBranchEl(e) || !pos[e.id]) return;
     const fl = ins(e.id); if (fl.length !== 1 || !pos[fl[0].from]) return;
     const tp = pos[fl[0].from], ti = ins(fl[0].from);
     let ax = null;
-    if (ti.length === 1 && pos[ti[0].from]) ax = axisOf(tp[0] - pos[ti[0].from][0], tp[1] - pos[ti[0].from][1]);
+    const tmo = E(fl[0].from) && mainOut(E(fl[0].from))[0];
+    if (tmo && pos[tmo.to]) ax = axisOf(pos[tmo.to][0] - tp[0], pos[tmo.to][1] - tp[1]);
+    else if (ti.length === 1 && pos[ti[0].from]) ax = axisOf(tp[0] - pos[ti[0].from][0], tp[1] - pos[ti[0].from][1]);
     else { const mo = outs(fl[0].from).find(l => l.to !== e.id && pos[l.to]); if (mo) ax = axisOf(pos[mo.to][0] - tp[0], pos[mo.to][1] - tp[1]); }
     if (!ax) return;
     const off = [pos[e.id][0] - tp[0], pos[e.id][1] - tp[1]];
-    const perp = ax[1] === 0 ? [0, -1] : [off[0] < 0 ? -1 : 1, 0];
+    const perp = ax[1] === 0 ? [0, e.type === 'scour_valve' ? 1 : -1] : [off[0] < 0 ? -1 : 1, 0];
     const dist = Math.min(110, Math.max(40, Math.abs(off[0] * perp[0] + off[1] * perp[1])));
     pos[e.id] = [tp[0] + perp[0] * dist, tp[1] + perp[1] * dist];
   });
@@ -171,7 +177,8 @@ function finishLayout(base, mode) {
       dir[e.id] = b || a || [1, 0];
       if (a && b && a[0] === b[0] && a[1] === b[1]) st.flatBend.push(e.id);
       if (o.length === 1 && E(o[0].to) && E(o[0].to).type === 'bend') st.dogleg.push(e.id + ' > ' + o[0].to);
-    } else dir[e.id] = a || b || [1, 0];
+    } else if (isMainTee(e)) { const mo = mainOut(e)[0]; dir[e.id] = pos[mo.to] ? axisOf(pos[mo.to][0] - p[0], pos[mo.to][1] - p[1]) : (a || [1, 0]); }
+    else dir[e.id] = a || b || [1, 0];
     if (mode === 'auto' && base.dir && base.dir[e.id] && e.type !== 'bend') dir[e.id] = base.dir[e.id];
   });
   if (mode === 'auto') st.onBend = [];              // the auto layout never turns at a symbol
@@ -180,9 +187,9 @@ function finishLayout(base, mode) {
     const A = E(l.from), B = E(l.to); if (!A || !B || !pos[A.id] || !pos[B.id]) return;
     let sd = null, ed = null, pa, pb;
     if (A.type === 'tank') { const t = tankPort(pos[A.id], pos[B.id]); pa = t.pt; sd = t.out; }
-    else { if (isStrict(A)) sd = dir[A.id]; else if (A.type === 'bend') sd = dout[A.id]; pa = sd && RADIUS[A.type] ? [pos[A.id][0] + sd[0] * RADIUS[A.type], pos[A.id][1] + sd[1] * RADIUS[A.type]] : pos[A.id]; }
+    else { if (isMainTee(A)) sd = isBranchEl(B) ? dir[B.id] : dir[A.id]; else if (isStrict(A)) sd = dir[A.id]; else if (A.type === 'bend') sd = dout[A.id]; pa = sd && RADIUS[A.type] ? [pos[A.id][0] + sd[0] * RADIUS[A.type], pos[A.id][1] + sd[1] * RADIUS[A.type]] : pos[A.id]; }
     if (B.type === 'tank') { const t = tankPort(pos[B.id], pos[A.id]); pb = t.pt; ed = [-t.out[0], -t.out[1]]; }
-    else { if (isStrict(B)) ed = dir[B.id]; else if (B.type === 'bend') ed = din[B.id]; pb = ed && RADIUS[B.type] ? [pos[B.id][0] - ed[0] * RADIUS[B.type], pos[B.id][1] - ed[1] * RADIUS[B.type]] : pos[B.id]; }
+    else { if (isMainTee(B)) ed = dir[B.id]; else if (isStrict(B)) ed = dir[B.id]; else if (B.type === 'bend') ed = din[B.id]; pb = ed && RADIUS[B.type] ? [pos[B.id][0] - ed[0] * RADIUS[B.type], pos[B.id][1] - ed[1] * RADIUS[B.type]] : pos[B.id]; }
     routes[l.id] = ortho(pa, sd, pb, ed);
     st.implied += routes[l.id].length - 2;
   });

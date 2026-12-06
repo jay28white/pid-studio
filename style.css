@@ -215,4 +215,4 @@ tr.rowbad td { background: var(--err-bg); } table.t tr[data-hsel] { cursor: poin
 .btn:disabled{opacity:.45;cursor:default}
 .savestat{font-size:11px;color:#9fb0cc;align-self:center;white-space:nowrap;min-width:84px}.savestat.dirty{color:#fbbf24}
 
-#drStage:not(.iso):not(.marking) g.el{cursor:grab}#drStage.dragging,#drStage.dragging *{cursor:grabbing!important;user-select:none}
+#drStage:not(.iso):not(.marking) g.el,#drStage:not(.iso):not(.marking) g.node{cursor:grab}#drStage.dragging,#drStage.dragging *{cursor:grabbing!important;user-select:none}

@@ -59,3 +59,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-06b
 - A valve, instrument or pump between two items that sit on one axis in the hand sketch stays on that axis (the control valve between two isolation valves is drawn straight, not with two bends).
 - Isometric: T-piece drawn as a flanged tee; the air valve shows its isolating valve.
+
+## Build 2026-12-06c
+- Sketch reading: new prompt (trace main pipe source to sink; air/scour valves are branches off a tee; actuator bell is part of the control valve), a second AI checking pass, and an automatic repair that turns an air/scour valve wired in series into tee + branch.
+- Layout: a tee carrying an air or scour valve sits on a straight run; the valve stands square to the pipe (air valve up, scour valve down); no tee on a corner.
+- Hydraulic nodes can be dragged along their pipe on the P&ID tab (chainage updates).

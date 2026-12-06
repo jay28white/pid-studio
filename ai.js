@@ -72,15 +72,38 @@ Return ONLY one JSON object, no prose, in this exact shape:
 {"elements":[{"type":"<key or unknown>","subtype":null,"tag":null,"bbox":[x,y,w,h],"confidence":0.0,"looks_like":null,"best_guess":null,"question":null,"note":null}],
  "lines":[{"from":0,"to":1,"flow_known":true,"corners":0,"text":null}],
  "notes":[]}
+HOW THIS ENGINEER DRAWS (read the sketch with these conventions):
+- Method: first find the source tank and the sink tank. Then trace the MAIN PIPE from source to sink and list every symbol in the order it is met. Only then add branches. Elements are listed in flow order along the main path, branches after the part of the path they leave.
+- Short vertical tick marks across a pipe are flange marks. They are not elements. A pair of ticks beside a stub that leaves the pipe marks a TEE.
+- A vertical stub that leaves the main pipe carrying a stacked drawing (a small triangle on top of a coiled/zig-zag or bow-tie isolating valve) is ONE air_valve (it includes its isolating valve). It is a BRANCH: create a tee element on the main pipe and a line tee -> air_valve. The main pipe continues through the tee and does NOT pass through the air valve.
+- A short diagonal stub with an arrow/outlet mark leaving the main pipe is ONE scour_valve, also a BRANCH off a tee in the same way.
+- A bow-tie with a bell/dome (actuator) drawn above it is ONE control_valve in-line on the pipe. Never make the bell, stem or yoke a separate element. A control valve between two isolation valves stays in series: isolation valve -> control valve -> isolation valve.
+- A rectangle on the pipe with a wave or "m" in it is a flowmeter (in-line). A circle with a triangle and a base is a pump (in-line).
+- A tank is drawn as an open-top box or cylinder; a squiggle inside it is only water, not a symbol.
+- Count each pipe turn: where the drawn pipe changes direction by 90 degrees, add 1 to "corners" of that line.
 Rules:
 - bbox is in pixels of image 1: [left, top, width, height], tight around the symbol.
 - "from"/"to" are indexes into "elements". Direction follows the flow arrows; if there is no arrow, infer flow from source (pump, bore) to sink (tank, drain) and set flow_known false.
-- Make a tee element at every pipe junction and a bend element only where a corner symbol is drawn. Never create elements for plain pipe.
+- Make a tee element at every pipe junction (every branch, including each air valve and scour valve) and a bend element only where a corner symbol is drawn. Never create elements for plain pipe.
 - "tag" is only text the engineer actually wrote next to the symbol (e.g. "P1", "NRV-2"); otherwise null.
 - "corners" is how many times the drawn pipe turns through 90 degrees between its two elements (0 if it runs straight). Do not count bend symbols that are their own elements. This sets the bend budget of the drawing, so count carefully.
 - "text" on a line is only handwriting along that pipe (sizes like DN150, flows like 25 L/s, materials like PE100); copy it exactly, never invent.
 - Anything you cannot match to a type with confidence of at least 0.6 is still an element, with "type":"unknown", a short "looks_like" description, an optional "best_guess" key, and a concrete "question" for the engineer (what is it for, which end is inlet, etc.). Connect it with lines like any other element. Do not guess silently.
 - Set confidence honestly. Do not invent sizes, materials, fluids or vendors.`;
+}
+
+function auditPrompt(w, h, j) {
+  return `You are auditing a first-pass reading of an engineer's hand-drawn P&ID. IMAGE 1 is the sketch (${w} x ${h} px); the later images are the engineer's symbol legend.
+Below is the first-pass JSON. Check it against the sketch item by item and return the CORRECTED complete JSON in exactly the same shape.
+Check, in this order:
+1. Walk the main pipe from the source tank to the sink tank. Every symbol met must appear once, in order, with a tight bbox and the right type. Remove duplicates and invented items; add anything missed.
+2. Air valves and scour valves are BRANCHES: each must hang off a tee element on the main pipe through ONE line (tee -> valve). If one is wired in series on the main pipe, rewire it: main pipe items connect to the tee, the tee connects onward, and the valve hangs off the tee.
+3. A control valve with an actuator bell is one in-line element between its neighbours (no separate actuator element), in series with any isolation valves beside it.
+4. Flow direction follows the arrows or source to sink. Lines list "from" and "to" element indexes of the array you return.
+5. "corners" on each line equals the number of 90 degree turns the drawn pipe makes between those two elements.
+Return ONLY the JSON object.
+FIRST PASS:
+${JSON.stringify(j)}`;
 }
 
 function symbolFollowupPrompt(u, history) {
