@@ -90,11 +90,54 @@ function layoutSketch() {
   return { pos, raw: c, sketchBends: S.elements.filter(e => e.type === 'bend').length + diag };
 }
 
+
+/* ---------- drawing rules applied to the positions: straight runs for in-line items, air valves square to the pipe, user moves ---------- */
+const RAD = e => (typeof RADIUS !== 'undefined' && RADIUS[e.type]) || 14;
+const isMoved = e => has(e.mx) || has(e.my);
+const hasAV = e => e.type === 'tee' && outs(e.id).some(l => E(l.to) && E(l.to).type === 'air_valve');
+function upstreamOf(id) { const set = new Set(); const go = n => ins(n).forEach(l => { if (!set.has(l.from)) { set.add(l.from); go(l.from); } }); go(id); return set; }
+function fixLayout(pos) {
+  // 1. items the user dragged on the drawing keep exactly where they were put
+  S.elements.forEach(e => { const p = pos[e.id]; if (p && isMoved(e)) { p[0] += +e.mx || 0; p[1] += +e.my || 0; } });
+  // 2. an in-line item (or a tee carrying an air valve) never sits on a corner: it needs CLR of straight pipe after it before the pipe turns.
+  //    The item slides back along its own pipe; if there is no room the rest of the run moves on instead.
+  S.elements.forEach(e => {
+    const p = pos[e.id]; if (!p || isMoved(e) || !(isStrict(e) || hasAV(e))) return;
+    const i = ins(e.id), o = outs(e.id).filter(l => !(E(l.to) && E(l.to).type === 'air_valve'));
+    if (i.length !== 1 || o.length !== 1) return;
+    const pv = pos[i[0].from], nx = pos[o[0].to]; if (!pv || !nx) return;
+    const a = axisOf(p[0] - pv[0], p[1] - pv[1]), b = axisOf(nx[0] - p[0], nx[1] - p[1]);
+    if (a[0] * b[0] + a[1] * b[1] !== 0) return;                       // only a right-angle turn counts as a corner
+    const need = RAD(e) + CLR + 6, have = (nx[0] - p[0]) * a[0] + (nx[1] - p[1]) * a[1];
+    const deficit = need - have; if (deficit <= 0) return;
+    const back = (p[0] - pv[0]) * a[0] + (p[1] - pv[1]) * a[1], pe = E(i[0].from);
+    const mv = Math.max(0, Math.min(deficit, back - (RAD(pe) + RAD(e) + 28)));
+    p[0] -= a[0] * mv; p[1] -= a[1] * mv;
+    const rem = deficit - mv;
+    if (rem > 0.5) { const up = upstreamOf(e.id); up.add(e.id); [...reach(o[0].to)].filter(n => !up.has(n)).forEach(n => { const q = pos[n], en = E(n); if (q && en && !isMoved(en)) { q[0] += a[0] * rem; q[1] += a[1] * rem; } }); }
+  });
+  // 3. an air valve always stands square to the pipeline it taps (riser up from a horizontal pipe, sideways from a vertical one)
+  S.elements.forEach(e => {
+    if (e.type !== 'air_valve' || !pos[e.id]) return;
+    const fl = ins(e.id); if (fl.length !== 1 || !pos[fl[0].from]) return;
+    const tp = pos[fl[0].from], ti = ins(fl[0].from);
+    let ax = null;
+    if (ti.length === 1 && pos[ti[0].from]) ax = axisOf(tp[0] - pos[ti[0].from][0], tp[1] - pos[ti[0].from][1]);
+    else { const mo = outs(fl[0].from).find(l => l.to !== e.id && pos[l.to]); if (mo) ax = axisOf(pos[mo.to][0] - tp[0], pos[mo.to][1] - tp[1]); }
+    if (!ax) return;
+    const off = [pos[e.id][0] - tp[0], pos[e.id][1] - tp[1]];
+    const perp = ax[1] === 0 ? [0, -1] : [off[0] < 0 ? -1 : 1, 0];
+    const dist = Math.min(110, Math.max(40, Math.abs(off[0] * perp[0] + off[1] * perp[1])));
+    pos[e.id] = [tp[0] + perp[0] * dist, tp[1] + perp[1] * dist];
+  });
+}
+
 /* ---------- direction of each item, then orthogonal routes ---------- */
 function finishLayout(base, mode) {
   const pos = base.pos, dir = {}, din = {}, dout = {};
   { const xs = Object.values(pos).map(p => p[0]), ys = Object.values(pos).map(p => p[1]);   // start the drawing at the origin
     if (Object.keys(pos).length && (Math.min(...xs) > 0 || Math.min(...ys) > 0)) { const mx = Math.min(...xs), my = Math.min(...ys); Object.values(pos).forEach(p => { p[0] -= mx; p[1] -= my; }); } }
+  fixLayout(pos);
   const rawOf = id => (base.raw && base.raw[id]) || pos[id];
   const st = { onBend: [], multi: [], flatBend: [], dogleg: [], implied: 0, bendEls: 0, total: 0, sketch: null };
   S.elements.forEach(e => {

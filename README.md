@@ -48,3 +48,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - P&ID labels run parallel to the pipe, shortened where space is tight (abbreviations listed in the notes box), and never overlap symbols or each other.
 - Air valve symbol redrawn from the hand sketch (hatched triangle, apex up).
 - Hydraulics: new system profile chart (ground, steady HGL, max/min surge envelopes, rating, vapour limit, equipment markers, pipe utilisation and velocity strips).
+
+## Build 2026-12-06a
+- P&ID: drag any item to move it (Reset positions puts everything back). Pipes re-route; moves are saved with the project and are undoable.
+- In-line items and tees carrying an air valve never sit on a corner: the pipe runs straight after the item and turns later.
+- Air valve symbol includes its isolating valve and always stands square to the pipe it taps.
+- New flanged T-piece symbol; 90 degree bend added to the legend; corner dots removed.
+- Hydraulic nodes: add pressure points on a pipe (Item tab); results appear in a table, the profile chart and the Excel export.

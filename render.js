@@ -30,16 +30,20 @@ function symbolSVG(t, sw = 2) {
     case 'isolation_valve': return ln(-14, -10, -14, 10) + ln(14, -10, 14, 10) + `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>`;
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
     case 'flowmeter': return `<rect x="-16" y="-11" width="32" height="22" ${k}/><path d="M-9 0 q4 -8 9 0 t9 0" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
-    // air valve (engineer's sketch): a hatched triangle, apex up, on a short stem from the pipe. The isolating valve under it is its own item.
-    // Drawn along +x from the pipe port (x = -9); symRot() always stands it upright so the apex points up.
+    // air valve (engineer's sketch): isolating valve (bow-tie between flange bars) under a hatched triangle vent, apex away from the pipe.
+    // Drawn along +x from the pipe port (x = -9); the T-piece it hangs on is drawn at the pipe junction.
     case 'air_valve': {
-      const hatch = [.25, .5, .75].map(r => `M6 ${(10 - 20 * r).toFixed(2)} L${(6 + 20 * r).toFixed(2)} ${(10 - 10 * r).toFixed(2)}`).join(' ');
-      return `<path d="M-9 0 L6 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="6,-10 6,10 26,0" ${k}/><path d="${hatch}" fill="none" stroke="${INK}" stroke-width="${sw * .6}"/>`;
+      const hatch = [.25, .5, .75].map(r => `M14 ${(10 - 20 * r).toFixed(2)} L${(14 + 16 * r).toFixed(2)} ${(10 - 10 * r).toFixed(2)}`).join(' ');
+      return `<path d="M-9 -9 L-9 9 M9 -9 L9 9 M9 0 L14 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="-9,-8 0,0 -9,8" ${k}/><polygon points="9,-8 0,0 9,8" ${k}/>`
+        + `<polygon points="14,-10 14,10 30,0" ${k}/><path d="${hatch}" fill="none" stroke="${INK}" stroke-width="${sw * .6}"/>`;
     }
     // scour valve (engineer's drawing): two flanges "I--I" in line with the pipe, one diagonal line off the body to a small discharge arrow.
     case 'scour_valve': return `<path d="M-7 0 L7 0 M-7 -8 L-7 8 M7 -8 L7 8" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(0, 0, 5, 6.4) + `<polygon points="9.4,11.8 2.7,8.3 7.3,4.5" fill="${INK}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
-    case 'tee': case 'bend': return `<circle r="3" fill="${INK}"/>`;
+    // T-piece: run with a flange bar at each end and the branch stub with its own bar
+    case 'tee': return `<path d="M-11 0 L11 0 M0 0 L0 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-11 -5 L-11 5 M11 -5 L11 5 M-5 -11 L5 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/>`;
+    // 90 degree bend: the pipe turning through a right angle
+    case 'bend': return `<path d="M12 0 L0 0 L0 12" fill="none" stroke="${INK}" stroke-width="${sw + .6}" stroke-linejoin="round"/>`;
     case 'tank': return `<rect x="-30" y="-28" width="60" height="56" fill="#eef2fb" stroke="${INK}" stroke-width="${sw}"/>`;
     default: return `<rect x="-14" y="-10" width="28" height="20" ${k}/><text y="4" font-size="11" text-anchor="middle" fill="${INK}">?</text>`;
   }
@@ -92,7 +96,7 @@ function mkPlacer() {
 /* a label box centred at c, rotated by a (rad), text w x h */
 const lbox = (c, a, w, h) => ({ c, hw: w / 2 + 1, hh: h / 2 + 1, a });
 /* local symbol boxes [x0,y0,x1,y1] in symbol space, rotated by the symbol's own orientation */
-const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 28, 11], scour_valve: [-9, -9, 11, 14], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
+const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 32, 11], scour_valve: [-9, -9, 11, 14], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
 function symAABB(type, p, angDeg) {
   const b = SYMBOX[type] || [-15, -11, 15, 11], a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [p[0] + x * c - y * s, p[1] + x * s + y * c]);
@@ -146,6 +150,18 @@ function placeBlock(P, rows, anchor, align = 'middle', radius = 120) {
   return rows.map((r, i) => { const yy = y + lh[i] / 2; y += lh[i]; return `<text x="${best.cx.toFixed(1)}" y="${(yy + r.fs * .34).toFixed(1)}" text-anchor="middle" font-size="${r.fs}" fill="${r.col}" ${r.b ? 'font-weight="bold"' : ''}>${esc(r.t)}</text>`; }).join('');
 }
 
+
+/* hydraulic nodes: pressure points the engineer picks on a pipe (chainage in m from the start of the line) */
+const lineNodes = l => (l.nodes || []).filter(n => n && n.id);
+function nodeFrac(l, n) { const L = num(lget(l, 'length_m')) || 0; return L > 0 ? Math.min(1, Math.max(0, (+n.at_m || 0) / L)) : .5; }
+function pointAlong(pts, f) {
+  let tot = 0; const lens = pts.slice(0, -1).map((a, i) => { const q = Math.hypot(pts[i + 1][0] - a[0], pts[i + 1][1] - a[1]); tot += q; return q; });
+  let d = Math.min(1, Math.max(0, f)) * tot;
+  for (let i = 0; i < lens.length; i++) { if (d <= lens[i] || i === lens.length - 1) { const t = lens[i] ? d / lens[i] : 0; return { p: [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t], i }; } d -= lens[i]; }
+  return { p: pts[0], i: 0 };
+}
+const nodeSVG = (x, y, col = INK) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${PAPER}" stroke="${col}" stroke-width="1.8"/><circle cx="${x}" cy="${y}" r="2.4" fill="${col}"/>`;
+
 /* ---------- P&ID ---------- */
 function renderPID(opts = {}) {
   const { mode = 'sketch', findings = [], selected = null, dots = true, forExport = false } = opts;
@@ -154,7 +170,8 @@ function renderPID(opts = {}) {
   const xs = ids.map(i => pos[i][0]), ys = ids.map(i => pos[i][1]);
   const minx = Math.min(...xs, 0) - 130, maxx = Math.max(...xs, 0) + 130, miny = Math.min(...ys, 0) - 150, maxy = Math.max(...ys, 0) + 190;
   const used = [...new Set(S.elements.map(e => e.type))];
-  const footer = 190 + Math.ceil(used.length / 3) * 26;
+  const legendItems = [...used, ...(used.includes('bend') ? [] : ['bend']), ...(S.lines.some(l => lineNodes(l).length) ? ['__node'] : [])];
+  const footer = 200 + Math.ceil(legendItems.length / 3) * 36;
   const W = Math.max(maxx - minx, 820), H = maxy - miny + footer;
   const s = [];
   s.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minx} ${miny} ${W} ${H}" width="${W}" height="${H}" font-family="Arial, Helvetica, sans-serif">`);
@@ -169,11 +186,13 @@ function renderPID(opts = {}) {
   S.lines.forEach(l => { const pts = lay.routes[l.id]; if (pts) for (let i = 0; i < pts.length - 1; i++) PL.seg(pts[i], pts[i + 1], l.id + ':' + i); });
   S.elements.forEach(e => {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
-    const t = tdef(e), ang = e.type === 'air_valve' ? -90 : e.type === 'tank' || t.rot === false ? 0 : Math.atan2(d[1], d[0]) * 180 / Math.PI;
+    const t = tdef(e), ang = e.type === 'tank' || t.rot === false ? 0 : Math.atan2(d[1], d[0]) * 180 / Math.PI;
     const bb = symAABB(e.type, p, ang); PL.rect(bb[0], bb[1], bb[2], bb[3], 'sym:' + e.id); elObs[e.id] = bb;
     if (e.type === 'pump' || e.type === 'tank') { const n = e.type === 'pump' ? 5 : 2; PL.rect(p[0] - 47, p[1] + (e.type === 'tank' ? 57 : 49), p[0] + 47, p[1] + (e.type === 'tank' ? 57 : 49) + n * 11 + 8, 'box:' + e.id); }
     if (e.type === 'flowmeter') { const off = d[1] !== 0 ? [56, 0] : [0, -58]; PL.rect(p[0] + off[0] - 15, p[1] + off[1] - 15, p[0] + off[0] + 15, p[1] + off[1] + 15, 'ft:' + e.id); }
   });
+  const nodeAt = {};
+  S.lines.forEach(l => { const pts = lay.routes[l.id]; if (!pts) return; lineNodes(l).forEach(n => { const q = pointAlong(pts, nodeFrac(l, n)).p; nodeAt[n.id] = { q, l }; PL.rect(q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9, 'node:' + n.id); }); });
   const abbrUsed = [...new Set(S.lines.map(l => lget(l, 'material')).filter(m => has(m) && MAT_ABBR[m]))];
   const abbrNote = abbrUsed.length ? 'Abbreviations: ' + abbrUsed.map(m => `${MAT_ABBR[m]} = ${nice(m)}`).join(', ') : '';
   // lines
@@ -189,7 +208,6 @@ function renderPID(opts = {}) {
     s.push(`<g data-id="${esc(l.id)}" class="hit">`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${INK}" stroke-width="${2 + Math.min(2, (num(dn) || 100) / 150)}" stroke-linejoin="round" ${lget(l, 'installation') === 'buried' ? 'stroke-dasharray="10 4"' : ''}/>`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
-    pts.slice(1, -1).forEach(q => s.push(`<circle cx="${q[0]}" cy="${q[1]}" r="3.2" fill="${INK}"/>`));
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
     const dnS = has(dn) ? 'DN' + dn : 'DN?', pnS = has(pn) ? ' PN' + pn : '', lc = sx ? SEV_COL.WARN : INK;
     const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? lget(l, 'flow_ls') + ' L/s' : ''].filter(Boolean).join(' · ');
@@ -208,10 +226,13 @@ function renderPID(opts = {}) {
   S.elements.forEach(e => {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-    s.push(`<g data-id="${esc(e.id)}" class="hit"><title>${esc(e.id)}: ${esc(descOf(e))}</title>`);
+    s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title>`);
     if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
-    s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? symRot(e.type, ang) : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
+    if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
+      const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });
+      const seen = new Set(); pd.forEach(q => { const k = q.join(','); if (seen.has(k)) return; seen.add(k); const c = [p[0] + q[0] * 10, p[1] + q[1] * 10], nn = [-q[1], q[0]]; s.push(`<line x1="${c[0] + nn[0] * 5.5}" y1="${c[1] + nn[1] * 5.5}" x2="${c[0] - nn[0] * 5.5}" y2="${c[1] - nn[1] * 5.5}" stroke="${INK}" stroke-width="2"/>`); });
+    } else if (e.type !== 'bend') s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? (e.type === 'air_valve' ? ` rotate(${ang})` : symRot(e.type, ang)) : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
     const [i1, i2] = elInfo(e);
     {
       const rows = [{ t: e.id, fs: 11, b: true, col: INK }]; if (i1) rows.push({ t: i1, fs: 9, b: false, col: '#333' }); if (i2) rows.push({ t: i2, fs: 9, b: false, col: GREY });
@@ -237,18 +258,26 @@ function renderPID(opts = {}) {
     s.push(`<rect x="${p[0] - 28}" y="${p[1] - 30}" width="56" height="60" fill="transparent"/>`);
     s.push('</g>');
   });
+  Object.entries(nodeAt).forEach(([id, { q, l }]) => {
+    s.push(`<g data-id="${esc(l.id)}" class="hit"><title>Hydraulic node ${esc(id)} on ${esc(l.id)}</title>${nodeSVG(q[0], q[1])}<rect x="${q[0] - 10}" y="${q[1] - 10}" width="20" height="20" fill="transparent"/></g>`);
+    labS.push(placeBlock(PL, [{ t: id, fs: 9, b: true, col: INK }], [q[0], q[1] - 18], 'middle', 60));
+  });
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
     s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
   // legend, notes, title block
   const ly = maxy + 8;
   s.push(`<text x="${minx + 20}" y="${ly + 4}" font-size="10" font-weight="bold">LEGEND</text>`);
-  used.forEach((t, i) => {
-    const col = i % 3, row = Math.floor(i / 3), x = minx + 40 + col * 190, y = ly + 26 + row * 26;
-    s.push(`<g transform="translate(${x},${y + (t === 'air_valve' ? 12 : 0)})${t === 'air_valve' ? ' rotate(-90)' : ''} scale(${t === 'tank' ? .35 : t === 'air_valve' ? .5 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g><text x="${x + 24}" y="${y + 4}" font-size="9">${esc(tdef(t).name)}</text>`);
+  legendItems.forEach((t, i) => {
+    const col = i % 3, row = Math.floor(i / 3), x = minx + 40 + col * 190, y = ly + 36 + row * 36;
+    let g;
+    if (t === '__node') g = `<g transform="translate(${x},${y})">${nodeSVG(0, 0)}</g>`;
+    else if (t === 'air_valve') g = `<g transform="translate(${x},${y + 9}) scale(.5)"><path d="M-11 0 L11 0 M-11 -5 L-11 5 M11 -5 L11 5 M0 0 L0 -3" fill="none" stroke="${INK}" stroke-width="2"/><g transform="translate(0,-3) rotate(-90)">${symbolSVG('air_valve')}</g></g>`;
+    else g = `<g transform="translate(${x},${y}) scale(${t === 'tank' ? .35 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g>`;
+    s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
-  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Dots on pipe = bends; dots on symbols = open review findings.`, `${fluids.length + 3}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Valves/instruments in-line, none on a bend.`];
+  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Corners = 90° bends. Rings = hydraulic nodes.`, `${fluids.length + 3}. Dots on symbols = open review findings.`, `${fluids.length + 4}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Items sit on straight pipe;`, `    the pipe turns after the item, never at it.`];
   if (abbrNote) notes.push(abbrNote.length > 62 ? abbrNote.slice(0, 62).replace(/,[^,]*$/, ',') : abbrNote, ...(abbrNote.length > 62 ? [abbrNote.slice(abbrNote.slice(0, 62).replace(/,[^,]*$/, ',').length).trim()] : []));
   const nx = minx + W - 420, ny = maxy - 110;
   s.push(`<rect x="${nx}" y="${ny}" width="400" height="${notes.length * 12 + 10}" fill="none" stroke="${GREY}" stroke-width=".8"/>`);

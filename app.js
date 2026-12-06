@@ -84,6 +84,12 @@ function bindHistory() {
 }
 
 /* ================= refresh pipeline ================= */
+function addNode(lid) {
+  const l = S.lines.find(x => x.id === lid); if (!l) return;
+  const L = num(lget(l, 'length_m')) || 10, cur = lineNodes(l), at = cur.length ? (Math.max(...cur.map(n => +n.at_m || 0)) + L) / 2 : L / 2;
+  const used = new Set(S.lines.flatMap(x => lineNodes(x).map(n => n.id))); let k = 1; while (used.has('N-' + String(k).padStart(2, '0'))) k++;
+  (l.nodes = l.nodes || []).push({ id: 'N-' + String(k).padStart(2, '0'), at_m: Math.round(at * 10) / 10 }); touch(); renderSide();
+}
 function touch() { if (S.issued) { S.issued = false; toast('Edited after issue: status is back to draft.'); } S.example = S.example && false; autosave(); refresh({ side: false }); }
 function refresh(o = {}) {
   histPush();
@@ -376,7 +382,7 @@ function renderDrawing() {
   view.drawing = r; st.innerHTML = r.svg; st.classList.toggle('marking', view.mark);
   if (view.drAuto) view.drZoom = Math.max(.2, Math.min(1.3, (v.clientWidth - 16) / r.w, (v.clientHeight - 16) / r.h));
   st.style.width = r.w * view.drZoom + 'px';
-  const iso = view.dtab === 'iso';
+  const iso = view.dtab === 'iso'; updateResetPos();
   $('#lblLayout').hidden = iso; $('#lblScale').hidden = !iso;
   ['lblRot', 'lblTilt', 'btnIsoReset', 'btnPlan', 'flowBar'].forEach(id => $('#' + id).hidden = !iso);
   flowAttach();
@@ -537,11 +543,40 @@ async function applyMarkup() {
   toast(n ? `Applied ${n} correction(s). The drawing has been re-laid out; check it, then carry on with the data.` : 'Nothing was applied.');
 }
 
+function liveDrawing() {          // redraw the P&ID while an item is being dragged (zoom stays put)
+  const st = $('#drStage'); if (view.dtab !== 'pid') return;
+  const r = renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots });
+  r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>'); view.drawing = r; st.innerHTML = r.svg; st.style.width = r.w * view.drZoom + 'px';
+}
+function updateResetPos() { const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !S.elements.some(e => has(e.mx) || has(e.my)); }
 function bindDrawing() {
   const stg = $('#drStage');
   stg.addEventListener('click', e => { if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
   bindMarkup(stg);
   stg.addEventListener('click', pick);
+  // ---- drag items around the P&ID (not the isometric); pipes re-route and the layout rules still apply ----
+  let mv = null, mraf = 0;
+  stg.addEventListener('pointerdown', e => {
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    const g = e.target.closest('g.el[data-id]'); const el = g && E(g.dataset.id); if (!el) return;
+    const svg = stg.querySelector('svg'); if (!svg) return;
+    mv = { id: el.id, x: e.clientX, y: e.clientY, k: svg.getScreenCTM().a || view.drZoom || 1, mx: +el.mx || 0, my: +el.my || 0, moved: false, pid: e.pointerId };
+  });
+  window.addEventListener('pointermove', e => {
+    if (!mv) return; const dx = e.clientX - mv.x, dy = e.clientY - mv.y;
+    if (!mv.moved) { if (Math.hypot(dx, dy) < 5) return; mv.moved = true; stg.classList.add('dragging'); try { stg.setPointerCapture(mv.pid); } catch {} }
+    const el = E(mv.id); if (!el) return;
+    el.mx = Math.round((mv.mx + dx / mv.k) / 5) * 5; el.my = Math.round((mv.my + dy / mv.k) / 5) * 5;
+    if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); });
+  });
+  const mvEnd = () => {
+    if (!mv) return; const done = mv.moved; stg.classList.remove('dragging'); const id = mv.id; mv = null;
+    if (!done) return; view.noClick = true;
+    const el = E(id); if (el && !el.mx) delete el.mx; if (el && !el.my) delete el.my;
+    touch(); renderDrawing(); updateResetPos(); toast(`Moved ${id}. Pipes re-routed; "Reset positions" puts everything back.`);
+  };
+  window.addEventListener('pointerup', mvEnd); window.addEventListener('pointercancel', mvEnd);
+  $('#btnResetPos').onclick = () => { S.elements.forEach(e => { delete e.mx; delete e.my; }); touch(); renderDrawing(); updateResetPos(); };
   let drag = null, raf = 0;
   const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderDrawing(); }); };
   stg.addEventListener('pointerdown', e => { if (view.mark || view.dtab !== 'iso' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, yaw: ISO.yaw, pitch: ISO.pitch, moved: false }; });
@@ -673,6 +708,9 @@ function tabItem0() {
     <div class="fld"><label>P&amp;ID branch</label><select data-sc="line" data-id="${esc(id)}" data-at="branch">${optHTML(['up', 'down', 'left', 'right'], l.branch, '(auto)')}</select></div>
     <div class="fld"><label>Iso direction</label><select data-sc="line" data-id="${esc(id)}" data-at="dir3">${optHTML(['E', 'W', 'N', 'S', 'U', 'D'], l.dir3, '(auto)')}</select></div>
     <p class="hint">Isometric: E/W east-west, N/S north-south in plan, U/D up/down. Use it to show a vertical drop or a rise.</p></div>
+    <div class="sec"><h3>Hydraulic nodes <span class="hint">pressure points</span></h3>
+      ${lineNodes(l).map(n => `<div class="row sp"><b class="mono">${esc(n.id)}</b><span class="row"><input type="number" step="any" class="in" style="width:84px" data-sc="node" data-id="${esc(id)}" data-nid="${esc(n.id)}" value="${esc(n.at_m ?? '')}"> m<button class="btn sm danger" data-act="delNode" data-id="${esc(id)}" data-nid="${esc(n.id)}">Remove</button></span></div>`).join('') || '<p class="hint">None. Add a node wherever you want the pressure reported (steady state and surge envelope). Nodes are chainage in metres from the start of this line.</p>'}
+      <div class="row"><button class="btn sm" data-act="addNode" data-id="${esc(id)}">Add node on this line</button>${num(lget(l, 'length_m')) ? `<span class="hint">line length ${esc(lget(l, 'length_m'))} m</span>` : '<span class="hint">no length yet: using 10 m</span>'}</div></div>
     <div class="row"><button class="btn sm danger" data-act="delLine" data-id="${esc(id)}">Delete line</button></div>`;
 }
 
@@ -908,6 +946,8 @@ function bindSide() {
     if (a === 'ltab') { view.listTab = id; renderSide(); }
     if (a === 'okEl') { E(id).confirmed = true; touch(); renderSide(); }
     if (a === 'delEl') { delEl(id); touch(); renderSide(); }
+    if (a === 'addNode') addNode(id);
+    if (a === 'delNode') { const l = S.lines.find(x => x.id === id); if (l) { l.nodes = lineNodes(l).filter(n => n.id !== t.dataset.nid); if (!l.nodes.length) delete l.nodes; touch(); renderSide(); } }
     if (a === 'delLine') { S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); }
     if (a === 'addEl') { const ty = $('#addType').value; const e2 = { id: nextTag(ty), type: ty, confirmed: true }; S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
     if (a === 'lineTo') { addLine(id, $('#newLineTo').value); }
@@ -937,6 +977,7 @@ function bindSide() {
     else if (sc === 'fluid') { put(S.fluids[id]); if (at === 'preset' && v && !S.fluids[id].name) S.fluids[id].name = REF.fluidPresets[v].name; }
     else if (sc === 'element') put(E(id));
     else if (sc === 'line') put(S.lines.find(l => l.id === id));
+    else if (sc === 'node') { const l = S.lines.find(x => x.id === id), n = l && lineNodes(l).find(q => q.id === t.dataset.nid), L = num(lget(l, 'length_m')); if (n) n.at_m = Math.max(0, L ? Math.min(L, +v || 0) : (+v || 0)); }
     else if (sc === 'lfrom') S.lines.find(l => l.id === id).from = v;
     else if (sc === 'lto') S.lines.find(l => l.id === id).to = v;
     else if (sc === 'etype') { retag(E(id), v); touch(); renderSide(); return; }

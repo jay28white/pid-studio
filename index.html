@@ -6,12 +6,12 @@
 <title>Sketch to P&ID Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261203c">
+<link rel="stylesheet" href="style.css?v=20261206a">
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-03c</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-06a</span></div>
     <ol class="steps" id="steps" aria-label="Workflow"></ol>
     <div class="actions">
       <button class="btn pri" id="btnRecognise" title="Read the sketch with Claude and build a draft P&amp;ID">Recognise sketch</button>
@@ -62,7 +62,7 @@
             <button role="tab" class="dtab" data-d="spool">Spool drawings</button>
           </div>
           <div class="tools" id="drTools">
-            <label class="sel" id="lblLayout">Layout <select id="selLayout"><option value="sketch">Follow sketch</option><option value="auto">Auto (flow path)</option></select></label>
+            <button class="btn sm" id="btnResetPos" hidden title="Put every moved item back where the layout engine placed it">Reset positions</button><label class="sel" id="lblLayout">Layout <select id="selLayout"><option value="sketch">Follow sketch</option><option value="auto">Auto (flow path)</option></select></label>
             <label class="sel" id="lblScale" hidden>Scale <select id="selScale"><option value="schematic">Follow P&amp;ID layout</option><option value="true">To scale (from lengths)</option></select></label>
             <label class="sel" id="lblRot" hidden>Rotate <input type="range" id="rngYaw" min="0" max="360" step="1" value="45" aria-label="Rotate view 0 to 360 degrees"><output id="outYaw">45°</output></label>
             <label class="sel" id="lblTilt" hidden>Tilt <input type="range" id="rngPitch" min="0" max="90" step="1" value="35" aria-label="Tilt view from elevation to plan"><output id="outPitch">35°</output></label>
@@ -99,15 +99,15 @@
 <div id="projMenu" class="menu" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="legend.js?v=20261203c"></script>
-<script src="data.js?v=20261203c"></script>
-<script src="model.js?v=20261203c"></script>
-<script src="layout.js?v=20261203c"></script>
-<script src="render.js?v=20261203c"></script>
-<script src="hydro.js?v=20261203c"></script>
-<script src="hydui.js?v=20261203c"></script>
-<script src="spool.js?v=20261203c"></script>
-<script src="ai.js?v=20261203c"></script>
-<script src="app.js?v=20261203c"></script>
+<script src="legend.js?v=20261206a"></script>
+<script src="data.js?v=20261206a"></script>
+<script src="model.js?v=20261206a"></script>
+<script src="layout.js?v=20261206a"></script>
+<script src="render.js?v=20261206a"></script>
+<script src="hydro.js?v=20261206a"></script>
+<script src="hydui.js?v=20261206a"></script>
+<script src="spool.js?v=20261206a"></script>
+<script src="ai.js?v=20261206a"></script>
+<script src="app.js?v=20261206a"></script>
 </body>
 </html>

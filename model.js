@@ -173,7 +173,7 @@ function runRules() {
   });
   ofType('air_valve').forEach(e => {
     const b = chain(e.id, false);
-    if (!types(b.items).includes('isolation_valve')) out.push(F('ERROR', 'AV-ISO', e.id, `Air valve ${e.id} has no isolation valve under it, so it cannot be serviced under pressure.`));
+    if (types(b.items).includes('isolation_valve')) out.push(F('QUESTION', 'AV-ISO', e.id, `${e.id}: the air valve symbol already includes its own isolating valve, so the separate isolation valve under it is probably a duplicate. Remove it, or confirm a second valve is intended.`));
     if (!b.stop || b.stop.type !== 'tee') out.push(F('WARN', 'AV-TEE', e.id, `Air valve ${e.id} should branch from the main line via a tee/tapping.`));
     out.push(F('QUESTION', 'AV-LOC', e.id, `${e.id}: confirm it sits at a high point or grade change (give chainage and elevation), the style needed (air release / large-orifice / triple-function) and any anti-slam or vacuum-protection need.`));
   });

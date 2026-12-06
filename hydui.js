@@ -38,6 +38,21 @@ function chartSVG(o) {
 
 
 /* ---------- system profile: long-section with HGL, surge envelopes, equipment and pipe utilisation ---------- */
+/* pressures at the hydraulic nodes the engineer placed on the pipes */
+function hydNodes(r) {
+  const rg = G / 1000, rows = [];
+  S.lines.forEach(l => lineNodes(l).forEach(n => {
+    const p = r.net.pipes.find(x => x.id === l.id); if (!p) return;
+    const f = Math.min(1, Math.max(0, p.L ? (+n.at_m || 0) / p.L : .5)), k = p.rho * rg;
+    const z = p.z1 + (p.z2 - p.z1) * f, H = r.steady.H[p.s] + (r.steady.H[p.t] - r.steady.H[p.s]) * f;
+    const row = { id: n.id, line: l.id, f, at: f * p.L, z, H, pS: (H - z) * k, rating: p.ratingKPa };
+    const t = r.tr && r.tr.pipes.find(x => x.id === l.id);
+    if (t) { const i = Math.round(f * t.N); row.hmax = t.Hmax[i]; row.hmin = t.Hmin[i]; row.pmax = (t.Hmax[i] - z) * k; row.pmin = (t.Hmin[i] - z) * k; }
+    rows.push(row);
+  }));
+  return rows;
+}
+
 function hydEq(r) {
   if (HYD.p.xs) return HYD.p.xs === 'equal';
   const ps = hydMainPath(r.net).map(id => r.net.pipes.find(q => q.id === id)).filter(Boolean), tot = ps.reduce((a, p) => a + p.L, 0);
@@ -95,6 +110,9 @@ function hydProfile(r) {
     o.push(`<rect x="${X(xl)}" y="${Y(top)}" width="${Math.abs(w)}" height="${Y(base) - Y(top)}" fill="#eef3fc" stroke="${HC.k}" stroke-width="1.5"/><rect x="${X(xl)}" y="${Y(headAt)}" width="${Math.abs(w)}" height="${Y(base) - Y(headAt)}" fill="#4aa3ff" opacity=".8"/><text x="${(X(xl) + X(xr)) / 2}" y="${Y(top) - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${HC.k}">${esc(id)}</text>`); };
   const first = nPipes[0], lastP = nPipes[nPipes.length - 1];
   tank(first.from, xa, 0, st.H[first.s]); tank(lastP.to, total, xb, st.H[lastP.t]);
+  // hydraulic nodes (pressure points) on the main path
+  hydNodes(r).forEach(nd => { const g = segs.find(q => q.p.id === nd.line); if (!g) return; const x = X(g.x0 + (g.x1 - g.x0) * nd.f), y = Y(nd.H);
+    o.push(`<line x1="${x}" y1="${Y(nd.z)}" x2="${x}" y2="${y}" stroke="${HC.k}" stroke-width="1" stroke-dasharray="2 2"/><circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="${HC.k}" stroke-width="1.8"/><circle cx="${x}" cy="${y}" r="2.2" fill="${HC.k}"/><text x="${x}" y="${y - 10}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${HC.k}" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(nd.id)}</text>`); });
   // equipment markers along the chainage, labels spread so they never overlap
   const mk = []; const seen = new Set();
   const addMk = (id, x) => { const e = E(id); if (!e || seen.has(id) || e.type === 'bend') return; seen.add(id); mk.push({ id, e, x }); };
@@ -202,6 +220,9 @@ function hydPane() {
     h += hydCharts(r);
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
+    const nds = hydNodes(r);
+    if (nds.length) h += `<div class="sec"><h3>Hydraulic nodes <span class="hint">pressures at the points you picked</span></h3><div class="tw"><table class="t"><thead><tr><th>Node</th><th>Line</th><th>Chainage m</th><th>Elev m</th><th>Steady HGL m</th><th>Steady P kPa</th>${r.tr ? '<th>Max surge P kPa</th><th>Min P kPa</th>' : ''}<th>Rating kPa</th></tr></thead><tbody>${nds.map(n => `<tr class="${r.tr && (n.pmax > n.rating * 1.0 || n.pmin <= -95) ? 'rowbad' : ''}" data-hsel="${esc(n.line)}"><td>${esc(n.id)}</td><td>${esc(n.line)}</td><td class="n">${hydFmt(n.at, 1)}</td><td class="n">${hydFmt(n.z, 1)}</td><td class="n">${hydFmt(n.H, 1)}</td><td class="n">${hydFmt(n.pS)}</td>${r.tr ? `<td class="n">${hydFmt(n.pmax)}</td><td class="n">${hydFmt(n.pmin)}</td>` : ''}<td class="n">${hydFmt(n.rating)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    else h += `<p class="hint">Add hydraulic nodes on a pipe (Item tab, pipe line, "Add node") to read pressures at specific points.</p>`;
     // per-line table
     const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
     h += `<div class="sec"><h3>Results by line</h3><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q L/s</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
@@ -249,6 +270,7 @@ function hydExport() {
   const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
   add('Lines', [['Line', 'DN', 'Material', 'PN', 'ID (mm)', 'Length (m)', 'Q (L/s)', 'V (m/s)', 'Head loss (m/km)', 'Friction f', 'P start (kPa)', 'P end (kPa)', 'Rating (kPa)', 'Pmax surge (kPa)', 'Pmin (kPa)', 'Wave speed (m/s)'],
     ...r.steady.pipes.map(x => { const q = tp[x.id] || {}; return [x.id, x.p.dn, x.p.mat, x.p.pn, +(x.p.D * 1000).toFixed(1), x.p.L, +x.Q.toFixed(2), +Math.abs(x.V).toFixed(3), +x.hfkm.toFixed(3), +x.f.toFixed(4), +x.pS.toFixed(0), +x.pT.toFixed(0), +x.p.ratingKPa.toFixed(0), q.pmax !== undefined ? +q.pmax.toFixed(0) : '', q.pmin !== undefined ? +q.pmin.toFixed(0) : '', q.a !== undefined ? +q.a.toFixed(0) : '']; })]);
+  { const nd = hydNodes(r); if (nd.length) add('Nodes', [['Node', 'Line', 'Chainage (m)', 'Elevation (m)', 'Steady HGL (m)', 'Steady P (kPa)', 'Max surge P (kPa)', 'Min P (kPa)', 'Rating (kPa)'], ...nd.map(n => [n.id, n.line, +n.at.toFixed(1), +n.z.toFixed(2), +n.H.toFixed(2), +n.pS.toFixed(0), n.pmax === undefined ? '' : +n.pmax.toFixed(0), n.pmin === undefined ? '' : +n.pmin.toFixed(0), +n.rating.toFixed(0)])]); }
   add('Pumps', [['Pump', 'Q (L/s)', 'Head (m)', 'Shaft power (kW)', 'Duty Q (L/s)', 'Duty head (m)'], ...r.steady.elems.map(x => [x.id, +x.Q.toFixed(2), +x.H.toFixed(2), +x.P.toFixed(2), x.el.Qd * 1000, x.el.Hd])]);
   if (r.tr) { const keys = Object.keys(r.tr.rec.series); add('Time history', [['t (s)', ...keys], ...r.tr.rec.t.map((t, i) => [t, ...keys.map(k => r.tr.rec.series[k].v[i])])]); }
   if (HYD.all) add('All cases', [['Case', 'Max pressure (kPa)', 'Min pressure (kPa)', 'Errors', 'Warnings'], ...Object.entries(HYD.all).map(([k, v]) => [v.label, v.gmax ? +v.gmax.v.toFixed(0) : '', v.gmin ? +v.gmin.v.toFixed(0) : '', v.err, v.warn])]);
