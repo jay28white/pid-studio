@@ -513,8 +513,13 @@ function renderIso(opts = {}) {
       }
     } else if (t === 'pump') {
       s.push(pump3(pos[id], dir[id], e.subtype));
-    } else if (t === 'tee' || t === 'bend') {
-      s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${t === 'tee' ? 5 : 4}" fill="${INK}"/>`);
+    } else if (t === 'tee') {            // flanged T-piece: a bar across every pipe that meets here
+      const ports = [];
+      segs.forEach(({ l, P3 }) => { const n = P3.length; let q = null; if (l.from === id && n > 1) q = proj(P3[1]); else if (l.to === id && n > 1) q = proj(P3[n - 2]); if (q) { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; ports.push([dx / L, dy / L]); } });
+      ports.forEach(u => { const c = [p[0] + u[0] * 9, p[1] + u[1] * 9], nn = [-u[1], u[0]]; s.push(`<line x1="${c[0] + nn[0] * 7}" y1="${c[1] + nn[1] * 7}" x2="${c[0] - nn[0] * 7}" y2="${c[1] - nn[1] * 7}" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/>`); });
+      s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${INK}"/>`);
+    } else if (t === 'bend') {
+      s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${INK}"/>`);
     } else {
       const stem = vertical ? [14, 0] : [0, -22];
       if (['isolation_valve', 'control_valve', 'check_valve'].includes(t)) {

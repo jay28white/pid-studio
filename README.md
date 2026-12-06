@@ -55,3 +55,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Air valve symbol includes its isolating valve and always stands square to the pipe it taps.
 - New flanged T-piece symbol; 90 degree bend added to the legend; corner dots removed.
 - Hydraulic nodes: add pressure points on a pipe (Item tab); results appear in a table, the profile chart and the Excel export.
+
+## Build 2026-12-06b
+- A valve, instrument or pump between two items that sit on one axis in the hand sketch stays on that axis (the control valve between two isolation valves is drawn straight, not with two bends).
+- Isometric: T-piece drawn as a flanged tee; the air valve shows its isolating valve.

@@ -77,6 +77,15 @@ function layoutSketch() {
     let guard = 0;
     while (Math.abs(pos[ids[a]][0] - pos[ids[b]][0]) < STEP * 0.9 && Math.abs(pos[ids[a]][1] - pos[ids[b]][1]) < STEP * 0.45 && guard++ < 12) pos[ids[a]][0] += half;
   }
+  // a valve, instrument or pump between two items that lie on one axis belongs on that axis: its actuator or motor pulls the drawn centre
+  // off the pipe, but the hand sketch shows them in a straight line, so the drawing keeps them in a straight line
+  for (let pass = 0; pass < 2; pass++) els.forEach(e => {
+    if (!isStrict(e)) return;
+    const i = ins(e.id), o = outs(e.id); if (i.length !== 1 || o.length !== 1) return;
+    const a = pos[i[0].from], b = pos[o[0].to], p = pos[e.id]; if (!a || !b) return;
+    if (Math.abs(a[1] - b[1]) < 1 && p[0] > Math.min(a[0], b[0]) && p[0] < Math.max(a[0], b[0])) p[1] = a[1];
+    else if (Math.abs(a[0] - b[0]) < 1 && p[1] > Math.min(a[1], b[1]) && p[1] < Math.max(a[1], b[1])) p[0] = a[0];
+  });
   // keep parallel rows readable: rows closer than ROW apart are pushed apart (order and alignment are preserved)
   { const ys = [...new Set(Object.values(pos).map(p => p[1]))].sort((a, b) => a - b), map = {}; let prev = null;
     ys.forEach((y, i) => { const ny = i === 0 ? y : Math.max(y, prev + ROW); map[y] = ny; prev = ny; });
