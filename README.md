@@ -69,3 +69,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Spool sections: pick runs (e.g. TK-101 to FT-101, IV-103 to TK-102) in the Spool tab. They are outlined in orange on the P&ID with a SPOOL tag and a legend entry, and each gets a station sheet (also in "All sheets" and the Excel file).
 - Valves on the station sheet are drawn to the vendor's face-to-face length (and height) when the catalogue has them (import CSV or "Add vendor valve data"). Otherwise a placeholder reads "NO VENDOR DATA FOUND - TBC" and the pipe cut length beside it is marked TBC.
 - Hydraulic node grab area enlarged; nodes drag along the pipe on the P&ID tab.
+
+## Build 2026-12-07a
+- Spool: key plan diagram (where each section sits in the P&ID) in the Spool tab and on every section sheet; indicative standard dimensions (EN 558 / API 594) where no vendor data, drawn in blue and labelled INDICATIVE (tick box to turn off); "Find vendor data" search links and a paste-CSV import.
+- Hydraulics: animated surge profile (play / pause / seek / speed): live HGL, envelopes building over the run, vacuum shading, pressure-time strip at a chosen point.
+- Air valves: modelled in the transient run (orifice inflow / outflow, air volume tracked). Switch them on/off, or run both and compare (table + dashed overlay). Orifice sizes are Item-tab fields on the air valve.

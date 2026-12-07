@@ -150,10 +150,92 @@ function hydProfile(r) {
   return `<div class="chartbox">${o.join('')}</div>`;
 }
 
+
+/* ---------- animated surge profile (like an animated profile in surge-analysis packages): the HGL moves, the envelopes grow with time ---------- */
+function hydAnimGeo(r) {
+  const net = r.net, tr = r.tr, fr = tr && tr.frames; if (!fr || !fr.n) return null;
+  const path = hydMainPath(net), nP = path.map(id => net.pipes.find(q => q.id === id)).filter(Boolean); if (!nP.length) return null;
+  const eq = hydEq(r), unit = nP.reduce((a, p) => a + p.L, 0) / nP.length, segs = []; let off = 0;
+  nP.forEach(p => { const f = fr.pipes[p.id], Ld = eq ? unit : p.L; segs.push({ p, f, x0: off, x1: off + Ld, xs: f.idx.map(i => off + Ld * i / p.N), zs: f.idx.map(i => p.z1 + (p.z2 - p.z1) * i / p.N) }); off += Ld; });
+  return { segs, total: off, fr, eq };
+}
+function hydAnimHTML(r) {
+  const g = hydAnimGeo(r); if (!g) return '';
+  const { segs, total, fr } = g, tr = r.tr, alt = r.alt && r.alt.tr && r.alt.tr.frames && r.alt.tr.frames.n ? r.alt : null, rg = G / 1000;
+  const W = 980, m = { l: 66, r: 16, t: 34, b: 34 }, pw = W - m.l - m.r, ph = 300, pad = total * .03, xa = -pad, xb = total + pad;
+  let ymin = 1e9, ymax = -1e9;
+  segs.forEach(sg => { const t = tr.pipes.find(q => q.id === sg.p.id); sg.zs.forEach((z, j) => { ymin = Math.min(ymin, z - 4, t ? t.Hmin[sg.f.idx[j]] : 1e9); ymax = Math.max(ymax, z, t ? t.Hmax[sg.f.idx[j]] : -1e9, r.steady.H[sg.p.s]); }); if (alt) { const t2 = alt.tr.pipes.find(q => q.id === sg.p.id); sg.f.idx.forEach(i => { ymin = Math.min(ymin, t2.Hmin[i]); ymax = Math.max(ymax, t2.Hmax[i]); }); } });
+  const span = ymax - ymin || 10; ymin -= span * .05; ymax += span * .08;
+  const X = v => m.l + (v - xa) / (xb - xa) * pw, Y = v => m.t + (1 - (v - ymin) / (ymax - ymin)) * ph, H = m.t + ph + m.b;
+  const A = { X, Y, W, m, ph, pw, ymin, ymax, H };
+  const o = [`<svg id="anSvg" viewBox="0 0 ${W} ${H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="#fff"/>`];
+  niceTicks(ymin, ymax, 7).forEach(v => o.push(`<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="${HC.grid}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" fill="${HC.axis}">${+v.toPrecision(5)}</text>`));
+  o.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${HC.axis}"/>`);
+  o.push(`<polygon points="${X(xa)},${m.t + ph} ${segs.flatMap(sg => sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j]).toFixed(1)}`)).join(' ')} ${X(xb)},${m.t + ph}" fill="#d9c7a8" opacity=".55"/>`);
+  segs.forEach(sg => { o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j] + sg.p.ratingKPa / (sg.p.rho * rg)).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.r}" stroke-dasharray="6 4" stroke-width="1.2"/>`);
+    o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(r.steady.H[sg.p.s] + (r.steady.H[sg.p.t] - r.steady.H[sg.p.s]) * sg.f.idx[j] / sg.p.N).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.g}" stroke-width="1.6" stroke-dasharray="7 4"/>`); });
+  if (alt) segs.forEach((sg, i) => { const t2 = alt.tr.pipes.find(q => q.id === sg.p.id); ['Hmax', 'Hmin'].forEach(k => o.push(`<polyline points="${sg.f.idx.map((ix, j) => `${X(sg.xs[j]).toFixed(1)},${Y(t2[k][ix]).toFixed(1)}`).join(' ')}" fill="none" stroke="#7b3fb8" stroke-width="1.6" stroke-dasharray="3 3" id="anAlt${k}${i}"/>`)); });
+  segs.forEach((sg, i) => o.push(`<polygon id="anEnv${i}" fill="#2f80ed" opacity=".22"/><polyline id="anMax${i}" fill="none" stroke="${HC.b}" stroke-width="1.6"/><polyline id="anMin${i}" fill="none" stroke="${HC.o}" stroke-width="1.6"/>`));
+  segs.forEach((sg, i) => o.push(`<path id="anNeg${i}" fill="none" stroke="#ff7a00" stroke-width="7" stroke-linecap="round" opacity=".55"/><polyline id="anLive${i}" fill="none" stroke="${HC.k}" stroke-width="3" stroke-linejoin="round"/>`));
+  segs.forEach(sg => o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j]).toFixed(1)}`).join(' ')}" fill="none" stroke="#6b4f2a" stroke-width="1.6"/>`));
+  // equipment pins
+  const seen = new Set(); segs.forEach((sg, i) => [[sg.p.from, sg.x0], i === segs.length - 1 ? [sg.p.to, sg.x1] : null].filter(Boolean).forEach(([id, x]) => { const e = E(id); if (!e || seen.has(id) || e.type === 'bend') return; seen.add(id); o.push(`<line x1="${X(x)}" y1="${m.t}" x2="${X(x)}" y2="${m.t + ph}" stroke="${HC.gray}" stroke-dasharray="2 4"/><text x="${X(x)}" y="${m.t - 6}" text-anchor="middle" font-size="9" font-weight="600" fill="${HC.k}">${esc(id)}</text>`); }));
+  // air valves on the path
+  const avPos = []; (tr.avs || []).forEach(a => { const sg = segs.find(q => q.p.from === a.node || q.p.to === a.node); if (!sg) return; const x = sg.p.from === a.node ? sg.x0 : sg.x1; avPos.push({ a, x }); o.push(`<polygon points="${X(x) - 7},${Y(a.z) + 18} ${X(x) + 7},${Y(a.z) + 18} ${X(x)},${Y(a.z) + 4}" fill="#fff" stroke="${HC.k}" stroke-width="1.5"/><text id="anAV${a.id}" x="${X(x)}" y="${Y(a.z) + 31}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${HC.p}"></text>`); });
+  o.push(`<text x="${m.l}" y="16" font-weight="600" font-size="12.5" fill="${HC.k}">Animated surge profile${tr.av ? ' (air valves ON)' : tr.avs && !tr.av ? '' : ''}</text><text id="anClock" x="${W - m.r}" y="16" text-anchor="end" font-weight="700" font-size="13" fill="${HC.b}"></text>`);
+  o.push(`<text transform="translate(13,${m.t + ph / 2}) rotate(-90)" text-anchor="middle" fill="${HC.axis}">Head (m RL)</text><text x="${m.l + pw / 2}" y="${m.t + ph + 28}" text-anchor="middle" fill="${HC.axis}">${g.eq ? 'Pipes in sequence (not to scale)' : 'Chainage from source (m)'}</text></svg>`);
+  // pressure-time strip at a chosen point
+  const locs = []; segs.forEach(sg => { locs.push({ s: sg, j: 0, name: `${sg.p.id} start (${sg.p.from})` }); if (sg === segs[segs.length - 1]) locs.push({ s: sg, j: sg.f.M - 1, name: `${sg.p.id} end (${sg.p.to})` }); else locs.push({ s: sg, j: sg.f.M - 1, name: `${sg.p.id} end (${sg.p.to})` }); });
+  HYD.anim = HYD.anim || { k: 0, playing: false, speed: 1 }; const an = HYD.anim; an.geo = { ...A, segs, total, fr, locs, alt, tr, rg }; if (an.loc === undefined || an.loc >= locs.length) { const gm = r.gmin && r.gmin.id; an.loc = Math.max(0, locs.findIndex(l => l.s.p.id === gm)); }
+  const avTxt = tr.avs && tr.avs.length ? `<span class="muted small">Air valves: ${r.tr.av ? 'ON' : 'OFF'} in this run${alt ? `; dashed purple lines = same event with air valves ${alt.av ? 'ON' : 'OFF'}` : ''}.</span>` : '';
+  return `<div class="chartbox anim" id="hydAnim"><div class="hform" style="gap:8px;align-items:center"><button class="btn pri sm" data-an="play">&#9654; Play</button><button class="btn sm" data-an="restart">&#8634; Restart</button><label>Speed <select data-an="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label><input type="range" data-an="seek" min="0" max="${fr.n - 1}" value="0" style="flex:1;min-width:200px"><label>Point <select data-an="loc">${locs.map((l, i) => `<option value="${i}" ${i === an.loc ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></div>${avTxt}
+    ${o.join('')}<div id="anTime"></div><div class="muted small">Black line = head right now. Blue / orange lines = maximum / minimum head reached so far (the envelope builds as the event runs). Orange halo = head below the pipe (vacuum). Green dashed = steady state, red dashed = pipe rating.</div></div>`;
+}
+function hydAnimDraw(k) {
+  const an = HYD.anim, g = an && an.geo; if (!g) return; const { X, Y, segs, fr, tr, rg } = g; k = Math.max(0, Math.min(fr.n - 1, Math.round(k))); an.k = k;
+  const $$ = id => document.getElementById(id); if (!$$('anSvg')) return;
+  segs.forEach((sg, i) => { const f = sg.f, o = k * f.M, pt = (arr, j) => `${X(sg.xs[j]).toFixed(1)},${Y(arr[o + j]).toFixed(1)}`, all = (arr) => Array.from({ length: f.M }, (_, j) => pt(arr, j));
+    const up = all(f.HX), dn = all(f.HN).reverse(); $$('anEnv' + i).setAttribute('points', up.join(' ') + ' ' + dn.join(' ')); $$('anMax' + i).setAttribute('points', up.join(' ')); $$('anMin' + i).setAttribute('points', dn.slice().reverse().join(' '));
+    $$('anLive' + i).setAttribute('points', all(f.H).join(' '));
+    let runs = [], cur = []; for (let j = 0; j < f.M; j++) { if (f.H[o + j] < sg.zs[j] - 1e-6) cur.push(pt(f.H, j)); else { if (cur.length) runs.push(cur); cur = []; } } if (cur.length) runs.push(cur);
+    $$('anNeg' + i).setAttribute('d', runs.map(rn => 'M' + rn.join(' L') + (rn.length === 1 ? ' L' + rn[0] : '')).join(' ')); });
+  const t = fr.t[k]; $$('anClock').textContent = `t = ${t.toFixed(1)} s  /  ${tr.tsim} s`;
+  (tr.avs || []).forEach(a => { const rec = tr.rec, ri = Math.min(rec.t.length - 1, Math.round(t / tr.tsim * (rec.t.length - 1))), sv = rec.series[a.id + ' air volume (L)']; const el = $$('anAV' + a.id); if (el && sv) { const v = sv.v[ri]; el.textContent = v > 0.05 ? `${a.id}: air ${v.toFixed(1)} L` : a.id; } });
+  const sl = document.querySelector('#hydAnim [data-an=seek]'); if (sl && +sl.value !== k) sl.value = k;
+  hydAnimTime();
+}
+function hydAnimTime() {
+  const an = HYD.anim, g = an.geo, host = document.getElementById('anTime'); if (!host) return; const { segs, fr, locs, tr, alt, rg } = g, L = locs[an.loc], sg = L.s, f = sg.f, p = sg.p, j = L.j, z = sg.zs[j];
+  const ser = (frm, tt) => Array.from({ length: frm.n }, (_, k) => (frm.pipes[p.id].H[k * f.M + j] - z) * p.rho * rg);
+  const a = ser(fr), b = alt ? ser(alt.tr.frames) : null, ts = fr.t, W = 980, Hh = 190, m = { l: 66, r: 16, t: 24, b: 30 }, pw = W - m.l - m.r, ph = Hh - m.t - m.b;
+  const all = [...a, ...(b || [])]; let lo = Math.min(...all, 0), hi = Math.max(...all); const sp = hi - lo || 10; lo -= sp * .06; hi += sp * .08;
+  const X = v => m.l + v / tr.tsim * pw, Y = v => m.t + (1 - (v - lo) / (hi - lo)) * ph, line = (ar, col, dash, w = 2) => `<polyline points="${ar.map((v, k) => `${X(ts[k]).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
+  const o = [`<svg viewBox="0 0 ${W} ${Hh}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${Hh}" fill="#fff"/>`];
+  niceTicks(lo, hi, 5).forEach(v => o.push(`<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="${v === 0 ? HC.axis : HC.grid}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" fill="${HC.axis}">${+v.toPrecision(5)}</text>`));
+  niceTicks(0, tr.tsim, 8).forEach(v => o.push(`<text x="${X(v)}" y="${m.t + ph + 14}" text-anchor="middle" fill="${HC.axis}">${v}</text>`));
+  o.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${HC.axis}"/>`);
+  if (HYD.last && HYD.last.params) o.push(`<line x1="${X(HYD.last.params.tEvent)}" y1="${m.t}" x2="${X(HYD.last.params.tEvent)}" y2="${m.t + ph}" stroke="${HC.r}" stroke-dasharray="4 3"/><text x="${X(HYD.last.params.tEvent) + 4}" y="${m.t + 11}" font-size="9.5" fill="${HC.r}">event</text>`);
+  if (b) o.push(line(b, '#7b3fb8', '3 3', 1.6)); o.push(line(a, HC.b));
+  o.push(`<line id="anCur" x1="${X(ts[an.k])}" y1="${m.t}" x2="${X(ts[an.k])}" y2="${m.t + ph}" stroke="${HC.k}" stroke-width="1.4"/><circle cx="${X(ts[an.k])}" cy="${Y(a[an.k])}" r="4.5" fill="${HC.b}"/><text x="${Math.min(W - 90, X(ts[an.k]) + 8)}" y="${Math.max(m.t + 12, Y(a[an.k]) - 8)}" font-weight="700" fill="${HC.b}">${a[an.k].toFixed(0)} kPa</text>`);
+  o.push(`<text x="${m.l}" y="14" font-weight="600" fill="${HC.k}">Pressure at ${esc(L.name)} (kPa g)${b ? ' - solid: air valves ' + (tr.av ? 'ON' : 'OFF') + ', dashed: ' + (alt.av ? 'ON' : 'OFF') : ''}</text><text x="${m.l + pw / 2}" y="${Hh - 4}" text-anchor="middle" fill="${HC.axis}">Time (s)</text></svg>`);
+  host.innerHTML = o.join('');
+}
+function hydAnimBind(r) {
+  const box = document.getElementById('hydAnim'); const an = HYD.anim; if (!box || !an || !an.geo) return; cancelAnimationFrame(an.raf); an.playing = false;
+  const btn = box.querySelector('[data-an=play]'), total = an.geo.fr.n;
+  const tick = (ts) => { if (!an.playing) return; if (!an.last) an.last = ts; const dt = (ts - an.last) / 1000; an.last = ts; an.pos = (an.pos ?? an.k) + dt * an.speed * (total / 14); if (an.pos >= total - 1) { an.pos = total - 1; an.playing = false; btn.innerHTML = '&#9654; Play'; } hydAnimDraw(an.pos); if (an.playing) an.raf = requestAnimationFrame(tick); };
+  box.onclick = ev => { const b = ev.target.closest('[data-an]'); if (!b) return; ev.stopPropagation(); const a = b.dataset.an;
+    if (a === 'play') { if (an.playing) { an.playing = false; btn.innerHTML = '&#9654; Play'; } else { if (an.k >= total - 1) an.pos = 0; else an.pos = an.k; an.playing = true; an.last = 0; btn.innerHTML = '&#10074;&#10074; Pause'; an.raf = requestAnimationFrame(tick); } }
+    if (a === 'restart') { an.pos = 0; an.last = 0; hydAnimDraw(0); } };
+  box.oninput = ev => { const d = ev.target.dataset.an; if (d === 'seek') { an.pos = +ev.target.value; hydAnimDraw(an.pos); } };
+  box.onchange = ev => { ev.stopPropagation(); const d = ev.target.dataset.an; if (d === 'speed') an.speed = +ev.target.value; if (d === 'loc') { an.loc = +ev.target.value; hydAnimTime(); } };
+  an.speed = an.speed || 1; an.pos = 0; hydAnimDraw(0);
+}
+
 function hydCharts(r) {
   const net = r.net, path = hydMainPath(net), tr = r.tr, out = [];
   if (!path.length) return '<div class="muted">No continuous source-to-destination path found for the profile chart.</div>';
-  const pk = HYD.p.chart; let off = 0; out.push(hydProfile(r));
+  const pk = HYD.p.chart; let off = 0; if (tr) out.push(hydAnimHTML(r)); out.push(hydProfile(r));
   const X = { zx: [], zy: [], mx: [], mxy: [], mnx: [], mny: [], sx: [], sy: [], rx: [], ry: [], vx: [], vy: [] }, marks = [];
   const rho = 1000, kp = (h, z, p) => (h - z) * (p.rho || rho) * G / 1000;
   path.forEach(id => {
@@ -201,6 +283,7 @@ function hydPane() {
       ${p.scenario === 'valve' ? `<label>Valve <select data-hk="valve">${valves.map(v => `<option ${p.valve === v.id ? 'selected' : ''}>${esc(v.id)}</option>`).join('')}</select></label><label>Closing time (s) <input type="number" min="0.05" step="0.5" data-hk="closeT" value="${p.closeT}"></label>` : ''}
       ${p.scenario === 'slam' ? `<label>Check valve closes (s) after flow reverses <input type="number" min="0" step="0.1" data-hk="cvDelay" value="${p.cvDelay}"></label>` : ''}
       ${pumps.length ? `<fieldset class="inl"><legend>Pumps running</legend>${pumps.map(e => `<label class="chk"><input type="checkbox" data-hpump="${esc(e.id)}" ${p.off[e.id] ? '' : 'checked'}> ${esc(e.id)}</label>`).join('')}</fieldset>` : ''}
+      ${p.scenario !== 'steady' && S.elements.some(e => e.type === 'air_valve') ? `<fieldset class="inl"><legend>Air valves</legend><label class="chk"><input type="checkbox" data-hav="av" ${p.av !== false ? 'checked' : ''}> Active in simulation</label><label class="chk"><input type="checkbox" data-hav="compare" ${p.compare ? 'checked' : ''}> Also run the other way and compare</label></fieldset>` : ''}
       <button class="btn pri" data-hact="run">Run ${p.scenario === 'steady' ? 'steady state' : 'simulation'}</button><button class="btn" data-hact="all" title="Run all five cases and compare">Run all five</button>
       ${r && !r.error ? `<button class="btn" data-hact="xlsx">Export results (Excel)</button>` : ''}
     </div></div>`;
@@ -217,6 +300,8 @@ function hydPane() {
     st.elems.forEach(x => { h += kpi(x.id + ' duty point', `${x.Q.toFixed(1)} <small>L/s</small>`, `${x.H.toFixed(1)} m · ${x.P.toFixed(1)} kW`, Math.abs(x.Q / (x.el.Qd * 1000) - 1) > .1 ? 'warn' : ''); });
     h += `</div>`;
     h += `<div class="chips"><span class="muted small">Profile spacing:</span><button class="chip ${!hydEq(r) ? 'on' : ''}" data-hact="xs" data-k="scale">To scale</button><button class="chip ${hydEq(r) ? 'on' : ''}" data-hact="xs" data-k="equal">Equal (pump station detail)</button><span class="muted small">Detail chart:</span><button class="chip ${p.chart === 'hgl' ? 'on' : ''}" data-hact="chart" data-k="hgl">Head (m RL)</button><button class="chip ${p.chart === 'kpa' ? 'on' : ''}" data-hact="chart" data-k="kpa">Pressure (kPa)</button></div>`;
+    if (r.alt) { const sum = t => ({ mx: Math.max(...t.pipes.map(q => q.pmax)), mn: Math.min(...t.pipes.map(q => q.pmin)), cav: t.cav, air: Math.max(0, ...(t.avs || []).map(a => a.vmax * 1000)), inn: Math.max(0, ...(t.avs || []).map(a => a.inMax * 1000)) }), a = sum(r.tr), b = sum(r.alt.tr), on = r.tr.av ? a : b, off = r.tr.av ? b : a;
+      h += `<div class="sec"><h3>Air valves ON vs OFF <span class="hint">same event, same data</span></h3><div class="tw"><table class="t"><thead><tr><th></th><th>Air valves ON</th><th>Air valves OFF</th></tr></thead><tbody><tr><td>Maximum pressure (kPa)</td><td class="n">${hydFmt(on.mx)}</td><td class="n">${hydFmt(off.mx)}</td></tr><tr><td>Minimum pressure (kPa)</td><td class="n">${hydFmt(on.mn)}</td><td class="n">${hydFmt(off.mn)}</td></tr><tr><td>Vapour-clamp steps (column separation)</td><td class="n">${on.cav}</td><td class="n">${off.cav}</td></tr><tr><td>Peak air admitted (L)</td><td class="n">${on.air.toFixed(1)}</td><td class="n">&ndash;</td></tr><tr><td>Peak air inflow (L/s)</td><td class="n">${on.inn.toFixed(1)}</td><td class="n">&ndash;</td></tr></tbody></table></div><p class="hint">Air valve model: orifice flow in and out at the tee, air volume tracked, no air-pocket compressibility. Indicative: confirm with the valve supplier's air-flow curves.</p></div>`; }
     h += hydCharts(r);
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
@@ -260,8 +345,11 @@ function hydRender() {
     const k = ev.target.dataset.hk, pm = ev.target.dataset.hpump;
     if (k) HYD.p[k] = ev.target.type === 'number' ? +ev.target.value : ev.target.value;
     if (pm) HYD.p.off[pm] = !ev.target.checked;
+    if (ev.target.dataset.hav) { HYD.p[ev.target.dataset.hav] = ev.target.checked; }
   };
   if (!HYD.p.valve) { const v = S.elements.find(e => e.type === 'isolation_valve'); if (v) HYD.p.valve = v.id; }
+  if (HYD.anim && HYD.anim.raf) cancelAnimationFrame(HYD.anim.raf);
+  if (HYD.last && HYD.last.tr) try { hydAnimBind(HYD.last); } catch (e) { console.error(e); }
 }
 function hydExport() {
   const r = HYD.last; if (!r || r.error) return;

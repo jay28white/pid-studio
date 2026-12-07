@@ -6,7 +6,7 @@ const G = 9.81;
 const HYD = {
   last: null,                       // last result set
   steadyQ: null,                    // last steady flows by line id (m3/s), used by the isometric Play view
-  p: { scenario: 'trip', tsim: 60, tEvent: 2, valve: '', closeT: 3, cvDelay: 1.5, off: {}, chart: 'hgl' },
+  p: { scenario: 'trip', tsim: 60, tEvent: 2, valve: '', closeT: 3, cvDelay: 1.5, off: {}, chart: 'hgl', av: true, compare: false },
 };
 
 /* ---------------- pipe data (STARTER VALUES, verify against the supplier catalogue) ---------------- */
@@ -120,12 +120,22 @@ function hydBuild() {
   Object.values(node).forEach(n => n.pipes = []);
   pipes.forEach(p => { if (!node[p.s]) add(p.s, 'free'); if (!node[p.t]) add(p.t, 'free'); node[p.s].pipes.push({ p, end: 's' }); node[p.t].pipes.push({ p, end: 't' }); });
   Object.values(node).forEach(n => { if (n.kind === 'free' && n.pipes.length === 1 && !Object.values(elems).some(o => o.u === n.id || o.d === n.id)) n.kind = 'dead'; });
+  // air valves: each sits on the node (tee) its branch line leaves from; the transient solver lets air in/out there
+  const avs = [];
+  S.elements.filter(e => e.type === 'air_valve').forEach(e => {
+    const l = S.lines.find(x => x.from === e.id || x.to === e.id); if (!l) return; const nid = l.from === e.id ? l.to : l.from;
+    if (!node[nid] || node[nid].kind === 'fixed') { assume.push(`${e.id}: not on a pipe junction, so it is ignored by the transient model.`); return; }
+    const din = num(e.air_in_mm) ?? 50, dout = num(e.air_out_mm) ?? 25;
+    if (!has(e.air_in_mm) || !has(e.air_out_mm)) assume.push(`${e.id}: air orifices assumed ${din} mm inflow / ${dout} mm outflow (enter the supplier's values in the Item tab).`);
+    const A = d => Math.PI * (d / 1000) ** 2 / 4, c = (Cd, d) => Cd * A(d) * Math.sqrt(2 * G * 830);
+    const av = { id: e.id, node: nid, z: elevOf(E(nid)), cin: c(.6, din), cout: c(.5, dout), din, dout, Va: 0 }; node[nid].av = av; avs.push(av);
+  });
   const pumps = Object.values(elems).filter(o => o.type === 'pump');
   if (!pumps.length) warn.push('No pump in the model: flow can only be driven by tank levels.');
   if (!pipes.length) warn.push('No pipelines to analyse.');
   const tanks = Object.values(elems).filter(o => o.type === 'tank');
   tanks.forEach(o => { if (!has(o.e.base_elev_m) && !has(o.e.elev_m)) {} });
-  return { pipes, elems, node, warn, assume, pumps, tanks };
+  return { pipes, elems, node, warn, assume, pumps, tanks, avs };
 }
 
 /* ---------------- steady state: global gradient algorithm ---------------- */
@@ -235,6 +245,10 @@ function hydTransient(net, sc) {
   const tauFn = t => Math.max(0, Math.min(1, 1 - (t - tEv) / Math.max(sc.closeT, 1e-3)));
   const quad = (k, B, X) => X <= 0 ? 0 : (k < 1e-12 ? X / B : (-B + Math.sqrt(B * B + 4 * k * X)) / (2 * k));
   const stepN = Math.ceil(tsim / dt);
+  const avOn = !!(sc.av && net.avs && net.avs.length); (net.avs || []).forEach(a => { a.Va = 0; a.vmax = 0; a.inMax = 0; });
+  // animation frames: H along every pipe (decimated) with the envelopes built up so far
+  const frEvery = Math.max(1, Math.ceil(stepN / 260)), nFr = Math.floor(stepN / frEvery) + 2, fr = { t: [], pipes: {}, n: 0 };
+  pipes.forEach(p => { const M = Math.min(p.N + 1, 48), idx = []; for (let j = 0; j < M; j++) idx.push(Math.round(j * p.N / Math.max(1, M - 1))); fr.pipes[p.id] = { idx, M, H: new Float32Array(nFr * M), HX: new Float32Array(nFr * M), HN: new Float32Array(nFr * M) }; });
   for (let n = 0; n <= stepN; n++) {
     const t = n * dt;
     // 1. interior points
@@ -256,7 +270,17 @@ function hydTransient(net, sc) {
       if (nd.kind === 'fixed') { nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', nd.head, (Cp(p) - nd.head) / p.Bc); else setEnd(p, 's', nd.head, (nd.head - Cm(p)) / p.Bc); }); return; }
       if (nd.kind === 'dead') { nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', Cp(p), 0); else setEnd(p, 's', Cm(p), 0); }); return; }
       let sw = 0, sb = 0; nd.pipes.forEach(({ p, end }) => { const C = end === 't' ? Cp(p) : Cm(p); sw += C / p.Bc; sb += 1 / p.Bc; });
-      const H = sw / sb; nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
+      let H = sw / sb;
+      if (avOn && nd.av) {                                        // air valve: orifice flow balances the water imbalance at the junction
+        const av = nd.av, z = av.z, H0 = H, act = av.Va > 0;
+        if (act || H0 < z) {
+          const g = h => (act && h > z ? av.cout * Math.sqrt(h - z) : 0) - (h < z ? av.cin * Math.sqrt(Math.min(z - h, 4.8)) : 0);
+          let lo = Math.min(H0, z), hi = Math.max(H0, z);
+          for (let it = 0; it < 40; it++) { const m = .5 * (lo + hi); if (sw - m * sb - g(m) > 0) lo = m; else hi = m; }
+          H = .5 * (lo + hi); const net_in = sw - H * sb; av.Va = Math.max(0, av.Va - net_in * dt); av.q = net_in; av.vmax = Math.max(av.vmax, av.Va); av.inMax = Math.max(av.inMax, -net_in);
+        } else av.q = 0;
+        av.H = H;
+      } nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
     });
     // 3. in-line elements
     els.forEach(el => {
@@ -304,6 +328,7 @@ function hydTransient(net, sc) {
       }
       let a = p.H; p.H = p.H2; p.H2 = a; a = p.Qa; p.Qa = p.Q2; p.Q2 = a;
     });
+    if (n % frEvery === 0 && fr.n < nFr) { const k = fr.n++; fr.t.push(+t.toFixed(3)); pipes.forEach(p => { const f = fr.pipes[p.id], o = k * f.M; for (let j = 0; j < f.M; j++) { f.H[o + j] = p.H[f.idx[j]]; f.HX[o + j] = Math.max(p.Hmax[f.idx[j]], -1e8); f.HN[o + j] = Math.min(p.Hmin[f.idx[j]], 1e8); } }); }
     // 5. pump speed
     els.forEach(el => {
       if (el.type !== 'pump') return;
@@ -319,6 +344,7 @@ function hydTransient(net, sc) {
     // 6. record
     if (n % recEvery === 0) {
       rec.t.push(+t.toFixed(3));
+      if (avOn) net.avs.forEach(a => { ser(a.id + ' air volume (L)', 'L').v.push(+(a.Va * 1000).toFixed(3)); ser(a.id + ' node pressure (kPa)', 'kPa').v.push(+(((a.H ?? a.z) - a.z) * 9.81).toFixed(2)); });
       els.forEach(el => {
         if (el.type === 'pump') { ser(el.id + ' speed (%)', '%').v.push(+(el.w * 100).toFixed(2)); ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3)); }
         if (el.type === 'check_valve') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
@@ -332,7 +358,7 @@ function hydTransient(net, sc) {
     }
     nStep++;
   }
-  const out = { kind: sc.kind, dt, steps: nStep, tsim, rec, cav, cavPipes: cavNodes, ms: performance.now() - t0, cells: cells(dt) };
+  const out = { kind: sc.kind, av: avOn, avs: avOn ? net.avs.map(a => ({ id: a.id, node: a.node, z: a.z, vmax: a.vmax, inMax: a.inMax, din: a.din, dout: a.dout })) : [], frames: fr, dt, steps: nStep, tsim, rec, cav, cavPipes: cavNodes, ms: performance.now() - t0, cells: cells(dt) };
   out.pipes = pipes.map(p => ({ id: p.id, pmax: p.pmax, pmin: p.pmin, pmaxAt: p.pmaxAt, pminAt: p.pminAt, pmaxT: p.pmaxT, pminT: p.pminT, Vmax: p.Vmax, Hmax: Array.from(p.Hmax), Hmin: Array.from(p.Hmin), N: p.N, L: p.L, z1: p.z1, z2: p.z2, rating: p.ratingKPa, surge: p.surgeFactor, a: p.aa, mat: p.mat, pn: p.pn, rho: p.rho }));
   out.slam = els.filter(e => e.type === 'check_valve' && e.slamT !== undefined).map(e => ({ id: e.id, t: e.slamT }));
   return out;
@@ -363,7 +389,8 @@ function hydRun(kind) {
   else initial = { H: res.steady.H, Q: res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) };
   const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0) };
   res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
-  res.tr = hydTransient(net, sc);
+  sc.av = p.av !== false; res.tr = hydTransient(net, sc);
+  if (p.compare && net.avs.length) { const alt = hydTransient(net, { ...sc, av: !sc.av }); res.alt = { av: !sc.av, tr: alt }; }
   judgeTransient(net, res);
   HYD.last = res; return res;
 }

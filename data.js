@@ -87,6 +87,8 @@ Object.assign(ATTRS, {
 });
 Object.keys(OPTIONAL).forEach(k => OPTIONAL[k].push('elev_m'));
 OPTIONAL.pump.push('suction_level_m', 'shutoff_head_m', 'efficiency_pct', 'speed_rpm', 'inertia_kgm2');
+Object.assign(ATTRS, { air_in_mm: { label: 'Air inflow orifice (mm)', type: 'num' }, air_out_mm: { label: 'Air outflow orifice (mm)', type: 'num' } });
+OPTIONAL.air_valve.push('air_in_mm', 'air_out_mm');
 OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('k_open'); OPTIONAL.flowmeter.push('k_open');
 OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 
