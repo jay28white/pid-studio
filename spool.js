@@ -110,7 +110,9 @@ function spoolBuild(o = {}) {
     const l = S.lines.find(x => x.from === e.id || x.to === e.id), dn = num(e.dn) || (l ? dnOf(l) : 100), pn = num(e.pressure_class) || (l ? pnOf(l) : 16), f = ftfOf(e, dn, pn);
     bom.valves.push({ id: e.id, type: tdef(e).name, style: e.style ?? e.meter_type ?? '', dn, pn, ftf: f.ftf, src: f.src, ref: f.ref ?? '', vendor: e.vendor ?? '', model: e.model ?? '', body: e.body_material ?? '' });
   });
-  return { spools, bom, gaps, notes, pos };
+  const secs = secList().map(sectionBuild);
+  secs.forEach(b => { if (b.err) notes.push(`Spool section ${b.sec.id}: ${b.err}`); else if (b.missing.length) gap(`Section ${b.sec.id}: no vendor data for ${b.missing.join(', ')}`, 'shown as placeholders - TBC on the section sheet'); });
+  return { spools, bom, gaps, notes, pos, secs };
 }
 
 /* ---------- sheet drawing ---------- */
@@ -185,7 +187,7 @@ function spoolSheet(s, res) {
 }
 
 /* ---------- catalogue CSV ---------- */
-const CAT_COLS = ['item', 'style', 'material', 'dn', 'pn', 'ftf_mm', 'flange_od_mm', 'pcd_mm', 'bolt_count', 'bolt_size', 'flange_thk_mm', 'stub_len_mm', 'od_mm', 'wall_mm', 'mass_kg_m', 'mass_kg', 'supplier', 'part_no'];
+const CAT_COLS = ['item', 'style', 'material', 'dn', 'pn', 'ftf_mm', 'flange_od_mm', 'pcd_mm', 'bolt_count', 'bolt_size', 'flange_thk_mm', 'stub_len_mm', 'height_mm', 'od_mm', 'wall_mm', 'mass_kg_m', 'mass_kg', 'supplier', 'part_no'];
 function csvParse(text) {
   const rows = []; let cur = [], f = '', q = false;
   for (let i = 0; i < text.length; i++) { const c = text[i];
@@ -201,26 +203,116 @@ function catImport(text) {
   S.catalogue = out; touch(); return out.length;
 }
 function catTemplate() {
-  const rows = [CAT_COLS];
-  [10, 16].forEach(pn => Object.keys(FLG[pn]).forEach(dn => { const v = FLG[pn][dn]; rows.push(['flange', '', '', dn, pn, '', v[0], v[1], v[2], v[3], v[4] === undefined ? '' : v[5], '', '', '', '', '', '', '']); }));
-  [['isolation_valve', 'gate_resilient_seat', FTF.gate], ['isolation_valve', 'butterfly', FTF.butterfly], ['check_valve', 'dual_plate', FTF.check], ['control_valve', '', FTF.control], ['flowmeter', '', FTF.meter], ['scour_valve', 'gate', FTF.gate]].forEach(([it, st, tab]) => Object.keys(tab).forEach(dn => rows.push([it, st, '', dn, 16, tab[dn], '', '', '', '', '', '', '', '', '', '', 'EXAMPLE VALUE: REPLACE WITH SUPPLIER DATA', ''])));
-  [50, 80, 100, 150, 200, 250, 300].forEach(dn => { const g = pipeGeom({ dn, material: 'PE100', pressure_class: 16 }); rows.push(['pipe', '', 'PE100', dn, 16, '', '', '', '', '', '', '', (g.OD * 1000).toFixed(1), (g.e * 1000).toFixed(1), '', '', 'EXAMPLE VALUE: REPLACE WITH SUPPLIER DATA', '']); });
+  const rows = [CAT_COLS], row = o => rows.push(CAT_COLS.map(c => o[c] ?? ''));
+  [10, 16].forEach(pn => Object.keys(FLG[pn]).forEach(dn => { const v = FLG[pn][dn]; row({ item: 'flange', dn, pn, flange_od_mm: v[0], pcd_mm: v[1], bolt_count: v[2], bolt_size: v[3], flange_thk_mm: v[5] }); }));
+  [['isolation_valve', 'gate_resilient_seat', FTF.gate], ['isolation_valve', 'butterfly', FTF.butterfly], ['check_valve', 'dual_plate', FTF.check], ['control_valve', '', FTF.control], ['flowmeter', '', FTF.meter], ['scour_valve', 'gate', FTF.gate]].forEach(([item, style, tab]) => Object.keys(tab).forEach(dn => row({ item, style, dn, pn: 16, ftf_mm: tab[dn], height_mm: '', supplier: 'EXAMPLE VALUE: REPLACE WITH SUPPLIER DATA' })));
+  [50, 80, 100, 150, 200, 250, 300].forEach(dn => { const g = pipeGeom({ dn, material: 'PE100', pressure_class: 16 }); row({ item: 'pipe', material: 'PE100', dn, pn: 16, od_mm: (g.OD * 1000).toFixed(1), wall_mm: (g.e * 1000).toFixed(1), supplier: 'EXAMPLE VALUE: REPLACE WITH SUPPLIER DATA' }); });
   return rows.map(r => r.map(c => /[",;\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(',')).join('\r\n');
 }
+
+/* ---------- spool SECTIONS: a run of the P&ID (e.g. TK-101 to FT-101) that gets its own station drawing ---------- */
+const secList = () => Array.isArray(S.spoolSections) ? S.spoolSections : (S.spoolSections = []);
+function secPath(sec) {
+  const adj = {}, radj = {}; S.lines.forEach(l => { (adj[l.from] = adj[l.from] || []).push([l.to, l.id]); (radj[l.to] = radj[l.to] || []).push([l.from, l.id]); });
+  const go = both => { const prev = { [sec.from]: null }, q = [sec.from];
+    while (q.length) { const n = q.shift(); if (n === sec.to) break; [...(adj[n] || []), ...(both ? radj[n] || [] : [])].forEach(([m, lid]) => { if (!(m in prev)) { prev[m] = [n, lid]; q.push(m); } }); }
+    if (!(sec.to in prev)) return null; const els = [], lines = []; let c = sec.to; while (c) { els.unshift(c); if (prev[c]) lines.unshift(prev[c][1]); c = prev[c] && prev[c][0]; } return { els, lines }; };
+  const r = (E(sec.from) && E(sec.to)) ? (go(false) || go(true)) : null; if (!r) return null;
+  const branches = []; r.els.forEach(id => { if (E(id) && E(id).type === 'tee') S.lines.filter(l => (l.from === id && !r.els.includes(l.to)) || (l.to === id && !r.els.includes(l.from))).forEach(l => { const o = l.from === id ? l.to : l.from; if (E(o)) branches.push({ tee: id, line: l.id, el: o }); }); });
+  return { ...r, branches };
+}
+const secLines = sec => { const p = secPath(sec); return p ? [...p.lines, ...p.branches.map(b => b.line)] : []; };
+function vendorRow(e, dn, pn) { const r = catMatch(e.type, dn, pn, e.style); return r && num(r.ftf_mm) && !/EXAMPLE/i.test(r.supplier || '') ? r : null; }
+function sectionBuild(sec) {
+  const P = secPath(sec); if (!P) return { sec, err: `No pipe route from ${sec.from} to ${sec.to}. Check the two tags.` };
+  const dnOf = l => num(lget(l, 'dn')) || 100, pnOf = l => num(lget(l, 'pressure_class')) || 16;
+  const lineBetween = (a, b) => S.lines.find(l => (l.from === a && l.to === b) || (l.from === b && l.to === a));
+  const inl = ['isolation_valve', 'control_valve', 'check_valve', 'flowmeter', 'scour_valve', 'air_valve'];
+  const items = P.els.map((id, i) => { const e = E(id), l = lineBetween(id, P.els[i + 1]) || lineBetween(id, P.els[i - 1]) || S.lines.find(x => x.from === id || x.to === id), dn = num(e.dn) || (l ? dnOf(l) : 100), pn = num(e.pressure_class) || (l ? pnOf(l) : 16);
+    const vr = inl.includes(e.type) ? vendorRow(e, dn, pn) : null; return { e, dn, pn, vr, vend: !!vr, ftf: vr ? +vr.ftf_mm : null, h: vr && num(vr.height_mm) ? +vr.height_mm : null, kind: e.type === 'tee' ? 'tee' : inl.includes(e.type) ? 'valve' : e.type === 'tank' ? 'tank' : e.type === 'pump' ? 'pump' : 'other' }; });
+  const pipes = P.lines.map((lid, i) => { const l = S.lines.find(x => x.id === lid), A = items[i], B = items[i + 1], pc = pipeCat(l), fl = flangeOf(dnOf(l), pnOf(l)), L = (num(lget(l, 'length_m')) || 1) * 1000;
+    const ded = it => it.kind === 'valve' ? (it.vend ? it.ftf / 2 : null) : 0, col = it => it.kind === 'valve' ? collarOf(pc, fl) : 0, da = ded(A), db = ded(B);
+    const cut = da === null || db === null ? null : Math.max(0, L - da - db - col(A) - col(B)); return { l, L, cut, pc, dn: dnOf(l), pn: pnOf(l) }; });
+  const branches = P.branches.map(b => { const e = E(b.el), l = S.lines.find(x => x.id === b.line), dn = num(e.dn) || (l ? dnOf(l) : 100), pn = num(e.pressure_class) || (l ? pnOf(l) : 16), vr = vendorRow(e, dn, pn); return { ...b, e, dn, pn, vr, vend: !!vr, ftf: vr ? +vr.ftf_mm : null }; });
+  const missing = [...items, ...branches].filter(x => (x.kind === 'valve' || x.e && inl.includes(x.e.type)) && !x.vend).map(x => x.e.id);
+  return { sec, P, items, pipes, branches, missing };
+}
+function sectionSheet(B, res) {
+  const SW = 1000, rows = [[]]; let x = 0; const gapW = 92, cellW = it => it.kind === 'tee' ? 26 : it.kind === 'valve' && it.vend ? Math.max(46, it.ftf * B.k) : it.kind === 'valve' ? 118 : 96;
+  B.items.forEach((it, i) => { const w = cellW(it); if (x + w > 930 && rows[rows.length - 1].length) { rows.push([]); x = 0; } rows[rows.length - 1].push({ it, i, w, x }); x += w + gapW; });
+  const topV = Math.max(0, ...B.items.filter(i => i.kind === 'valve' && i.vend).map(i => { const OD = (flangeOf(i.dn, i.pn).od || 2.2 * i.dn) * B.k; return OD * .31 + (i.h ? i.h * B.k : OD * 1.05) + 8; }));
+  const TOP = Math.max(70, topV + 34, B.branches.some(b => b.e.type !== 'scour_valve') ? 150 : 0), BOT = Math.max(95, B.branches.some(b => b.e.type === 'scour_valve') ? 160 : 0), ROWH = TOP + BOT + 20;
+  const nR = rows.length, tbl = B.items.length + B.branches.length, H = 70 + TOP + nR * ROWH + 40 + tbl * 14 + 150;
+  const o = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SW} ${H}" width="${SW}" height="${H}" font-family="Arial, Helvetica, sans-serif"><rect width="${SW}" height="${H}" fill="#fff"/><rect x="8" y="8" width="${SW - 16}" height="${H - 16}" fill="none" stroke="#14213d" stroke-width="1.4"/>`];
+  o.push(`<g opacity=".07" transform="translate(${SW * .4},${H * .4}) rotate(-20)"><text text-anchor="middle" font-size="100" font-weight="bold" fill="#c00">DRAFT MODEL</text></g>`);
+  o.push(`<text x="28" y="40" font-size="17" font-weight="bold">SPOOL SECTION ${esc(B.sec.id)}: ${esc(B.sec.from)} to ${esc(B.sec.to)}${B.sec.name ? '  ·  ' + esc(B.sec.name) : ''}</text><text x="28" y="58" font-size="10.5" fill="#5a6479">Developed station view: items drawn to scale along the pipe axis (${B.k.toFixed(2)} px/mm); pipe runs are broken and dimensioned. Dimensions in mm.</text>`);
+  const cx = x0 => 40 + x0, pos = {};
+  rows.forEach((r, ri) => {
+    const ay = 70 + TOP + ri * ROWH;
+    r.forEach(({ it, i, w, x: xx }) => {
+      const X = cx(xx), e = it.e, k = B.k, fl = flangeOf(it.dn, it.pn), OD = (fl.od || 2.2 * it.dn) * k, thk = Math.max(3, (fl.thk || 20) * k); pos[i] = { X, w, ay };
+      if (it.kind === 'tee') { o.push(`<line x1="${X}" y1="${ay}" x2="${X + w}" y2="${ay}" stroke="#14213d" stroke-width="8"/><rect x="${X - 2}" y="${ay - 12}" width="4" height="24" fill="#14213d"/><rect x="${X + w - 2}" y="${ay - 12}" width="4" height="24" fill="#14213d"/><text x="${X + w / 2}" y="${ay + 28}" font-size="10" font-weight="bold" text-anchor="middle">${esc(e.id)}</text><text x="${X + w / 2}" y="${ay + 40}" font-size="8.5" text-anchor="middle" fill="#5a6479">T-piece</text>`); return; }
+      if (it.kind === 'valve' && it.vend) {
+        const hb = OD * .62, hh = it.h ? it.h * k : OD * 1.05; o.push(`<rect x="${X}" y="${ay - OD / 2}" width="${thk}" height="${OD}" fill="#dfe6f5" stroke="#14213d"/><rect x="${X + w - thk}" y="${ay - OD / 2}" width="${thk}" height="${OD}" fill="#dfe6f5" stroke="#14213d"/><rect x="${X + thk}" y="${ay - hb / 2}" width="${w - 2 * thk}" height="${hb}" fill="#fff" stroke="#14213d" stroke-width="1.6"/>`);
+        const m = X + w / 2;
+        if (e.type === 'check_valve') o.push(`<path d="M${m - 10} ${ay - hb * .32} L${m + 10} ${ay} L${m - 10} ${ay + hb * .32} Z" fill="none" stroke="#14213d" stroke-width="1.5"/>`);
+        else if (e.type === 'flowmeter') o.push(`<path d="M${X + thk + 6} ${ay} q${(w - 2 * thk - 12) / 4} -10 ${(w - 2 * thk - 12) / 2} 0 t${(w - 2 * thk - 12) / 2} 0" fill="none" stroke="#14213d" stroke-width="1.5"/>`);
+        else { o.push(`<path d="M${m - 12} ${ay - hb * .3} L${m + 12} ${ay + hb * .3} M${m - 12} ${ay + hb * .3} L${m + 12} ${ay - hb * .3} M${m - 12} ${ay - hb * .3} L${m - 12} ${ay + hb * .3} M${m + 12} ${ay - hb * .3} L${m + 12} ${ay + hb * .3}" fill="none" stroke="#14213d" stroke-width="1.5"/><line x1="${m}" y1="${ay - hb / 2}" x2="${m}" y2="${ay - hb / 2 - hh}" stroke="#14213d" stroke-width="3"/>`);
+          if (e.type === 'control_valve') o.push(`<path d="M${m - 20} ${ay - hb / 2 - hh} a20 16 0 0 1 40 0 z" fill="#fff" stroke="#14213d" stroke-width="1.6"/>`); else o.push(`<line x1="${m - 14}" y1="${ay - hb / 2 - hh}" x2="${m + 14}" y2="${ay - hb / 2 - hh}" stroke="#14213d" stroke-width="3"/>`); }
+        const dy = ay + OD / 2 + 14; o.push(`<line x1="${X}" y1="${dy}" x2="${X + w}" y2="${dy}" stroke="#14213d"/><line x1="${X}" y1="${dy - 4}" x2="${X}" y2="${dy + 4}" stroke="#14213d"/><line x1="${X + w}" y1="${dy - 4}" x2="${X + w}" y2="${dy + 4}" stroke="#14213d"/><text x="${X + w / 2}" y="${dy + 12}" font-size="9.5" text-anchor="middle">${Math.round(it.ftf)} face to face</text>`);
+        o.push(`<text x="${X + w / 2}" y="${ay - hb / 2 - hh - 12}" font-size="11" font-weight="bold" text-anchor="middle">${esc(e.id)}</text><text x="${X + w / 2}" y="${ay + OD / 2 + 40}" font-size="8.5" text-anchor="middle" fill="#5a6479">${esc([it.vr.supplier, it.vr.part_no].filter(Boolean).join(' ') || 'catalogue data')}</text>`);
+      } else if (it.kind === 'valve') {
+        o.push(`<rect x="${X}" y="${ay - 34}" width="${w}" height="68" fill="#fff7e6" stroke="#d97706" stroke-width="1.6" stroke-dasharray="6 4"/><text x="${X + w / 2}" y="${ay - 12}" font-size="10" font-weight="bold" text-anchor="middle" fill="#92400e">NO VENDOR DATA</text><text x="${X + w / 2}" y="${ay + 2}" font-size="10" font-weight="bold" text-anchor="middle" fill="#92400e">FOUND - TBC</text><text x="${X + w / 2}" y="${ay + 18}" font-size="8.5" text-anchor="middle" fill="#92400e">${esc(tdef(e).name)} DN${it.dn} PN${it.pn}</text><text x="${X + w / 2}" y="${ay - 44}" font-size="11" font-weight="bold" text-anchor="middle">${esc(e.id)}</text>`);
+      } else {
+        const lab = it.kind === 'tank' ? 'tank nozzle: take from tank datasheet - TBC' : it.kind === 'pump' ? 'pump nozzles: take from pump GA / vendor - TBC' : 'TBC';
+        o.push(`<rect x="${X}" y="${ay - 28}" width="${w}" height="56" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.4" stroke-dasharray="6 4"/><text x="${X + w / 2}" y="${ay - 2}" font-size="9" text-anchor="middle" fill="#374151">${esc(tdef(e).name)}</text><text x="${X + w / 2}" y="${ay + 11}" font-size="8" text-anchor="middle" fill="#6b7280">${esc(lab.slice(0, 22))}</text><text x="${X + w / 2}" y="${ay - 38}" font-size="11" font-weight="bold" text-anchor="middle">${esc(e.id)}</text>`);
+      }
+    });
+    // pipe pieces inside a row
+    r.forEach(({ it, i, w }, j) => { const nx = r[j + 1]; if (!nx) return; const pp = B.pipes[i], x1 = pos[i].X + w, x2 = pos[nx.i].X, ay2 = ay, m = (x1 + x2) / 2;
+      o.push(`<line x1="${x1}" y1="${ay2}" x2="${m - 6}" y2="${ay2}" stroke="#14213d" stroke-width="8"/><line x1="${x1}" y1="${ay2}" x2="${m - 6}" y2="${ay2}" stroke="#c9d3e6" stroke-width="5"/><line x1="${m + 6}" y1="${ay2}" x2="${x2}" y2="${ay2}" stroke="#14213d" stroke-width="8"/><line x1="${m + 6}" y1="${ay2}" x2="${x2}" y2="${ay2}" stroke="#c9d3e6" stroke-width="5"/><path d="M${m - 8} ${ay2 - 9} l4 18 M${m + 4} ${ay2 - 9} l4 18" stroke="#14213d" stroke-width="1.4" fill="none"/>`);
+      o.push(`<text x="${m}" y="${ay2 - 18}" font-size="8.5" text-anchor="middle" fill="#14213d">${esc(pp.l.id)} DN${pp.dn}</text><text x="${m}" y="${ay2 + 22}" font-size="9.5" font-weight="bold" text-anchor="middle" ${pp.cut === null ? 'fill="#c2410c"' : ''}>${pp.cut === null ? 'cut length TBC' : 'cut ' + Math.round(pp.cut).toLocaleString()}</text><text x="${m}" y="${ay2 + 34}" font-size="8.5" text-anchor="middle" fill="#5a6479">C/L ${Math.round(pp.L).toLocaleString()}</text>`); });
+    if (ri < nR - 1) { const last = r[r.length - 1]; o.push(`<text x="${pos[last.i].X + last.w + 10}" y="${ay + 4}" font-size="10" fill="#5a6479">continues on next row &#8594;</text>`); }
+  });
+  // branches (air / scour valves) hang off their tee
+  B.branches.forEach(b => { const ti = B.items.findIndex(t => t.e.id === b.tee); if (ti < 0 || !pos[ti]) return; const { X, w, ay } = pos[ti], up = b.e.type !== 'scour_valve', bx = X + w / 2, by = up ? ay - 90 : ay + 90;
+    o.push(`<line x1="${bx}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#14213d" stroke-width="8"/><line x1="${bx}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#c9d3e6" stroke-width="5"/>`);
+    const bw = b.vend ? Math.max(60, b.ftf * B.k) : 112;
+    o.push(b.vend ? `<rect x="${bx - 24}" y="${up ? by - bw : by}" width="48" height="${bw}" fill="#fff" stroke="#14213d" stroke-width="1.6"/><text x="${bx + 30}" y="${up ? by - bw / 2 : by + bw / 2}" font-size="9">${Math.round(b.ftf)} long</text>` : `<rect x="${bx - 52}" y="${up ? by - 46 : by}" width="104" height="46" fill="#fff7e6" stroke="#d97706" stroke-width="1.6" stroke-dasharray="6 4"/><text x="${bx}" y="${(up ? by - 46 : by) + 18}" font-size="9.5" font-weight="bold" text-anchor="middle" fill="#92400e">NO VENDOR DATA</text><text x="${bx}" y="${(up ? by - 46 : by) + 32}" font-size="9.5" font-weight="bold" text-anchor="middle" fill="#92400e">FOUND - TBC</text>`);
+    o.push(`<text x="${bx + 60}" y="${up ? by - 24 : by + 24}" font-size="10.5" font-weight="bold">${esc(b.e.id)}</text><text x="${bx + 60}" y="${(up ? by - 24 : by + 24) + 12}" font-size="8.5" fill="#5a6479">${esc(tdef(b.e).name)} with isolating valve</text>`); });
+  // station list
+  let ty = 70 + TOP + nR * ROWH + 10; o.push(`<text x="28" y="${ty}" font-size="11.5" font-weight="bold">STATION ITEMS</text>`); ty += 14;
+  const col = [28, 100, 250, 330, 470, 600, 700]; [['Tag', 'Item', 'DN / PN', 'Supplier / part', 'Face to face', 'Flange OD', 'Dimension source']].forEach(r => r.forEach((t, i) => o.push(`<text x="${col[i]}" y="${ty}" font-size="9.5" font-weight="bold" fill="#5a6479">${t}</text>`))); ty += 6; o.push(`<line x1="28" y1="${ty}" x2="${SW - 28}" y2="${ty}" stroke="#14213d"/>`); ty += 13;
+  [...B.items.filter(i => i.kind !== 'tee'), ...B.branches].forEach(it => { const fl = flangeOf(it.dn, it.pn), v = it.vend, isV = it.kind === 'valve' || (it.e && ['air_valve', 'scour_valve', 'check_valve', 'flowmeter', 'control_valve', 'isolation_valve'].includes(it.e.type));
+    const cells = [it.e.id, tdef(it.e).name, `DN${it.dn} PN${it.pn}`, v ? [it.vr.supplier, it.vr.part_no].filter(Boolean).join(' ') || 'catalogue' : '', v ? Math.round(it.ftf) + ' mm' : isV ? 'TBC' : 'n/a', isV && fl.od ? fl.od + ' mm (' + fl.src + ')' : '', v ? 'VENDOR catalogue' : isV ? 'No vendor data found - TBC' : 'take from GA / datasheet'];
+    cells.forEach((t, i) => o.push(`<text x="${col[i]}" y="${ty}" font-size="9.5" ${i === 6 && !v && isV ? 'fill="#c2410c" font-weight="bold"' : ''}>${esc(String(t).slice(0, 34))}</text>`)); ty += 14; });
+  const by = H - 118;
+  o.push(`<rect x="28" y="${by}" width="${SW - 56}" height="90" fill="none" stroke="#14213d"/><line x1="28" y1="${by + 30}" x2="${SW - 28}" y2="${by + 30}" stroke="#14213d"/><line x1="640" y1="${by}" x2="640" y2="${by + 90}" stroke="#14213d"/><line x1="820" y1="${by}" x2="820" y2="${by + 90}" stroke="#14213d"/>`);
+  o.push(`<text x="40" y="${by + 20}" font-size="15" font-weight="bold">SPOOL SECTION ${esc(B.sec.id)}</text><text x="40" y="${by + 36}" font-size="11">${esc(B.sec.from)} to ${esc(B.sec.to)}</text><text x="40" y="${by + 52}" font-size="10.5">Project: ${esc(S.project.name || '')}</text><text x="40" y="${by + 67}" font-size="10.5">P&amp;ID: ${esc(S.project.drawing_no)} Rev ${esc(S.project.revision)}</text><text x="40" y="${by + 82}" font-size="10.5">Items without vendor data: ${B.missing.length ? esc(B.missing.join(', ')) : 'none'}</text>`);
+  o.push(`<text x="652" y="${by + 22}" font-size="10" fill="#5a6479">Sheet</text><text x="652" y="${by + 48}" font-size="18" font-weight="bold">${esc(B.sec.id)}</text><text x="832" y="${by + 22}" font-size="10" fill="#c00" font-weight="bold">DRAFT - NOT FOR FABRICATION</text><text x="832" y="${by + 44}" font-size="9.5">Orange boxes: no vendor</text><text x="832" y="${by + 58}" font-size="9.5">data found. Import the supplier</text><text x="832" y="${by + 72}" font-size="9.5">catalogue (CSV) or add the item.</text>`);
+  o.push('</svg>'); return o.join('');
+}
+function sectionSheetFor(sec, res) { const B = (res.secs || []).find(b => b.sec.id === sec.id); if (!B || B.err) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 120" width="1000" height="120"><text x="20" y="60" font-size="14" fill="#c00">${esc(B ? B.err : 'Section not built')}</text></svg>`;
+  const vf = B.items.filter(i => i.vend).map(i => i.ftf); const vh = B.items.filter(i => i.vend && i.h).map(i => i.h); B.k = Math.max(.1, Math.min(.45, vf.length ? 95 / Math.max(...vf) : .25, vh.length ? 130 / Math.max(...vh) : 9)); return sectionSheet(B, res); }
 
 /* ---------- pane ---------- */
 function spoolRender() {
   const el = $('#spoolPane'); let res; try { res = spoolBuild(); } catch (e) { console.error(e); el.innerHTML = `<div class="banner err">Could not build spools: ${esc(e.message)}</div>`; return; }
-  SP.res = res; if (!SP.sel || !res.spools.some(s => s.id === SP.sel)) SP.sel = res.spools[0] && res.spools[0].id;
-  const cur = res.spools.find(s => s.id === SP.sel), nCat = catRows().length;
+  SP.res = res; if (!SP.sel || !(res.spools.some(s => s.id === SP.sel) || secList().some(x => x.id === SP.sel))) SP.sel = (secList()[0] && secList()[0].id) || (res.spools[0] && res.spools[0].id);
+  const curSec = secList().find(x => x.id === SP.sel), cur = curSec ? null : res.spools.find(s => s.id === SP.sel), nCat = catRows().length;
   let h = `<div class="spool"><div class="hbar"><div class="muted small">Spools are built from the P&amp;ID: each pipe run between flanged items becomes a cut-to-length spool, tees and bends become fabricated fittings with tails. Lengths come from the line data; flange, face-to-face and mass data come from the catalogue below.</div>
     <div class="hform"><label>Max spool length (m) <input type="number" min="1" step="0.5" data-sk="maxLen" value="${SP.maxLen}"></label><label>Tail on fittings (mm) <input type="number" min="100" step="50" data-sk="tail" value="${SP.tail}"></label><label>Fold stubs up to (mm) <input type="number" min="0" step="100" data-sk="fold" value="${SP.fold}"></label>
     <button class="btn pri" data-sact="xlsx">Spool list + BOM (Excel)</button><button class="btn" data-sact="all">All sheets (print to PDF)</button><button class="btn" data-sact="svg">This sheet (SVG)</button></div>
     <div class="hform"><span class="small muted">Supplier catalogue: ${nCat ? `<b>${nCat} rows imported</b>` : '<b>not imported (starter values in use)</b>'}</span><label class="btn sm" for="catFile">Import catalogue (CSV)</label><input type="file" id="catFile" accept=".csv,text/csv" hidden><button class="btn sm" data-sact="tpl">Download catalogue template</button>${nCat ? '<button class="btn sm" data-sact="catclear">Remove imported catalogue</button>' : ''}</div></div>`;
+  { const opts = (v) => S.elements.map(e => `<option value="${esc(e.id)}" ${e.id === v ? 'selected' : ''}>${esc(e.id)} ${esc(tdef(e).name)}</option>`).join('');
+    h += `<div class="sec"><h3>Spool sections (station drawings)</h3><p class="muted small">Pick the runs that need a spool drawing, e.g. TK-101 to FT-101 (pump / valve station). They are outlined in orange on the P&amp;ID and each gets its own sheet. Valves are drawn to the supplier's face-to-face length when the catalogue has them; otherwise a placeholder marked "no vendor data found - TBC" is placed.</p>
+      ${secList().map(x => `<div class="row sp" style="gap:6px;margin:3px 0"><b class="mono">${esc(x.id)}</b><select class="in" data-ss="from" data-sid="${esc(x.id)}">${opts(x.from)}</select><span>to</span><select class="in" data-ss="to" data-sid="${esc(x.id)}">${opts(x.to)}</select><input class="in" placeholder="name (optional)" data-ss="name" data-sid="${esc(x.id)}" value="${esc(x.name || '')}"><button class="btn sm" data-sact="secsel" data-sid="${esc(x.id)}">Show sheet</button><button class="btn sm" data-sact="secdel" data-sid="${esc(x.id)}">Remove</button></div>`).join('') || '<div class="muted small">No sections yet.</div>'}
+      <button class="btn sm" data-sact="secadd">Add spool section</button>
+      <details style="margin-top:8px"><summary class="small"><b>Add vendor valve data</b> (face-to-face, from the supplier's catalogue)</summary><div class="hform" style="flex-wrap:wrap;gap:6px;margin-top:6px"><select class="in" id="vdItem"><option value="isolation_valve">Isolation valve</option><option value="control_valve">Control valve</option><option value="check_valve">Check valve</option><option value="flowmeter">Flowmeter</option><option value="scour_valve">Scour valve</option><option value="air_valve">Air valve</option></select><input class="in" id="vdDn" type="number" placeholder="DN" style="width:70px"><input class="in" id="vdPn" type="number" placeholder="PN" style="width:70px"><input class="in" id="vdFtf" type="number" placeholder="Face to face mm" style="width:130px"><input class="in" id="vdH" type="number" placeholder="Height mm (opt.)" style="width:130px"><input class="in" id="vdSup" placeholder="Supplier" style="width:120px"><input class="in" id="vdPart" placeholder="Model / part no" style="width:130px"><button class="btn sm pri" data-sact="vdadd">Add</button></div></details></div>`; }
   if (!res.spools.length) h += '<div class="hmsg">No lines in the model yet.</div>';
   else {
     h += `<div class="tw" style="max-height:230px"><table class="t"><thead><tr><th>Spool</th><th>Type</th><th>Description</th><th>Material</th><th>DN</th><th>PN</th><th>Face to face mm</th><th>Cut mm</th><th>Flanges</th><th>Welds</th><th>Mass kg</th></tr></thead><tbody>${res.spools.map(s => `<tr data-ssel="${s.id}" class="${s.id === SP.sel ? 'rowsel' : ''} ${s.kind === 'pipe' && s.cut <= 0 ? 'rowbad' : ''}"><td><b>${s.id}</b></td><td>${s.kind === 'pipe' ? 'Pipe' : 'Fitting'}</td><td>${esc(s.label)}</td><td>${esc(s.mat)}</td><td class="n">${s.dn}</td><td class="n">${s.pn}</td><td class="n">${Math.round(s.f2f).toLocaleString()}</td><td class="n">${s.cut === null ? '' : Math.round(s.cut).toLocaleString()}</td><td class="n">${s.flanges}</td><td class="n">${s.welds}</td><td class="n">${s.mass.toFixed(1)}</td></tr>`).join('')}</tbody></table></div>`;
-    if (cur) h += `<div class="sheetbox">${spoolSheet(cur, res)}</div>`;
+    if (curSec) h += `<div class="sheetbox">${sectionSheetFor(curSec, res)}</div>`; else if (cur) h += `<div class="sheetbox">${spoolSheet(cur, res)}</div>`;
     h += `<div class="sec"><h3>Bill of materials</h3><div class="tw"><table class="t"><thead><tr><th>Item</th><th>Size</th><th>Qty</th><th>Source</th></tr></thead><tbody>
       ${Object.values(res.bom.pipe).map(p => `<tr><td>Pipe ${esc(p.mat)} OD ${p.od.toFixed(1)} × ${p.emm.toFixed(1)}</td><td>DN${p.dn} PN${p.pn}</td><td class="n">${(p.len / 1000).toFixed(2)} m · ${p.mass.toFixed(0)} kg</td><td>${p.src}</td></tr>`).join('')}
       ${Object.values(res.bom.flange).map(f => `<tr><td>Flange: ${esc(f.type)}</td><td>DN${f.dn} PN${f.pn}</td><td class="n">${f.n} + gaskets + ${f.n * (f.fl.n || 0)} bolt sets</td><td>${f.fl.src}</td></tr>`).join('')}
@@ -231,11 +323,15 @@ function spoolRender() {
   el.innerHTML = h + '</div>';
   el.onclick = ev => { const r = ev.target.closest('[data-ssel]'), b = ev.target.closest('[data-sact]'); if (r) { SP.sel = r.dataset.ssel; spoolRender(); return; } if (!b) return; const a = b.dataset.sact;
     if (a === 'xlsx') spoolExcel(res); if (a === 'all') spoolAll(res); if (a === 'svg' && cur) saveFile(`${S.project.drawing_no}_${cur.id}_rev${S.project.revision}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + spoolSheet(cur, res));
+    if (a === 'secadd') { const ids = S.elements.map(x => x.id), n = secList().length + 1; secList().push({ id: 'SS-' + n, from: ids[0], to: ids[ids.length - 1] }); SP.sel = 'SS-' + n; touch(); renderDrawing(); spoolRender(); return; }
+    if (a === 'secdel') { S.spoolSections = secList().filter(x => x.id !== b.dataset.sid); touch(); renderDrawing(); spoolRender(); return; }
+    if (a === 'secsel') { SP.sel = b.dataset.sid; spoolRender(); return; }
+    if (a === 'vdadd') { const v = id => $('#' + id).value.trim(); if (!v('vdDn') || !v('vdFtf')) { toast('Enter at least DN and face-to-face.'); return; } S.catalogue = catRows().concat([{ item: v('vdItem'), dn: v('vdDn'), pn: v('vdPn'), ftf_mm: v('vdFtf'), height_mm: v('vdH'), supplier: v('vdSup') || 'vendor', part_no: v('vdPart') }]); touch(); toast('Vendor data added. Sheets use it now.'); spoolRender(); return; }
     if (a === 'tpl') saveFile('catalogue_template.csv', new Blob([catTemplate()], { type: 'text/csv' })); if (a === 'catclear') { S.catalogue = []; touch(); spoolRender(); } };
-  el.onchange = ev => { const k = ev.target.dataset.sk; if (k) { SP[k] = Math.max(0, +ev.target.value); spoolRender(); } if (ev.target.id === 'catFile' && ev.target.files[0]) { ev.target.files[0].text().then(t => { try { const n = catImport(t); toast(`Imported ${n} catalogue rows.`); } catch (e) { toast(e.message); } spoolRender(); }); } };
+  el.onchange = ev => { const ss = ev.target.dataset.ss; if (ss) { const x = secList().find(q => q.id === ev.target.dataset.sid); if (x) { x[ss] = ev.target.value; touch(); renderDrawing(); spoolRender(); } return; } const k = ev.target.dataset.sk; if (k) { SP[k] = Math.max(0, +ev.target.value); spoolRender(); } if (ev.target.id === 'catFile' && ev.target.files[0]) { ev.target.files[0].text().then(t => { try { const n = catImport(t); toast(`Imported ${n} catalogue rows.`); } catch (e) { toast(e.message); } spoolRender(); }); } };
 }
 function spoolAll(res) {
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(S.project.drawing_no)} spool sheets</title><style>body{margin:0}.pg{page-break-after:always;padding:6mm}svg{width:100%;height:auto}@page{size:A3 landscape;margin:5mm}</style></head><body>${res.spools.map(s => `<div class="pg">${spoolSheet(s, res)}</div>`).join('')}</body></html>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(S.project.drawing_no)} spool sheets</title><style>body{margin:0}.pg{page-break-after:always;padding:6mm}svg{width:100%;height:auto}@page{size:A3 landscape;margin:5mm}</style></head><body>${secList().map(x => `<div class="pg">${sectionSheetFor(x, res)}</div>`).join('')}${res.spools.map(s => `<div class="pg">${spoolSheet(s, res)}</div>`).join('')}</body></html>`;
   saveFile(`${S.project.drawing_no}_spool_sheets_rev${S.project.revision}.html`, new Blob([html], { type: 'text/html' })); toast('Open the downloaded file and print to PDF (A3 landscape).');
 }
 function spoolExcel(res) {
@@ -246,6 +342,7 @@ function spoolExcel(res) {
   add('BOM', [['Item', 'Size', 'Quantity', 'Unit', 'Source'], ...Object.values(res.bom.pipe).map(p => [`Pipe ${p.mat} OD ${p.od.toFixed(1)} x ${p.emm.toFixed(1)}`, `DN${p.dn} PN${p.pn}`, +(p.len / 1000).toFixed(2), 'm', p.src]),
     ...Object.values(res.bom.flange).map(f => [`Flange: ${f.type}`, `DN${f.dn} PN${f.pn}`, f.n, 'off', f.fl.src]), ...Object.values(res.bom.flange).map(f => [`Bolt set M${f.fl.m} x ${f.fl.n} (bolts, nuts, washers)`, `DN${f.dn} PN${f.pn}`, f.n, 'sets', f.fl.src]), ...Object.values(res.bom.flange).map(f => [`Gasket full face`, `DN${f.dn} PN${f.pn}`, f.n / 2, 'off', 'assumed 1 per joint']),
     ...Object.entries(res.bom.fittings).map(([k, n]) => [k + ' (fabricated)', '', n, 'off', 'fabrication']), ...res.bom.valves.map(v => [`${v.id} ${v.type} ${nice(v.style)}`, `DN${v.dn} PN${v.pn}`, 1, 'off', `ftf ${v.ftf} mm (${v.src})${v.ref ? ' ' + v.ref : ''}`])]);
+  add('Spool sections', [['Section', 'From', 'To', 'Item', 'Type', 'DN', 'PN', 'Face to face (mm)', 'Supplier / part', 'Status'], ...(res.secs || []).flatMap(b => b.err ? [[b.sec.id, b.sec.from, b.sec.to, b.err]] : [...b.items.filter(i => i.kind !== 'tee'), ...b.branches].map(i => [b.sec.id, b.sec.from, b.sec.to, i.e.id, tdef(i.e).name, i.dn, i.pn, i.vend ? Math.round(i.ftf) : 'TBC', i.vend ? [i.vr.supplier, i.vr.part_no].filter(Boolean).join(' ') : '', i.vend ? 'vendor data' : ['tank', 'pump'].includes(i.e.type) ? 'take from datasheet / GA' : 'No vendor data found - TBC']))]);
   add('Confirm with supplier', [['Item', 'Why'], ...res.notes.map(n => [n, '']), ...res.gaps.map(g => [g.what, g.why])]);
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   saveFile(`${S.project.drawing_no}_spools_rev${S.project.revision}.xlsx`, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));

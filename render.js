@@ -170,7 +170,7 @@ function renderPID(opts = {}) {
   const xs = ids.map(i => pos[i][0]), ys = ids.map(i => pos[i][1]);
   const minx = Math.min(...xs, 0) - 130, maxx = Math.max(...xs, 0) + 130, miny = Math.min(...ys, 0) - 150, maxy = Math.max(...ys, 0) + 190;
   const used = [...new Set(S.elements.map(e => e.type))];
-  const legendItems = [...used, ...(used.includes('bend') ? [] : ['bend']), ...(S.lines.some(l => lineNodes(l).length) ? ['__node'] : [])];
+  const legendItems = [...used, ...(used.includes('bend') ? [] : ['bend']), ...(S.lines.some(l => lineNodes(l).length) ? ['__node'] : []), ...((S.spoolSections || []).length ? ['__spool'] : [])];
   const footer = 200 + Math.ceil(legendItems.length / 3) * 36;
   const W = Math.max(maxx - minx, 820), H = maxy - miny + footer;
   const s = [];
@@ -195,6 +195,11 @@ function renderPID(opts = {}) {
   S.lines.forEach(l => { const pts = lay.routes[l.id]; if (!pts) return; lineNodes(l).forEach(n => { const q = pointAlong(pts, nodeFrac(l, n)).p; nodeAt[n.id] = { q, l }; PL.rect(q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9, 'node:' + n.id); }); });
   const abbrUsed = [...new Set(S.lines.map(l => lget(l, 'material')).filter(m => has(m) && MAT_ABBR[m]))];
   const abbrNote = abbrUsed.length ? 'Abbreviations: ' + abbrUsed.map(m => `${MAT_ABBR[m]} = ${nice(m)}`).join(', ') : '';
+  // spool sections: orange band under the pipes + a tag, so it is clear which runs get a spool (station) drawing
+  const spoolTags = [];
+  (S.spoolSections || []).forEach(sec => { const ids = typeof secLines === 'function' ? secLines(sec) : []; let first = null;
+    ids.forEach(id => { const pts = lay.routes[id]; if (!pts) return; s.push(`<polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="#ea580c" stroke-width="22" opacity=".22" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="#ea580c" stroke-width="22" opacity=".5" stroke-dasharray="2 9" stroke-linejoin="round" stroke-linecap="round"/>`); if (!first) first = pts; });
+    if (first) spoolTags.push({ sec, a: first[0], b: first[first.length - 1] }); });
   // lines
   S.lines.forEach(l => {
     const a = E(l.from), b = E(l.to); if (!a || !b || !pos[a.id] || !pos[b.id]) return;
@@ -259,9 +264,10 @@ function renderPID(opts = {}) {
     s.push('</g>');
   });
   Object.entries(nodeAt).forEach(([id, { q, l }]) => {
-    s.push(`<g data-id="${esc(l.id)}" data-nid="${esc(id)}" class="hit node"><title>Hydraulic node ${esc(id)} on ${esc(l.id)} (drag along the pipe)</title>${nodeSVG(q[0], q[1])}<rect x="${q[0] - 10}" y="${q[1] - 10}" width="20" height="20" fill="transparent"/></g>`);
+    s.push(`<g data-id="${esc(l.id)}" data-nid="${esc(id)}" class="hit node"><title>Hydraulic node ${esc(id)} on ${esc(l.id)} (drag along the pipe)</title>${nodeSVG(q[0], q[1])}<circle cx="${q[0]}" cy="${q[1]}" r="${Math.max(16, 18 / Math.max(.3, (typeof view !== 'undefined' && view.drZoom) || 1))}" fill="rgba(255,255,255,.01)"/></g>`);
     labS.push(placeBlock(PL, [{ t: id, fs: 9, b: true, col: INK }], [q[0], q[1] - 18], 'middle', 60));
   });
+  spoolTags.forEach(({ sec, a }) => labS.push(placeBlock(PL, [{ t: `SPOOL ${sec.id}: ${sec.from} to ${sec.to}`, fs: 9.5, b: true, col: '#c2410c' }], [a[0] + 4, a[1] - 38], 'start', 190)));
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
     s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
@@ -272,9 +278,10 @@ function renderPID(opts = {}) {
     const col = i % 3, row = Math.floor(i / 3), x = minx + 40 + col * 190, y = ly + 36 + row * 36;
     let g;
     if (t === '__node') g = `<g transform="translate(${x},${y})">${nodeSVG(0, 0)}</g>`;
+    else if (t === '__spool') g = `<g transform="translate(${x},${y})"><line x1="-12" y1="0" x2="12" y2="0" stroke="#ea580c" stroke-width="12" opacity=".3"/><line x1="-12" y1="0" x2="12" y2="0" stroke="${INK}" stroke-width="2.4"/></g>`;
     else if (t === 'air_valve') g = `<g transform="translate(${x},${y + 9}) scale(.5)"><path d="M-11 0 L11 0 M-11 -5 L-11 5 M11 -5 L11 5 M0 0 L0 -3" fill="none" stroke="${INK}" stroke-width="2"/><g transform="translate(0,-3) rotate(-90)">${symbolSVG('air_valve')}</g></g>`;
     else g = `<g transform="translate(${x},${y}) scale(${t === 'tank' ? .35 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g>`;
-    s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
+    s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === '__spool' ? 'Spool drawing section' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
   const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Corners = 90° bends. Rings = hydraulic nodes.`, `${fluids.length + 3}. Dots on symbols = open review findings.`, `${fluids.length + 4}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Items sit on straight pipe;`, `    the pipe turns after the item, never at it.`];

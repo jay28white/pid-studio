@@ -64,3 +64,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Sketch reading: new prompt (trace main pipe source to sink; air/scour valves are branches off a tee; actuator bell is part of the control valve), a second AI checking pass, and an automatic repair that turns an air/scour valve wired in series into tee + branch.
 - Layout: a tee carrying an air or scour valve sits on a straight run; the valve stands square to the pipe (air valve up, scour valve down); no tee on a corner.
 - Hydraulic nodes can be dragged along their pipe on the P&ID tab (chainage updates).
+
+## Build 2026-12-06d
+- Spool sections: pick runs (e.g. TK-101 to FT-101, IV-103 to TK-102) in the Spool tab. They are outlined in orange on the P&ID with a SPOOL tag and a legend entry, and each gets a station sheet (also in "All sheets" and the Excel file).
+- Valves on the station sheet are drawn to the vendor's face-to-face length (and height) when the catalogue has them (import CSV or "Add vendor valve data"). Otherwise a placeholder reads "NO VENDOR DATA FOUND - TBC" and the pipe cut length beside it is marked TBC.
+- Hydraulic node grab area enlarged; nodes drag along the pipe on the P&ID tab.
