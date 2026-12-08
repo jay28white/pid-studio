@@ -6,10 +6,11 @@ const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 /* orientation of a symbol: the air valve always points up; the scour valve keeps its discharge arrow pointing down */
 function symRot(type, ang) {
   if (type === 'air_valve') return ' rotate(-90)';
+  if (type === 'relief_valve') return ' rotate(90)';
   if (type === 'scour_valve') { const cs = Math.cos(ang * Math.PI / 180); return cs < -.5 ? ' scale(-1,1)' : ` rotate(${ang})`; }
   return ` rotate(${ang})`;
 }
-const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, terminal: 8 };
+const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, relief_valve: 9, terminal: 8 };
 const SEV_COL = { ERROR: '#d62728', WARN: '#e69500' };
 
 /* ---------- watermark: this tool never produces a final model ---------- */
@@ -39,6 +40,8 @@ function symbolSVG(t, sw = 2) {
     }
     // scour valve (engineer's drawing): two flanges "I--I" in line with the pipe, one diagonal line off the body to a small discharge arrow.
     case 'scour_valve': return `<path d="M-7 0 L7 0 M-7 -8 L-7 8 M7 -8 L7 8" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(0, 0, 5, 6.4) + `<polygon points="9.4,11.8 2.7,8.3 7.3,4.5" fill="${INK}"/>`;
+    // spring-loaded pressure relief valve: flange bar on the branch, spring (zig-zag) stem, closing disc and a discharge arrow.
+    case 'relief_valve': return `<path d="M-8 0 L8 0 M-8 -4 L-8 4 M8 -4 L8 4" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 0 L0 3 L-4 5.5 L4 9 L-4 12.5 L4 16 L0 18.5 L0 20 M-6 20 L6 20" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 20 L0 26" stroke="${INK}" stroke-width="${sw}"/><polygon points="-3.5,24 3.5,24 0,30" fill="${INK}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
     // T-piece: run with a flange bar at each end and the branch stub with its own bar
     case 'tee': return `<path d="M-11 0 L11 0 M0 0 L0 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-11 -5 L-11 5 M11 -5 L11 5 M-5 -11 L5 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/>`;
@@ -96,7 +99,7 @@ function mkPlacer() {
 /* a label box centred at c, rotated by a (rad), text w x h */
 const lbox = (c, a, w, h) => ({ c, hw: w / 2 + 1, hh: h / 2 + 1, a });
 /* local symbol boxes [x0,y0,x1,y1] in symbol space, rotated by the symbol's own orientation */
-const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 32, 11], scour_valve: [-9, -9, 11, 14], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
+const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 32, 11], scour_valve: [-9, -9, 11, 14], relief_valve: [-9, -2, 9, 32], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
 function symAABB(type, p, angDeg) {
   const b = SYMBOX[type] || [-15, -11, 15, 11], a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [p[0] + x * c - y * s, p[1] + x * s + y * c]);
@@ -285,7 +288,7 @@ function renderPID(opts = {}) {
     else if (t === '__spool') g = `<g transform="translate(${x},${y})"><line x1="-12" y1="0" x2="12" y2="0" stroke="#ea580c" stroke-width="12" opacity=".3"/><line x1="-12" y1="0" x2="12" y2="0" stroke="${INK}" stroke-width="2.4"/></g>`;
     else if (t === 'air_valve') g = `<g transform="translate(${x},${y + 9}) scale(.5)"><path d="M-11 0 L11 0 M-11 -5 L-11 5 M11 -5 L11 5 M0 0 L0 -3" fill="none" stroke="${INK}" stroke-width="2"/><g transform="translate(0,-3) rotate(-90)">${symbolSVG('air_valve')}</g></g>`;
     else g = `<g transform="translate(${x},${y}) scale(${t === 'tank' ? .35 : .8})">${symbolSVG(TYPES[t] ? t : 'custom')}</g>`;
-    s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === '__spool' ? 'Spool drawing section' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
+    s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === '__spool' ? 'Spool drawing section' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'relief_valve' ? 'Pressure relief valve (spring loaded)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
   const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Corners = 90° bends. Rings = hydraulic nodes.`, `${fluids.length + 3}. Dots on symbols = open review findings.`, `${fluids.length + 4}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Items sit on straight pipe;`, `    the pipe turns after the item, never at it.`];

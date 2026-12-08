@@ -131,12 +131,23 @@ function hydBuild() {
     const A = d => Math.PI * (d / 1000) ** 2 / 4, c = (Cd, d) => Cd * A(d) * Math.sqrt(2 * G * 830);
     const av = { id: e.id, node: nid, z: elevOf(E(nid)), cin: c(.6, din), cout: c(.5, dout), din, dout, Va: 0 }; node[nid].av = av; avs.push(av);
   });
+  // spring-loaded relief valves: on the tee their branch line leaves from; transient cases only (the steady state ignores them)
+  const rvs = [];
+  S.elements.filter(e => e.type === 'relief_valve').forEach(e => {
+    const l = S.lines.find(x => x.from === e.id || x.to === e.id); if (!l) return; const nid = l.from === e.id ? l.to : l.from;
+    if (!node[nid] || node[nid].kind === 'fixed') { assume.push(`${e.id}: not on a pipe junction, so it is ignored by the transient model.`); return; }
+    const ps = node[nid].pipes.map(q => q.p.ratingKPa).filter(v => v > 0), rate = ps.length ? Math.min(...ps) : 1600, set = num(e.set_kpa) ?? Math.round(.95 * rate), dmm = num(e.relief_dn_mm) ?? (num(e.dn) ? num(e.dn) * .8 : 80);
+    if (!has(e.set_kpa)) assume.push(`${e.id}: set pressure assumed ${set} kPa (95% of the lowest pipe rating at its junction). Enter the real set pressure in the Item tab.`);
+    if (!has(e.relief_dn_mm)) assume.push(`${e.id}: relief orifice assumed ${dmm.toFixed(0)} mm (80% of the valve size).`);
+    assume.push(`${e.id}: spring-loaded relief valve is simulated in the transient cases only; it opens from ${set} kPa to full lift at ${Math.round(set * 1.1)} kPa and discharges to atmosphere.`);
+    const A = Math.PI * (dmm / 1000) ** 2 / 4, rv = { id: e.id, node: nid, z: elevOf(E(nid)), set, setM: set / 9.81, kv: .6 * A * Math.sqrt(2 * G), dmm, vol: 0, qmax: 0, open: 0 }; node[nid].rv = rv; rvs.push(rv);
+  });
   const pumps = Object.values(elems).filter(o => o.type === 'pump');
   if (!pumps.length) warn.push('No pump in the model: flow can only be driven by tank levels.');
   if (!pipes.length) warn.push('No pipelines to analyse.');
   const tanks = Object.values(elems).filter(o => o.type === 'tank');
   tanks.forEach(o => { if (!has(o.e.base_elev_m) && !has(o.e.elev_m)) {} });
-  return { pipes, elems, node, warn, assume, pumps, tanks, avs };
+  return { pipes, elems, node, warn, assume, pumps, tanks, avs, rvs };
 }
 
 /* ---------------- steady state: global gradient algorithm ---------------- */
@@ -251,6 +262,7 @@ function hydTransient(net, sc) {
   if (VS) { const nd = VS.nodeRef = nodes[VS.node], zN = VS.z, hatm = 10.33, hp = VS.preKPa / (9.81) + hatm, nn = VS.n || 1.2, Vt = VS.Vt;
     VS.gasAt = H => Math.min(Vt, Vt * Math.pow(hp / Math.max(0.5, H - zN + hatm), 1 / nn));
     VS.Vg = VS.gasAt(sol.H[VS.node] ?? zN); VS.Vg0 = VS.Vg; VS.VgMin = VS.Vg; VS.pk = -1e9; VS.qin = 0; VS.qmax = 0; VS.qout = 0; VS.Hn = sol.H[VS.node] ?? zN; VS.Hmaxn = -1e9; VS.Hminn = 1e9; VS.VgMax = VS.Vg; }
+  const rvOn = sc.rv !== false && !!(net.rvs && net.rvs.length); (net.rvs || []).forEach(r => { r.vol = 0; r.qmax = 0; r.open = 0; });
   const avOn = !!(sc.av && net.avs && net.avs.length); (net.avs || []).forEach(a => { a.Va = 0; a.vmax = 0; a.inMax = 0; a.outMax = 0; });
   // animation frames: H along every pipe (decimated) with the envelopes built up so far
   const frEvery = Math.max(1, Math.ceil(stepN / 260)), nFr = Math.floor(stepN / frEvery) + 2, fr = { t: [], pipes: {}, n: 0 };
@@ -291,7 +303,16 @@ function hydTransient(net, sc) {
           H = .5 * (lo + hi); const net_in = sw - H * sb; av.Va = Math.max(0, av.Va - net_in * dt); av.q = net_in; av.vmax = Math.max(av.vmax, av.Va); av.inMax = Math.max(av.inMax, -net_in); av.outMax = Math.max(av.outMax || 0, net_in);
         } else av.q = 0;
         av.H = H;
-      } nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
+      }
+      if (rvOn && nd.rv) {                                        // spring-loaded relief valve: opens as the junction pressure passes the set pressure
+        const rv = nd.rv, hz = H - rv.z, fo = Math.max(0, Math.min(1, (hz - rv.setM) / (.1 * rv.setM)));
+        if (fo > 0) {
+          const g = h => { const x = h - rv.z, f = Math.max(0, Math.min(1, (x - rv.setM) / (.1 * rv.setM))); return f * rv.kv * Math.sqrt(Math.max(0, x)); };
+          let lo = rv.z + rv.setM * .9, hi = H; if (sw - lo * sb - g(lo) < 0) { H = lo; } else { for (let it = 0; it < 40; it++) { const m = .5 * (lo + hi); if (sw - m * sb - g(m) > 0) lo = m; else hi = m; } H = .5 * (lo + hi); }
+          const q = g(H); rv.vol += q * dt; rv.qmax = Math.max(rv.qmax, q); rv.open = Math.max(rv.open, Math.min(1, (H - rv.z - rv.setM) / (.1 * rv.setM)));
+        }
+      }
+      nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
     });
     // 3. in-line elements
     els.forEach(el => {
@@ -370,7 +391,7 @@ function hydTransient(net, sc) {
     }
     nStep++;
   }
-  const out = { vessel: VS ? { node: VS.node, Vt: VS.Vt, preKPa: VS.preKPa, n: VS.n || 1.2, Vg0: VS.Vg0, VgMin: VS.VgMin, VgMax: VS.VgMax, qmax: VS.qmax, qout: VS.qout, pmaxKPa: (VS.Hmaxn - VS.z) * 9.81, pminKPa: (VS.Hminn - VS.z) * 9.81 } : null, kind: sc.kind, av: avOn, avs: avOn ? net.avs.map(a => ({ id: a.id, node: a.node, z: a.z, vmax: a.vmax, inMax: a.inMax, outMax: a.outMax || 0, din: a.din, dout: a.dout })) : [], frames: fr, dt, steps: nStep, tsim, rec, cav, cavPipes: cavNodes, ms: performance.now() - t0, cells: cells(dt) };
+  const out = { rvs: rvOn ? net.rvs.map(r => ({ id: r.id, node: r.node, set: r.set, vol: r.vol, qmax: r.qmax, open: r.open, dmm: r.dmm })) : [], vessel: VS ? { node: VS.node, Vt: VS.Vt, preKPa: VS.preKPa, n: VS.n || 1.2, Vg0: VS.Vg0, VgMin: VS.VgMin, VgMax: VS.VgMax, qmax: VS.qmax, qout: VS.qout, pmaxKPa: (VS.Hmaxn - VS.z) * 9.81, pminKPa: (VS.Hminn - VS.z) * 9.81 } : null, kind: sc.kind, av: avOn, avs: avOn ? net.avs.map(a => ({ id: a.id, node: a.node, z: a.z, vmax: a.vmax, inMax: a.inMax, outMax: a.outMax || 0, din: a.din, dout: a.dout })) : [], frames: fr, dt, steps: nStep, tsim, rec, cav, cavPipes: cavNodes, ms: performance.now() - t0, cells: cells(dt) };
   out.pipes = pipes.map(p => ({ id: p.id, pmax: p.pmax, pmin: p.pmin, pmaxAt: p.pmaxAt, pminAt: p.pminAt, pmaxT: p.pmaxT, pminT: p.pminT, Vmax: p.Vmax, Hmax: Array.from(p.Hmax), Hmin: Array.from(p.Hmin), N: p.N, L: p.L, z1: p.z1, z2: p.z2, rating: p.ratingKPa, surge: p.surgeFactor, a: p.aa, mat: p.mat, pn: p.pn, rho: p.rho }));
   out.slam = els.filter(e => e.type === 'check_valve' && e.slamT !== undefined).map(e => ({ id: e.id, t: e.slamT }));
   return out;
@@ -402,8 +423,8 @@ function hydRun(kind, opt = {}) {
   else initial = { H: res.steady.H, Q: res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) };
   const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0) };
   res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
-  sc.av = opt.avBig ? true : p.av !== false; sc.vessel = opt.vesselVt ? mitVesselCfg(net, res.steady.H, opt.vesselVt) : opt.vessel !== undefined ? opt.vessel : mitVesselCfg(net, res.steady.H); res.mitVessel = sc.vessel ? { node: sc.vessel.node, Vt: sc.vessel.Vt, preKPa: sc.vessel.preKPa } : null; res.tr = hydTransient(net, sc);
-  res.base = opt.noBase ? res.tr : (sc.vessel || (sc.av && net.avs.length)) ? hydTransient(net, { ...sc, av: false, vessel: null }) : res.tr;   // the same event with no mitigation
+  sc.rv = opt.noRv ? false : p.rv !== false; sc.av = opt.avBig ? true : p.av !== false; sc.vessel = opt.vesselVt ? mitVesselCfg(net, res.steady.H, opt.vesselVt) : opt.vessel !== undefined ? opt.vessel : mitVesselCfg(net, res.steady.H); res.mitVessel = sc.vessel ? { node: sc.vessel.node, Vt: sc.vessel.Vt, preKPa: sc.vessel.preKPa } : null; res.tr = hydTransient(net, sc);
+  res.base = opt.noBase ? res.tr : (sc.vessel || (sc.av && net.avs.length) || (sc.rv && net.rvs.length)) ? hydTransient(net, { ...sc, av: false, vessel: null, rv: false }) : res.tr;   // the same event with no mitigation
   res.sc = sc; try { res.sig = JSON.stringify([S.elements, S.lines]); } catch (e) { res.sig = ''; }
   if (!opt.noBase && p.compare && net.avs.length) { const alt = hydTransient(net, { ...sc, av: !sc.av }); res.alt = { av: !sc.av, tr: alt }; }
   judgeTransient(net, res);

@@ -372,9 +372,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = view.dtab === 'hyd' || view.dtab === 'spool' || view.dtab === 'pump';
-  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['hyd', 'spool', 'pump', 'npsh', 'mit'].includes(view.dtab);
+  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -934,7 +934,7 @@ function repairTopology(j) {
   const els = (j.elements || []).slice(), lines = (j.lines || []).map(l => ({ ...l }));
   const ctr = e => { const b = e.bbox.map(Number); return [b[0] + b[2] / 2, b[1] + b[3] / 2]; };
   els.forEach((e, i) => {
-    if (!e || !['air_valve', 'scour_valve'].includes(e.type) || !Array.isArray(e.bbox)) return;
+    if (!e || !['air_valve', 'scour_valve', 'relief_valve'].includes(e.type) || !Array.isArray(e.bbox)) return;
     const inn = lines.filter(l => l.to === i), out = lines.filter(l => l.from === i);
     if (!(inn.length >= 1 && out.length >= 1)) return;              // already a branch end (or isolated)
     const a = els[inn[0].from], b = els[out[0].to]; if (!a || !b || !Array.isArray(a.bbox) || !Array.isArray(b.bbox)) return;

@@ -19,6 +19,9 @@ const TYPES = {
   scour_valve:     { name: 'Scour valve', prefix: 'SV', cat: 'valve', vc: 'valve', rot: true,
                      styles: ['gate', 'butterfly', 'ball', 'plug', 'other'],
                      req: ['dn', 'style', 'actuation', 'body_material', 'pressure_class', 'discharge_to'] },
+  relief_valve:    { name: 'Pressure relief valve (spring loaded)', prefix: 'PRV', cat: 'valve', vc: 'valve', rot: true,
+                     styles: ['spring_loaded', 'pilot_operated', 'other'],
+                     req: ['dn', 'style', 'body_material', 'pressure_class'] },
   flowmeter:       { name: 'Flowmeter', prefix: 'FT', cat: 'instrument', vc: 'instrument', rot: true,
                      req: ['dn', 'meter_type', 'signal', 'vendor'] },
   tee:             { name: 'T-piece', prefix: 'TE', cat: 'fitting', rot: false, req: [] },
@@ -27,7 +30,7 @@ const TYPES = {
   terminal:        { name: 'Boundary / terminal point', prefix: 'X', cat: 'boundary', rot: true, added: true, req: ['kind'] },
 };
 const INLINE = new Set(['check_valve', 'isolation_valve', 'control_valve', 'flowmeter', 'bend']);
-const VALVES = new Set(['check_valve', 'isolation_valve', 'control_valve', 'air_valve', 'scour_valve']);
+const VALVES = new Set(['check_valve', 'isolation_valve', 'control_valve', 'air_valve', 'scour_valve', 'relief_valve']);
 const LINE_REQ = ['fluid', 'material', 'dn', 'pressure_class', 'length_m', 'flow_ls', 'op_pressure_kpag', 'design_pressure_kpag', 'design_temp_c', 'installation'];
 
 // choices: array | 'fluids' | 'materials' | 'bodyMat' | 'subtypes' | 'styles' | 'vendors'
@@ -66,7 +69,7 @@ const ATTRS = {
 // shown in the item form but not asked for by default
 const OPTIONAL = {
   pump: ['power_kw', 'model'], check_valve: ['model'], control_valve: ['model'], isolation_valve: ['model'],
-  air_valve: ['model'], scour_valve: ['model'], flowmeter: ['model'],
+  air_valve: ['model'], scour_valve: ['model'], relief_valve: ['model'], flowmeter: ['model'],
 };
 ATTRS.power_kw = { label: 'Power (kW)', type: 'num' };
 // hydraulic inputs (optional, used by the Hydraulics tab; blanks fall back to listed assumptions)
@@ -90,6 +93,8 @@ Object.keys(OPTIONAL).forEach(k => OPTIONAL[k].push('elev_m'));
 OPTIONAL.pump.push('speed_pct', 'suction_level_m', 'shutoff_head_m', 'efficiency_pct', 'speed_rpm', 'inertia_kgm2');
 Object.assign(ATTRS, { air_in_mm: { label: 'Air inflow orifice (mm)', type: 'num' }, air_out_mm: { label: 'Air outflow orifice (mm)', type: 'num' } });
 OPTIONAL.air_valve.push('air_in_mm', 'air_out_mm');
+Object.assign(ATTRS, { set_kpa: { label: 'Set (opening) pressure (kPa g)', type: 'num' }, relief_dn_mm: { label: 'Relief orifice diameter (mm)', type: 'num' } });
+OPTIONAL.relief_valve.push('set_kpa', 'relief_dn_mm');
 OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('k_open'); OPTIONAL.flowmeter.push('k_open');
 OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 

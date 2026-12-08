@@ -14,7 +14,7 @@ function mitData() {
 function hydVesselNodes(net) {   // junctions a vessel can be connected to (tees and similar), main path first
   const tied = new Set(); Object.values(net.elems).forEach(o => { if (o.u) { tied.add(o.u); tied.add(o.d); } });
   const order = []; hydMainPath(net).forEach(id => { const p = net.pipes.find(q => q.id === id); if (p) { order.push(p.s); order.push(p.t); } });
-  const ok = id => { const nd = net.node[id], e = E(id); return nd && nd.kind === 'free' && nd.pipes.length >= 2 && !tied.has(id) && e && e.type !== 'air_valve' && e.type !== 'scour_valve'; };
+  const ok = id => { const nd = net.node[id], e = E(id); return nd && nd.kind === 'free' && nd.pipes.length >= 2 && !tied.has(id) && e && e.type !== 'air_valve' && e.type !== 'scour_valve' && e.type !== 'relief_valve'; };
   const seen = new Set(), res = [];
   [...order, ...Object.keys(net.node)].forEach(id => { if (!seen.has(id) && ok(id)) { seen.add(id); res.push(id); } });
   return res.sort((a, b) => (E(a).type === 'tee' ? 0 : 1) - (E(b).type === 'tee' ? 0 : 1)).map(id => ({ id, type: E(id).type, z: elevOf(E(id)) }));
@@ -154,29 +154,48 @@ function mitHTML(r) {
   }
   return `<div class="sec mit"><h3>Mitigation <span class="hint">surge protection: air valves and bladder vessel</span></h3>${need}
     <div class="mitpick"><label class="mitcard ${tr.av ? 'on' : ''}"><input type="checkbox" data-mact="avtoggle" ${HYD.p.av !== false ? 'checked' : ''} ${hasAV ? '' : 'disabled'}> <b>Anti-surge air valves</b><br><span class="muted small">${hasAV ? net.avs.map(a => a.id + ' ' + a.din + '/' + a.dout + ' mm').join(', ') : 'none in the model'} &middot; ${HYD.p.av !== false && hasAV ? 'ON' : 'OFF'}</span></label>
+      ${net.rvs && net.rvs.length ? `<label class="mitcard ${tr.rvs && tr.rvs.length ? 'on' : ''}"><input type="checkbox" data-mact="rvtoggle" ${HYD.p.rv !== false ? 'checked' : ''}> <b>Spring-loaded relief valve</b><br><span class="muted small">${net.rvs.map(x => x.id + ' set ' + x.set + ' kPa, ' + x.dmm.toFixed(0) + ' mm').join(', ')} &middot; ${HYD.p.rv !== false ? 'ON' : 'OFF'}${tr.rvs && tr.rvs.length ? ' &middot; ' + tr.rvs.map(x => x.id + (x.vol > 0 ? ' opened (' + (x.vol * 1000).toFixed(0) + ' L released, peak ' + (x.qmax * 1000).toFixed(0) + ' L/s)' : ' did not open')).join('; ') : ''}</span></label>` : `<div class="mitcard"><b>Spring-loaded relief valve</b><br><span class="muted small">none in the model: add one between the check valve and the isolation valve (Symbols tab, "Pressure relief valve"). It is simulated in the transient cases only.</span></div>`}
       <label class="mitcard ${tr.vessel ? 'on' : ''}"><input type="checkbox" data-mact="vtoggle" ${m.vOn ? 'checked' : ''} ${vnodes.length ? '' : 'disabled'}> <b>Bladder vessel</b><br><span class="muted small">${m.vOn && tr.vessel ? tr.vessel.Vt + ' m3 at ' + esc(tr.vessel.node) + ', pre-charge ' + f0(tr.vessel.preKPa) + ' kPa' : 'not in the model'} &middot; ${m.vOn ? 'ON' : 'OFF'}</span></label></div>
     <p class="muted small">Switch each device on or off: the event is re-run and the chart and table compare it with no mitigation at all.</p>
     ${mitProfileSVG(r)}${cmp}
     <h4 style="margin:12px 0 4px">Sizing tool</h4><div class="chips" role="radiogroup"><button class="chip ${sel === 'av' ? 'on' : ''}" data-mact="sel" data-k="av">Anti-surge air valve</button><button class="chip ${sel === 'bladder' ? 'on' : ''}" data-mact="sel" data-k="bladder">Bladder vessel</button></div>${tool}</div>`;
 }
-function mitRerun() { hydDo(HYD.p.scenario === 'steady' ? 'trip' : HYD.p.scenario); if (HYD.p.scenario === 'steady') HYD.p.scenario = 'trip'; hydRender(); }
+function mitRefresh() { if (view.dtab === 'mit') mitRender(); else hydRender(); }
+function mitRerun() { if (HYD.p.scenario === 'steady') HYD.p.scenario = 'trip'; hydDo(HYD.p.scenario); mitRefresh(); }
+function hydPumpChips() {   // choose how many of the pumps run in the simulation (the others are switched off)
+  const pumps = S.elements.filter(e => e.type === 'pump'); if (pumps.length < 2) return '';
+  const run = pumps.filter(e => !HYD.p.off[e.id]).length;
+  return `<div class="chips" role="radiogroup" aria-label="Pumps in operation"><span class="muted small" style="align-self:center;margin-right:6px">Pumps in operation</span>${pumps.map((e, i) => `<button class="chip ${run === i + 1 ? 'on' : ''}" data-mact="npump" data-k="${i + 1}">${i + 1 === pumps.length ? 'All ' + pumps.length + ' pumps' : (i + 1) + ' pump' + (i ? 's' : '') + ' (' + pumps.slice(0, i + 1).map(x => x.id).join(' + ') + ')'}</button>`).join('')}</div>`;
+}
+function mitRender() {
+  const el = $('#mitPane'); if (!el) return; const r = HYD.last, p = HYD.p, kinds = ['trip', 'valve', 'slam', 'start'];
+  el.innerHTML = `<div class="hyd"><div class="hbar"><div class="chips" role="radiogroup" aria-label="Surge case">${kinds.map(k => `<button class="chip ${p.scenario === k ? 'on' : ''}" data-mact="case" data-k="${k}">${esc(SCEN[k].split(':')[0])}</button>`).join('')}</div>
+    <div class="muted small">${esc(SCEN[p.scenario] || '')}</div><div class="hform">${hydPumpChips()}<button class="btn pri" data-mact="run">Run ${p.scenario === 'steady' ? 'pump shutdown' : 'simulation'}</button></div></div>
+    ${r && r.tr ? mitHTML(r) : `<div class="hmsg">Pick a surge case and press Run. The Mitigation tab then shows where the surge goes past the pipe rating or toward vapour pressure, and sizes air valves, a bladder vessel or relief valve.</div>`}</div>`;
+  el.onclick = ev => { if (!mitClick(ev)) { /* nothing else */ } }; el.onchange = ev => { mitChange(ev); };
+  try { mitHoverBind(); } catch (e) { console.error(e); }
+}
 function mitClick(ev) {
   const b = ev.target.closest('[data-mact]'); if (!b) return false; const a = b.dataset.mact, m = mitData();
-  if (a === 'avtoggle' || a === 'vtoggle') return true;      // handled on change
-  if (a === 'sel') { m.sel = b.dataset.k; hydRender(); }
-  else if (a === 'avsize') { withBusy('Sizing the air valves...', async () => { await new Promise(r => setTimeout(r, 30)); mitSizeAV(); }).then(() => hydRender()); }
-  else if (a === 'vsize') { withBusy('Sizing the bladder vessel (running the surge model for each size)...', async () => { await new Promise(r => setTimeout(r, 30)); mitSizeVessel(); }).then(() => hydRender()); }
+  if (a === 'avtoggle' || a === 'vtoggle' || a === 'rvtoggle') return true;      // handled on change
+  if (a === 'npump') { const ps = S.elements.filter(e => e.type === 'pump'), n = +b.dataset.k; ps.forEach((e, i) => { HYD.p.off[e.id] = i >= n; }); touch(); if (HYD.last) mitRerun(); else mitRefresh(); return true; }
+  if (a === 'case') { HYD.p.scenario = b.dataset.k; mitRerun(); return true; }
+  if (a === 'run') { mitRerun(); return true; }
+  if (a === 'sel') { m.sel = b.dataset.k; mitRefresh(); }
+  else if (a === 'avsize') { withBusy('Sizing the air valves...', async () => { await new Promise(r => setTimeout(r, 30)); mitSizeAV(); }).then(() => mitRefresh()); }
+  else if (a === 'vsize') { withBusy('Sizing the bladder vessel (running the surge model for each size)...', async () => { await new Promise(r => setTimeout(r, 30)); mitSizeVessel(); }).then(() => mitRefresh()); }
   else if (a === 'avapply') { const n = mitApplyAV(); if (n) { HYD.p.av = true; mitRerun(); toast(`Sizes applied to ${n} air valve(s) and the event re-run.`); } else toast('No sized valve to apply.'); }
   else if (a === 'vapply') { const s = MIT.vsizing; if (s && s.pick) { m.v.Vt = s.pick.Vt; m.vOn = true; touch(); mitRerun(); } }
   return true;
 }
 function mitChange(ev) {
   const t = ev.target, k = t.dataset.mk, m = mitData();
+  if (t.dataset.mact === 'rvtoggle') { HYD.p.rv = t.checked; touch(); mitRerun(); return true; }
   if (t.dataset.mact === 'avtoggle') { HYD.p.av = t.checked; touch(); mitRerun(); return true; }
   if (t.dataset.mact === 'vtoggle') { m.vOn = t.checked; touch(); mitRerun(); return true; }
   if (!k) return false;
   if (k === 'all') m.all = t.checked; else { const [g, f] = k.split('.'); const val = t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value; (g === 'v' ? m.v : m.lim)[f] = val; }
-  touch(); if (['v.node', 'v.frac', 'v.pre_kpa', 'v.n', 'v.Vt', 'lim.pmin', 'lim.pmaxMode'].includes(k) && HYD.last && HYD.last.tr) { if (m.vOn || k.startsWith('lim')) mitRerun(); else hydRender(); } return true;
+  touch(); if (['v.node', 'v.frac', 'v.pre_kpa', 'v.n', 'v.Vt', 'lim.pmin', 'lim.pmaxMode'].includes(k) && HYD.last && HYD.last.tr) { if (m.vOn || k.startsWith('lim')) mitRerun(); else mitRefresh(); } return true;
 }
 function mitHoverBind() {
   const w = $('#mitWrap'), cd = MIT.cd; if (!w || !cd) return; const over = $('#mitOver'), tip = $('#mitTip');

@@ -111,3 +111,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-08k
 - Pump selection tab: 'Link to the Hydraulics tab' (curve, speed %, pumps installed feed the P&ID pumps and refresh the steady state); new pump field 'Running speed (% of rated)' used by the hydraulics solver (affinity laws). 'Take from the P&ID model' now also reads speed and running pump count.
 - Closed-NRV finding; out-of-date results banner.
+
+## Build 2026-12-08l
+- New spring-loaded pressure relief valve symbol (PRV, between check valve and isolation valve, branch off a tee). Transient cases only: opens from its set pressure (default 95% of the lowest pipe rating) to full lift at +10%. Switch it on/off in the Mitigation tab; the steady state ignores it.
+- Mitigation and NPSH are now their own tabs (removed from Hydraulics and Pump selection).
+- Pumps in operation chips (1 pump / all pumps) on the Hydraulics and Mitigation tabs.
+- Hydraulics charts share one head (m RL) scale, show chainage labels in the equal-spacing view, and draw the pump lift line.

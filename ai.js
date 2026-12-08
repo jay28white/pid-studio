@@ -57,6 +57,7 @@ const TYPE_GUIDE = `Symbol types (use these exact keys):
 - bend: a 90 degree corner of pipe
 - air_valve: UPDATED drawing: a horizontal bar with a tick at each end (the flange), a coiled/zig-zag stem standing on it and a small triangle on top, off the main pipe (see the 'updated symbols' image)
 - scour_valve: UPDATED drawing: a horizontal bar with a tick at each end (the flange) and a single line running off diagonally from it to a small arrow/outlet mark (drain), off the main pipe (see the 'updated symbols' image)
+- relief_valve: a spring-loaded pressure relief valve drawn as a flange bar on a short stub off a tee, a zig-zag (spring) stem and a discharge arrow/triangle at its end. It is a BRANCH off a tee, usually between a check valve and an isolation valve just after a pump.
 - flowmeter: a small rectangle on the pipe containing a wave/M
 - tank: a rectangle or cylinder drawn as a storage vessel
 - terminal: a boundary point such as a source, sink, drain or tie-in

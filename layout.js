@@ -103,7 +103,7 @@ function layoutSketch() {
 /* ---------- drawing rules applied to the positions: straight runs for in-line items, air valves square to the pipe, user moves ---------- */
 const RAD = e => (typeof RADIUS !== 'undefined' && RADIUS[e.type]) || 14;
 const isMoved = e => has(e.mx) || has(e.my);
-const isBranchEl = e => e && (e.type === 'air_valve' || e.type === 'scour_valve');
+const isBranchEl = e => e && (e.type === 'air_valve' || e.type === 'scour_valve' || e.type === 'relief_valve');
 const hasAV = e => e.type === 'tee' && outs(e.id).some(l => isBranchEl(E(l.to)));
 // a tee that carries an air/scour valve sits ON a straight run: the main pipe goes straight through it, the valve hangs square to it
 const mainOut = e => e.type === 'tee' && hasAV(e) && ins(e.id).length === 1 ? outs(e.id).filter(l => !isBranchEl(E(l.to))) : [];
@@ -141,7 +141,7 @@ function fixLayout(pos) {
     else { const mo = outs(fl[0].from).find(l => l.to !== e.id && pos[l.to]); if (mo) ax = axisOf(pos[mo.to][0] - tp[0], pos[mo.to][1] - tp[1]); }
     if (!ax) return;
     const off = [pos[e.id][0] - tp[0], pos[e.id][1] - tp[1]];
-    const perp = ax[1] === 0 ? [0, e.type === 'scour_valve' ? 1 : -1] : [off[0] < 0 ? -1 : 1, 0];
+    const perp = ax[1] === 0 ? [0, (e.type === 'scour_valve' || e.type === 'relief_valve') ? 1 : -1] : [off[0] < 0 ? -1 : 1, 0];
     const dist = Math.min(110, Math.max(40, Math.abs(off[0] * perp[0] + off[1] * perp[1])));
     pos[e.id] = [tp[0] + perp[0] * dist, tp[1] + perp[1] * dist];
   });

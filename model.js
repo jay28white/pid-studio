@@ -25,6 +25,7 @@ function autoDesc(e) {
     case 'isolation_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}isolation valve`; a.push(...tail); break;
     case 'control_valve': core = `${dn}${has(e.cv_function) ? n(e.cv_function) + ' ' : ''}control valve`; a.push(...tail, ...(has(e.fail_position) ? [n(e.fail_position)] : [])); break;
     case 'air_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}air valve`; a.push(...tail); break;
+    case 'relief_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}pressure relief valve`; a.push(...tail, ...(has(e.set_kpa) ? ['set ' + e.set_kpa + ' kPa'] : [])); break;
     case 'scour_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}scour valve`; a.push(...tail, ...(has(e.discharge_to) ? ['discharges to ' + e.discharge_to] : [])); break;
     case 'flowmeter': core = `${dn}${has(e.meter_type) ? n(e.meter_type) + ' ' : ''}flowmeter`; if (has(e.signal)) a.push(n(e.signal)); break;
     case 'tank': core = `${has(e.volume_kl) ? e.volume_kl + ' kL ' : ''}${has(e.tank_material) ? n(e.tank_material) + ' ' : ''}tank`; break;
@@ -121,7 +122,7 @@ function runRules() {
     if (t === 'tee' && n !== 3) out.push(F('ERROR', 'TEE-3', e.id, `T-piece ${e.id} has ${n} connections; a tee needs exactly 3.`));
     if (t === 'bend' && (i.length !== 1 || o.length !== 1)) out.push(F('ERROR', 'BEND-2', e.id, `Bend ${e.id} needs one inlet and one outlet (has ${i.length} in / ${o.length} out).`));
     if (isInline(e) && t !== 'bend' && (i.length !== 1 || o.length !== 1)) out.push(F('ERROR', 'INLINE-2', e.id, `${e.id} is an in-line item: needs one inlet and one outlet line (has ${i.length} in / ${o.length} out).`));
-    if (!o.length && !['tank', 'terminal', 'air_valve'].includes(t)) out.push(F('WARN', 'DEAD-END', e.id, `Flow ends at ${e.id} (${tdef(e).name}). Add a terminal/tank or confirm it is a deliberate dead end.`));
+    if (!o.length && !['tank', 'terminal', 'air_valve', 'relief_valve'].includes(t)) out.push(F('WARN', 'DEAD-END', e.id, `Flow ends at ${e.id} (${tdef(e).name}). Add a terminal/tank or confirm it is a deliberate dead end.`));
     if (!i.length && !['pump', 'tank', 'terminal'].includes(t)) out.push(F('WARN', 'NO-SOURCE', e.id, `Nothing feeds ${e.id} (${tdef(e).name}). Check the line direction or add a source.`));
     if (t === 'pump' && e.subtype !== 'bore' && !i.length) out.push(F('ERROR', 'PUMP-SUCTION', e.id, `${e.id} has no suction source (only a bore pump may sit at the source).`));
     if (t === 'tank') out.push(F('QUESTION', 'TANK-DESIGN', e.id, `${e.id}: define inlet arrangement, outlet, overflow, vent, drain/scour, level instrument and any valve pit. None are drawn yet.`));
@@ -183,11 +184,16 @@ function runRules() {
     if (!f.stop || !['terminal', 'tank'].includes(f.stop.type)) out.push(F('WARN', 'SV-DISCH', e.id, `Scour ${e.id} does not discharge to a drawn terminal or sump.`));
     out.push(F('QUESTION', 'SV-LOC', e.id, `${e.id}: confirm it sits at a low point (chainage/elevation), the discharge location, erosion/energy dissipation and, for saline or hypersaline water, containment and environmental approval.`));
   });
+  ofType('relief_valve').forEach(e => {
+    const b = chain(e.id, false);
+    if (!b.stop || b.stop.type !== 'tee') out.push(F('WARN', 'PRV-TEE', e.id, `Relief valve ${e.id} should branch from the main line via a tee, between the check valve and the isolation valve.`));
+    out.push(F('QUESTION', 'PRV-SET', e.id, `${e.id}: confirm the set pressure (just below the pipe/flange rating), the discharge point and capacity, and that the surge study shows it opening on pump trip. It is modelled in the transient cases only.`));
+  });
   ofType('check_valve').forEach(e => out.push(F('QUESTION', 'NRV-SLAM', e.id, `${e.id}: confirm the check valve style suits the surge case (non-slam types for pump trip) and any minimum-flow chatter risk.`)));
   // ---- sizes
   S.elements.forEach(e => {
     const i = ins(e.id), o = outs(e.id);
-    if (['pump', 'tank', 'terminal', 'air_valve', 'scour_valve'].includes(e.type)) return;
+    if (['pump', 'tank', 'terminal', 'air_valve', 'scour_valve', 'relief_valve'].includes(e.type)) return;
     if (e.type === 'tee' && i.length === 1) {
       const run = num(lget(i[0], 'dn'));
       o.forEach(l => { const d = num(lget(l, 'dn')); if (run && d && d > run) out.push(F('WARN', 'TEE-BRANCH', e.id, `Branch ${l.id} (DN${d}) is larger than the inlet ${i[0].id} (DN${run}) at tee ${e.id}.`)); });
@@ -202,7 +208,7 @@ function runRules() {
   });
   // ---- flow balance
   S.elements.forEach(e => {
-    if (['pump', 'tank', 'terminal', 'air_valve'].includes(e.type)) return;
+    if (['pump', 'tank', 'terminal', 'air_valve', 'relief_valve'].includes(e.type)) return;
     const i = ins(e.id), o = outs(e.id); if (!i.length || !o.length) return;
     const fi = i.map(l => num(lget(l, 'flow_ls'))), fo = o.map(l => num(lget(l, 'flow_ls')));
     if ([...fi, ...fo].some(v => v === null)) return;
@@ -295,7 +301,7 @@ function buildLists() {
   ofType('bend').forEach(e => { const i = ins(e.id)[0]; const k = `${e.dn ?? (i ? lget(i, 'dn') : '?') ?? '?'}|${e.angle ?? 90}`; bends[k] = (bends[k] || 0) + 1; });
   ofType('tee').forEach(e => { const i = ins(e.id)[0], o = outs(e.id); const run = i ? lget(i, 'dn') : '?', br = e.dn_branch ?? (o.length ? lget(o[o.length - 1], 'dn') : '?'); const k = `${run ?? '?'} x ${br ?? '?'}`; tees[k] = (tees[k] || 0) + 1; });
   S.elements.forEach(e => {
-    if (['pump', 'tank', 'terminal', 'tee', 'air_valve', 'scour_valve'].includes(e.type)) return;
+    if (['pump', 'tank', 'terminal', 'tee', 'air_valve', 'scour_valve', 'relief_valve'].includes(e.type)) return;
     const i = ins(e.id), o = outs(e.id); if (i.length !== 1 || o.length !== 1) return;
     const a = num(lget(i[0], 'dn')), b = num(lget(o[0], 'dn')), ed = num(e.dn);
     if (ed && e.type !== 'bend') [i[0], o[0]].forEach(l => { const d = num(lget(l, 'dn')); if (d && d !== ed) { const k = `${Math.max(d, ed)} x ${Math.min(d, ed)}`; red[k] = (red[k] || 0) + 1; } });

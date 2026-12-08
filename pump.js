@@ -319,8 +319,14 @@ function pumpRender() {
       <div id="pmChange">${pmChangeHTML(c)}</div><div class="muted small">Hover the graph for the head of the system and of each pump curve at that flow. Dots = duty point for each number of pumps; hollow dots = high static head.</div>
       <div class="chartbox" id="pmEff">${pmEffSVG(c)}</div>
       <h4 style="margin:10px 0 4px">Operating points</h4><div id="pmTab">${pmTable(c)}</div>
-      <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div>${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
+      <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div></div>`;
   pumpBind(c);
+}
+function npshRender() {
+  const el = $('#npshPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
+  const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); let c; try { c = pmCalc(d); } catch (e) { el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c;
+  el.innerHTML = `<div class="pmpane"><p class="muted small">Uses the pump curve, fluid and pipework from the Pump selection tab.</p>${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
+  pumpBind(c, '#npshPane');
 }
 function pmSpecHTML(d) {
   const lib = pmLib(), pu = d.pump || {}, opt = x => `<option value="${esc(x.id)}" ${x.id === pu.libId ? 'selected' : ''}>${esc(x.vendor)} ${esc(x.model)}${x.rpm ? ' (' + x.rpm + ' rpm)' : ''}</option>`;
@@ -334,8 +340,8 @@ function pmSpecHTML(d) {
       <div class="hform" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn pri sm" style="width:auto" data-pma="libsave">Use and save to library</button><input type="file" id="pmeF" accept=".csv,.txt" style="font-size:12px"><button class="btn sm" style="width:auto" data-pma="libdel">Delete selected from library</button></div>
       <div class="muted small">Leave the text box empty to save the current curve table under this name. Vendors do not publish open data feeds, so look the curve up and paste it here: ${PM_VENDORS.map(vlink).join(' &middot; ')} (opens a search for the pump model). Saved pumps stay in this browser and in the project file.</div></details></div>`;
 }
-function pumpBind(c) {
-  const el = $('#pumpPane'), d = pmData();
+function pumpBind(c, root) {
+  const el = $(root || '#pumpPane'), d = pmData();
   const commit = () => { touch(); if (d.link) pmPush(true); };
   el.onchange = ev => { const t = ev.target;
     if (t.dataset.pm) { const k = t.dataset.pm; d[k] = (k === 'nInst') ? +t.value : (k === 'visc_cst' ? t.value : (t.value === '' ? '' : +t.value)); if (k === 'nInst') PM.n = Math.min(PM.n, d.nInst); commit(); }
@@ -369,7 +375,7 @@ function pumpBind(c) {
     else if (a === 'play') pmPlay(c);
     else if (a === 'export') pmExport(c); };
   const wrap = $('#pmWrap'), over = $('#pmOver'), tip = $('#pmTip');
-  wrap.onmousemove = ev => { const r = wrap.getBoundingClientRect(), sx = PMG.W / r.width, x = (ev.clientX - r.left) * sx, y = (ev.clientY - r.top) * sx, m = PMG.m, pw = PMG.W - m.l - m.r;
+  if (wrap) wrap.onmousemove = ev => { const r = wrap.getBoundingClientRect(), sx = PMG.W / r.width, x = (ev.clientX - r.left) * sx, y = (ev.clientY - r.top) * sx, m = PMG.m, pw = PMG.W - m.l - m.r;
     if (x < m.l || x > PMG.W - m.r || y < m.t || y > PMG.H - m.b) { over.innerHTML = ''; tip.hidden = true; return; }
     const Q = (x - m.l) / pw * c.xmax, o = [`<line x1="${x}" y1="${m.t}" x2="${x}" y2="${PMG.H - m.b}" stroke="#14213d" stroke-dasharray="4 3"/>`], rows = [], lv = pmLevels();
     const hs = c.hsys(Q, c.Hlo).h; o.push(`<circle cx="${x}" cy="${pmY(c, hs)}" r="4.5" fill="#c62828" stroke="#fff" stroke-width="1.5"/>`); rows.push(`<tr><td style="color:#c62828">System${c.band ? ' (low static)' : ''}</td><td class="n">${hs.toFixed(1)} m</td></tr>`);
@@ -378,7 +384,7 @@ function pumpBind(c) {
     let near = null, nd = 18 * sx; c.ops.lo.forEach(p => { if (p.none) return; const dd = Math.hypot(pmX(c, p.Q) - x, pmY(c, p.H) - y); if (dd < nd) { nd = dd; near = p; } });
     let head = `<b>Flow ${Q.toFixed(1)} L/s</b>`; if (near) { head += `<div class="pmnear"><b>${near.n} pump${near.n > 1 ? 's' : ''} duty point</b><br>${near.Q.toFixed(1)} L/s at ${near.H.toFixed(1)} m<br>${near.qp.toFixed(1)} L/s per pump, ${near.eta.toFixed(0)}% eff, ${near.P.toFixed(0)} kW each<br>${near.pct ? near.pct.toFixed(0) + '% of BEP flow<br>' : ''}${esc(near.status)}</div>`; o.push(`<circle cx="${pmX(c, near.Q)}" cy="${pmY(c, near.H)}" r="10" fill="none" stroke="#14213d" stroke-width="2"/>`); }
     over.innerHTML = o.join(''); tip.innerHTML = head + `<table>${rows.join('')}</table>`; tip.hidden = false; const tw = tip.offsetWidth, left = (ev.clientX - r.left) + 16 + tw > r.width ? (ev.clientX - r.left) - tw - 16 : (ev.clientX - r.left) + 16; tip.style.left = left + 'px'; tip.style.top = Math.max(0, Math.min(r.height - tip.offsetHeight, (ev.clientY - r.top) - 20)) + 'px'; };
-  wrap.onmouseleave = () => { over.innerHTML = ''; tip.hidden = true; };
+  if (wrap) wrap.onmouseleave = () => { over.innerHTML = ''; tip.hidden = true; };
 }
 function pmSync() { const s = $('[data-pma=seek]'), n = $('#pmN'); if (s) s.value = PM.n; if (n) n.textContent = PM.n; }
 function pmRedraw() {
