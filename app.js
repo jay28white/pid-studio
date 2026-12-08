@@ -510,7 +510,7 @@ function applyOps(ops) {
 }
 function splitLineWithTee(lid, frac, pt) {   // put a tee in the middle of a line; returns the tee
   const l = S.lines.find(x => x.id === lid), t = { id: nextTag('tee'), type: 'tee', x: pt[0] - 8, y: pt[1] - 8, w: 16, h: 16, px: pt[0], py: pt[1], conf: 1 };
-  S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; l.to = t.id; S.lines.push(second); return t;
+  S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; if (has(l.corners)) { second.corners = 0; } if (num(l.length_m) > 0) { l.length_m = second.length_m = +(l.length_m / 2).toFixed(1); } l.to = t.id; S.lines.push(second); return t;
 }
 function addParallel(o) {   // a second train (e.g. isolation valve, pump, check valve, isolation valve) between two points of the main line
   const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2];
@@ -521,13 +521,16 @@ function addParallel(o) {   // a second train (e.g. isolation valve, pump, check
     let prev = t1; const mk = o.items.map(type => { const e = { id: nextTag(type), type, w: 24, h: 24, conf: 1 }; if (type === 'pump') e.note = 'added from mark-up: parallel train, duty not specified'; S.elements.push(e); return e; });
     [t1, ...mk, t2].forEach((e, i, arr) => { if (i) S.lines.push({ id: nextLineId(), from: arr[i - 1].id, to: e.id }); }); t1.branch_train = true; return 1;
   }
-  const k = sketchSpacing(), a = c(sa), b = c(sb), cc = c(ja), d = c(jb), down = o.side !== 'above', dy = (down ? 1 : -1) * k * 1.3;
-  const sx = Math.abs(a[1] - b[1]) < 2 ? [b[0] - k * .5, b[1]] : [b[0], b[1] - Math.sign(b[1] - a[1] || 1) * k * .5];   // on the straight run just upstream of the item
-  const jx = [cc[0] + k * .5, cc[1]];
-  const t1 = splitLineWithTee(o.split_line, .5, sx), t2 = splitLineWithTee(o.join_line, .5, jx);
-  const y = (down ? Math.max(t1.py, t2.py) : Math.min(t1.py, t2.py)) + dy, x0 = t1.px, x1 = t2.px, items = o.items, step = (x1 - x0) / (items.length + 1);
-  let prev = t1; const made = [];
-  items.forEach((type, i) => { const e = { id: nextTag(type), type, x: x0 + step * (i + 1) - 12, y: y - 12, w: 24, h: 24, px: x0 + step * (i + 1), py: y, conf: 1 }; if (type === 'pump') e.note = 'added from mark-up: parallel train, duty not specified'; S.elements.push(e); made.push(e); });
+  const k = sketchSpacing(), cb = c(sb), cj = c(ja);
+  // main axis = the direction the main train runs between the item after the split and the item before the join
+  const ax = Math.abs(cj[0] - cb[0]) >= Math.abs(cj[1] - cb[1]) ? 0 : 1, pp = 1 - ax, dir = Math.sign(cj[ax] - cb[ax]) || 1, side = o.side === 'above' ? -1 : 1;
+  const P = (along, across) => ax === 0 ? [along, across] : [across, along];
+  const t1 = splitLineWithTee(o.split_line, .5, P(cb[ax] - dir * k * .5, cb[pp])), t2 = splitLineWithTee(o.join_line, .5, P(cj[ax] + dir * k * .5, cj[pp]));
+  const across = cb[pp] + side * k * 1.3, items = o.items;
+  // line the new items up under (or over) the matching items of the main train when the counts agree; otherwise space them evenly
+  const main = []; { let cur = sb, guard = 0; main.push(cur); while (cur && cur.id !== ja.id && guard++ < 12) { const nx = S.lines.filter(l => l.from === cur.id && l.id !== o.join_line); cur = nx.length === 1 ? E(nx[0].to) : null; if (cur) main.push(cur); } if (!cur || cur.id !== ja.id) main.length = 0; }
+  const x0 = t1.px, x1 = t2.px, along = items.map((t, i) => main.length === items.length ? c(main[i])[ax] : (ax === 0 ? x0 + (x1 - x0) * (i + 1) / (items.length + 1) : t1.py + (t2.py - t1.py) * (i + 1) / (items.length + 1)));
+  const made = items.map((type, i) => { const q = P(along[i], across), e = { id: nextTag(type), type, x: q[0] - 12, y: q[1] - 12, w: 24, h: 24, px: q[0], py: q[1], conf: 1 }; if (type === 'pump') e.note = 'added from mark-up: parallel train, duty not specified'; S.elements.push(e); return e; });
   [t1, ...made, t2].forEach((e, i, arr) => { if (i) S.lines.push({ id: nextLineId(), from: arr[i - 1].id, to: e.id, ...(has(sl.dn) ? { dn: sl.dn } : {}), ...(has(sl.material) ? { material: sl.material } : {}), ...(has(sl.fluid) ? { fluid: sl.fluid } : {}) }); });
   return 1;
 }

@@ -231,7 +231,7 @@ function renderPID(opts = {}) {
   S.elements.forEach(e => {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-    s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title>`);
+    s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title><rect x="${p[0] - 17}" y="${p[1] - 17}" width="34" height="34" fill="#000" fill-opacity="0"/>`);
     if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here

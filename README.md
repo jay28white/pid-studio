@@ -83,3 +83,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## 2026-12-08b
 - Mark-up: new "add parallel branch" correction. Drawing a second/bypass train on the P&ID now produces a real change (tee off the main line, the items you drew in order, tee back onto the main line). Previously the AI had no way to add items, so it returned only a note and Apply did nothing.
 - If the AI can only leave notes, you are told so instead of the dialog just closing.
+
+## 2026-12-08c
+- Parallel branch from a mark-up is now laid out as a true parallel train: new items sit directly under (or over) the matching items of the main train, tees go on straight pipe just upstream of the first item and just downstream of the last. Splitting a line no longer copies its bend count (which caused false "valve on a bend" errors) and halves its length.
+- P&ID: every item (tees, valves, pumps, instruments) can be dragged from anywhere on its symbol (bigger hit area) to correct a layout; "Reset positions" undoes all drags.
