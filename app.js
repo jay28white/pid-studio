@@ -674,6 +674,13 @@ function bindDrawing() {
   $('#drZp').onclick = () => { view.drAuto = false; view.drZoom *= 1.25; renderDrawing(); };
   $('#drZm').onclick = () => { view.drAuto = false; view.drZoom *= .8; renderDrawing(); };
   $('#drFit').onclick = () => { view.drAuto = true; renderDrawing(); };
+  // mouse wheel zoom about the pointer: plain wheel on the isometric view, Ctrl + wheel on the P&ID
+  $('#drViewer').addEventListener('wheel', e => {
+    if (!(view.dtab === 'iso' || (view.dtab === 'pid' && e.ctrlKey)) || !view.drawing) return;
+    e.preventDefault(); const st = $('#drStage'), v = $('#drViewer'), old = view.drZoom, nz = Math.max(.15, Math.min(14, old * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)))), k = nz / old; if (Math.abs(k - 1) < 1e-4) return;
+    const rc = st.getBoundingClientRect(); view.drAuto = false; view.drZoom = nz; st.style.width = view.drawing.w * nz + 'px';
+    v.scrollLeft += (e.clientX - rc.left) * (k - 1); v.scrollTop += (e.clientY - rc.top) * (k - 1);
+  }, { passive: false });
   $('#btnSvg').onclick = () => saveFile(`${S.project.drawing_no}_${view.dtab === 'pid' ? 'PID' : 'ISO'}_rev${S.project.revision}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + currentSVG());
   window.addEventListener('resize', () => { if (view.skAuto) layoutSketchStage(); if (view.drAuto) renderDrawing(); });
 }

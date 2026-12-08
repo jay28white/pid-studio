@@ -305,6 +305,7 @@ function hydPane() {
     h += hydCharts(r);
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
+    h += mitHTML(r);
     const nds = hydNodes(r);
     if (nds.length) h += `<div class="sec"><h3>Hydraulic nodes <span class="hint">pressures at the points you picked</span></h3><div class="tw"><table class="t"><thead><tr><th>Node</th><th>Line</th><th>Chainage m</th><th>Elev m</th><th>Steady HGL m</th><th>Steady P kPa</th>${r.tr ? '<th>Max surge P kPa</th><th>Min P kPa</th>' : ''}<th>Rating kPa</th></tr></thead><tbody>${nds.map(n => `<tr class="${r.tr && (n.pmax > n.rating * 1.0 || n.pmin <= -95) ? 'rowbad' : ''}" data-hsel="${esc(n.line)}"><td>${esc(n.id)}</td><td>${esc(n.line)}</td><td class="n">${hydFmt(n.at, 1)}</td><td class="n">${hydFmt(n.z, 1)}</td><td class="n">${hydFmt(n.H, 1)}</td><td class="n">${hydFmt(n.pS)}</td>${r.tr ? `<td class="n">${hydFmt(n.pmax)}</td><td class="n">${hydFmt(n.pmin)}</td>` : ''}<td class="n">${hydFmt(n.rating)}</td></tr>`).join('')}</tbody></table></div></div>`;
     else h += `<p class="hint">Add hydraulic nodes on a pipe (Item tab, pipe line, "Add node") to read pressures at specific points.</p>`;
@@ -328,6 +329,7 @@ function hydDo(kind) {
 function hydRender() {
   const el = $('#hydPane'); el.innerHTML = hydPane();
   el.onclick = ev => {
+    if (mitClick(ev)) return;
     const b = ev.target.closest('[data-hact]'), row = ev.target.closest('[data-hsel]');
     if (b) {
       const a = b.dataset.hact;
@@ -342,6 +344,7 @@ function hydRender() {
     if (row && ev.target.tagName !== 'INPUT') { select(row.dataset.hsel); }
   };
   el.onchange = ev => {
+    if (mitChange(ev)) return;
     const k = ev.target.dataset.hk, pm = ev.target.dataset.hpump;
     if (k) HYD.p[k] = ev.target.type === 'number' ? +ev.target.value : ev.target.value;
     if (pm) HYD.p.off[pm] = !ev.target.checked;
@@ -350,6 +353,7 @@ function hydRender() {
   if (!HYD.p.valve) { const v = S.elements.find(e => e.type === 'isolation_valve'); if (v) HYD.p.valve = v.id; }
   if (HYD.anim && HYD.anim.raf) cancelAnimationFrame(HYD.anim.raf);
   if (HYD.last && HYD.last.tr) try { hydAnimBind(HYD.last); } catch (e) { console.error(e); }
+  try { mitHoverBind(); } catch (e) { console.error(e); }
 }
 function hydExport() {
   const r = HYD.last; if (!r || r.error) return;

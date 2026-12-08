@@ -9,16 +9,16 @@ function pmDefault() {
   return {
     temp: 25, sg: 1, visc_cst: '', static_lo: 28, static_hi: 34, resid: 0, rough: 1, speed: 100, nInst: 6,
     secs: [{ name: 'Pump station pipework', mat: 'carbon_steel_unlined', dn: 250, pn: 16, len: 40, k: 10 }, { name: 'Rising main', mat: 'PE100', dn: 630, pn: 16, len: 3000, k: 6 }],
-    curve: [[0, 62, 0], [20, 60, 45], [40, 57, 65], [60, 52, 76], [80, 45, 80], [100, 36, 74], [120, 24, 58]],
-    src: 'example', pump: { libId: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, note: '' },
+    curve: JSON.parse(JSON.stringify(PM_GENERIC[1].curve)),
+    src: 'example', suct: null, pump: { libId: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, note: '' },
   };
 }
 const PM_VENDORS = ['Grundfos', 'KSB', 'Xylem / Lowara', 'Sulzer', 'Weir Minerals', 'Flowserve', 'Wilo', 'ITT Goulds', 'Ebara', 'Franklin Electric'];
 const PM_GENERIC = [   // indicative shapes only: NOT vendor data, replace with a supplier curve
-  { id: 'gen-s', vendor: 'Generic', model: 'Small booster, ~35 m / 30 L/s', rpm: 2900, kw: 22, dia: 0, generic: 1, curve: [[0, 40, 0], [5, 39, 38], [10, 37, 56], [15, 34, 66], [20, 29, 70], [25, 22, 64], [30, 13, 50]] },
-  { id: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, generic: 1, curve: [[0, 62, 0], [20, 60, 45], [40, 57, 65], [60, 52, 76], [80, 45, 80], [100, 36, 74], [120, 24, 58]] },
-  { id: 'gen-l', vendor: 'Generic', model: 'Large low head, ~35 m / 250 L/s', rpm: 980, kw: 160, dia: 0, generic: 1, curve: [[0, 44, 0], [50, 43, 48], [100, 41, 70], [150, 38, 80], [200, 33, 83], [250, 27, 78], [300, 18, 65]] },
-  { id: 'gen-h', vendor: 'Generic', model: 'High head, ~110 m / 50 L/s', rpm: 2950, kw: 90, dia: 0, generic: 1, curve: [[0, 135, 0], [10, 132, 40], [20, 126, 60], [30, 118, 72], [40, 105, 76], [50, 88, 70], [60, 65, 55]] },
+  { id: 'gen-s', vendor: 'Generic', model: 'Small booster, ~35 m / 30 L/s', rpm: 2900, kw: 22, dia: 0, generic: 1, curve: [[0, 40, 0, 1.5], [5, 39, 38, 1.6], [10, 37, 56, 1.9], [15, 34, 66, 2.4], [20, 29, 70, 3.2], [25, 22, 64, 4.4], [30, 13, 50, 6.0]] },
+  { id: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, generic: 1, curve: [[0, 62, 0, 2.0], [20, 60, 45, 2.1], [40, 57, 65, 2.4], [60, 52, 76, 3.0], [80, 45, 80, 3.9], [100, 36, 74, 5.3], [120, 24, 58, 7.5]] },
+  { id: 'gen-l', vendor: 'Generic', model: 'Large low head, ~35 m / 250 L/s', rpm: 980, kw: 160, dia: 0, generic: 1, curve: [[0, 44, 0, 3.0], [50, 43, 48, 3.1], [100, 41, 70, 3.4], [150, 38, 80, 3.9], [200, 33, 83, 4.8], [250, 27, 78, 6.0], [300, 18, 65, 8.0]] },
+  { id: 'gen-h', vendor: 'Generic', model: 'High head, ~110 m / 50 L/s', rpm: 2950, kw: 90, dia: 0, generic: 1, curve: [[0, 135, 0, 2.5], [10, 132, 40, 2.6], [20, 126, 60, 3.0], [30, 118, 72, 3.7], [40, 105, 76, 4.7], [50, 88, 70, 6.2], [60, 65, 55, 8.5]] },
 ];
 const PM_FU = { 'L/s': 1, 'm3/h': 1 / 3.6, 'm3/s': 1000, 'L/min': 1 / 60, 'USgpm': 0.0630902 }, PM_HU = { 'm': 1, 'kPa': 0.101972, 'bar': 10.1972, 'ft': 0.3048, 'psi': 0.703087 };
 function pmLib() {
@@ -28,8 +28,24 @@ function pmLib() {
 }
 function pmLibSave() { try { localStorage.setItem('pidstudio.pumpLib', JSON.stringify(S.pumpLib || [])); } catch (e) { /* ignore */ } }
 function pmParseCurve(text, fu, hu) {
-  const rows = []; String(text || '').split(/\r?\n/).forEach(l => { const v = l.trim().split(/[\t,;]+|\s+/).map(x => parseFloat(x)); if (v.length >= 2 && isFinite(v[0]) && isFinite(v[1])) rows.push([+(v[0] * (PM_FU[fu] || 1)).toFixed(3), +(v[1] * (PM_HU[hu] || 1)).toFixed(3), isFinite(v[2]) ? v[2] : 0]); });
+  const rows = []; String(text || '').split(/\r?\n/).forEach(l => { const v = l.trim().split(/[\t,;]+|\s+/).map(x => parseFloat(x)); if (v.length >= 2 && isFinite(v[0]) && isFinite(v[1])) rows.push([+(v[0] * (PM_FU[fu] || 1)).toFixed(3), +(v[1] * (PM_HU[hu] || 1)).toFixed(3), isFinite(v[2]) ? v[2] : 0, isFinite(v[3]) ? v[3] : 0]); });
   return rows.sort((a, b) => a[0] - b[0]);
+}
+function pmSuctDefault() {
+  return { lvl_lo: 102, lvl_hi: 106, pump_rl: 100, alt: 300, patm: '', tank_kpa: 0, margin: 1, dutyQ: '', secs: [{ name: 'Suction main', mat: 'carbon_steel_unlined', dn: 400, pn: 16, len: 15, k: 4, carries: 'all' }, { name: 'Pump suction branch', mat: 'carbon_steel_unlined', dn: 250, pn: 16, len: 4, k: 2, carries: 'each' }] };
+}
+function pmSuct(d, c) {   // NPSH available at each pump count (tank low and high level) against NPSH required from the pump curve
+  const u = d.suct || (d.suct = pmSuctDefault()), fl = c.fl, T = fl.T, alt = num(u.alt) || 0;
+  const patm = num(u.patm) > 0 ? num(u.patm) : 101.325 * Math.pow(1 - 2.25577e-5 * alt, 5.25588), pv = 0.61078 * Math.exp(17.27 * T / (T + 237.3)), rg = fl.rho * G / 1000;
+  const hAbs = (patm + (num(u.tank_kpa) || 0)) / rg, hPv = pv / rg, lo = num(u.lvl_lo) ?? 0, hi = num(u.lvl_hi) ?? lo, z = num(u.pump_rl) ?? 0, req = num(u.margin) ?? 1;
+  const secs = (u.secs || []).filter(x => num(x.dn) > 0).map(x => { const g = pipeGeom({ dn: num(x.dn), material: x.mat, pressure_class: num(x.pn) || 16, id_mm: 0 }); return { name: x.name, D: g.D, A: g.A, eps: g.eps * (num(d.rough) || 1), L: num(x.len) || 0, K: num(x.k) || 0, each: x.carries === 'each' }; });
+  const loss = (Q, qp) => { let hf = 0, V = 0; secs.forEach(x => { const q = (x.each ? qp : Q) / 1000, v = q / x.A, f = q > 0 ? colebrook(v * x.D / fl.nu, x.eps / x.D) : 0; hf += (f * x.L / x.D + x.K) * v * v / (2 * G); V = Math.max(V, v); }); return { hf, V }; };
+  const rows = c.ops.lo.map(p => {
+    const { hf, V } = p.none ? { hf: 0, V: 0 } : loss(p.Q, p.qp), naLo = hAbs - hPv + (lo - z) - hf, naHi = hAbs - hPv + (hi - z) - hf, nr = c.fit.hasNp && !p.none ? c.r * c.r * c.fit.np(p.qp / c.r) : null, margin = nr === null ? null : naLo - nr;
+    let status = 'OK'; if (p.none) status = 'No flow'; else if (nr === null) status = 'NPSHr not entered'; else if (margin < 0) status = 'CAVITATION RISK: NPSHa below NPSHr'; else if (margin < req) status = `Margin below the ${req} m allowance`; else if (V > 2) status = 'OK, but suction velocity above 2 m/s';
+    return { n: p.n, qp: p.qp, Q: p.Q, hf, V, naLo, naHi, nr, margin, ratio: nr ? naLo / nr : null, status, ok: nr !== null && margin >= req && !p.none };
+  });
+  return { rows, patm, pv, hAbs, hPv, lo, hi, z, req, lift: lo < z, secs };
 }
 function pmData() { if (!S.pumpSel) S.pumpSel = pmDefault(); return S.pumpSel; }
 
@@ -54,14 +70,14 @@ function polyfit2(pts) {            // least squares y = a + b x + c x^2
   return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
 }
 function pmFit(d) {
-  const rows = (d.curve || []).map(r => [num(r[0]), num(r[1]), num(r[2])]).filter(r => r[0] !== null && r[1] !== null && r[0] >= 0).sort((a, b) => a[0] - b[0]);
-  const H = polyfit2(rows.map(r => [r[0], r[1]])), er = rows.filter(r => r[2] > 0), E = polyfit2(er.map(r => [r[0], r[2]]));
+  const rows = (d.curve || []).map(r => [num(r[0]), num(r[1]), num(r[2]), num(r[3])]).filter(r => r[0] !== null && r[1] !== null && r[0] >= 0).sort((a, b) => a[0] - b[0]);
+  const H = polyfit2(rows.map(r => [r[0], r[1]])), er = rows.filter(r => r[2] > 0), E = polyfit2(er.map(r => [r[0], r[2]])), nr = rows.filter(r => r[3] > 0), NP = polyfit2(nr.map(r => [r[0], r[3]]));
   const Qmax = rows.length ? rows[rows.length - 1][0] : 100, mean = rows.length ? rows.reduce((a, r) => a + r[1], 0) / rows.length : 0;
   let ss = 0, st = 0; rows.forEach(r => { const y = H[0] + H[1] * r[0] + H[2] * r[0] * r[0]; ss += (r[1] - y) ** 2; st += (r[1] - mean) ** 2; });
   const hp = q => Math.max(0, H[0] + H[1] * q + H[2] * q * q), ef = q => Math.max(1, Math.min(95, E[0] + E[1] * q + E[2] * q * q));
   let bq = 0, be = -1; for (let i = 0; i <= 400; i++) { const q = Qmax * 1.1 * i / 400, e = ef(q); if (e > be && (!er.length ? false : true)) { be = e; bq = q; } }
   if (!er.length) { bq = Qmax * .75; be = 0; }
-  return { rows, H, E, hp, ef, Qmax, r2: st > 0 ? 1 - ss / st : 1, bep: { q: bq, h: hp(bq), e: be }, hasEff: er.length > 0 };
+  return { rows, H, E, hp, ef, Qmax, r2: st > 0 ? 1 - ss / st : 1, bep: { q: bq, h: hp(bq), e: be }, hasEff: er.length > 0, np: q => Math.max(0.1, NP[0] + NP[1] * q + NP[2] * q * q), hasNp: nr.length >= 2 };
 }
 function pmCalc(d) {
   const fl = pmFluid(d), secs = pmSecs(d), fit = pmFit(d), r = (num(d.speed) || 100) / 100, N = Math.max(1, Math.min(6, +d.nInst || 6));
@@ -80,10 +96,12 @@ function pmCalc(d) {
   const band = Hhi - Hlo > 1e-6;
   const all = [...ops.lo, ...ops.hi].filter(o => !o.none); const xmax0 = Math.max(fit.Qmax * r * 1.12, ...all.map(o => o.Q * 1.3), 10), xmax = niceMax(xmax0);
   const ymax = niceMax(Math.max(r * r * fit.hp(0) * 1.12, hsys(xmax, Hhi).h * 1.0, 10));
-  return { fl, secs, fit, r, N, hsys, pump, eta, curveN, ops, Hlo, Hhi, band, xmax, ymax };
+  const out = { fl, secs, fit, r, N, hsys, pump, eta, curveN, ops, Hlo, Hhi, band, xmax, ymax }; out.sc = pmSuct(d, out); return out;
 }
 function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p, s = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10; return s * p; }
 const pmEase = u => u * u * (3 - 2 * u);
+const PM_T0 = .45;   // fraction of a changeover spent starting / stopping the pump before the check valve moves and the duty point travels
+const pmMove = an => an.u < PM_T0 ? 0 : pmEase(Math.min(1, (an.u - PM_T0) / (1 - PM_T0)));
 
 /* ---------------- charts ---------------- */
 const PMG = { W: 980, H: 470, m: { l: 62, r: 20, t: 46, b: 46 } };
@@ -113,23 +131,33 @@ function pmMain(c, d) {
   // pump curves: every installed count stays on the graph; running ones are bold
   for (let n = 1; n <= c.N; n++) {
     if (lv[n - 1] < .02) continue;      // only the curves for the pumps now running are drawn
-    const q1 = Math.min(c.xmax, n * c.r * c.fit.Qmax), v = lv[n - 1], col = PM_COL[n - 1], a = pts(q => c.curveN(n, q), q1);
-    o.push(`<polyline points="${a.join(' ')}" fill="none" stroke="${col}" stroke-width="${(1.6 + 1.5 * v).toFixed(2)}" opacity="${(.32 + .68 * v).toFixed(2)}" ${v < .5 ? 'stroke-dasharray="6 4"' : ''}/>`);
+    const q1 = Math.min(c.xmax, n * c.r * c.fit.Qmax), v = lv[n - 1], col = PM_COL[n - 1], opn = c.ops.lo[n - 1], qr = opn.none ? 0 : Math.min(q1, opn.Q), ptsR = (fn, qa, qb) => { const a = []; for (let i = 0; i <= 70; i++) { const q = qa + (qb - qa) * i / 70; a.push(`${X(q).toFixed(1)},${Y(fn(q)).toFixed(1)}`); } return a; };
+    if (qr > 0) o.push(`<polyline points="${ptsR(q => c.curveN(n, q), 0, qr).join(' ')}" fill="none" stroke="${col}" stroke-width="${(1.6 + 1.5 * v).toFixed(2)}" opacity="${(.32 + .68 * v).toFixed(2)}"/>`);
+    if (q1 > qr) o.push(`<polyline points="${ptsR(q => c.curveN(n, q), qr, q1).join(' ')}" fill="none" stroke="#a7afbf" stroke-width="1.6" stroke-dasharray="4 4" opacity="${(.3 + .6 * v).toFixed(2)}"/>`);
     const ex = X(q1), ey = Y(c.curveN(n, q1)); const nr = ex > W - m.r - 60; o.push(`<text x="${nr ? ex - 4 : ex + 4}" y="${Math.min(m.t + ph - 4, ey - 6)}" text-anchor="${nr ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${col}" opacity="${(.45 + .55 * v).toFixed(2)}">${n} pump${n > 1 ? 's' : ''}</text>`);
   }
-  // operating points of every running count
-  const cur = c.ops.lo;
-  for (let n = 1; n <= c.N; n++) { const p = cur[n - 1]; if (p.none || lv[n - 1] < .05) continue; const v = lv[n - 1], cx = X(p.Q), cy = Y(p.H); o.push(`<circle cx="${cx}" cy="${cy}" r="${(3 + 2 * v).toFixed(1)}" fill="${PM_COL[n - 1]}" stroke="#fff" stroke-width="1.5" opacity="${(.4 + .6 * v).toFixed(2)}"/>`); if (c.band) { const q = c.ops.hi[n - 1]; if (!q.none) o.push(`<circle cx="${X(q.Q)}" cy="${Y(q.H)}" r="3.5" fill="#fff" stroke="${PM_COL[n - 1]}" stroke-width="2" opacity="${(.4 + .6 * v).toFixed(2)}"/>`); } }
+  // duty point of each pump count: only the one now running is coloured; earlier ones turn grey once the flow has moved past them
+  const cur = c.ops.lo, an0 = PM.anim, now = an0 ? (an0.u < PM_T0 ? an0.a : an0.b) : Math.min(PM.n, c.N);
+  for (let n = 1; n <= c.N; n++) { const p = cur[n - 1]; if (p.none || n > Math.max(now, an0 ? Math.max(an0.a, an0.b) : 0) || (n > now && !(an0 && lv[n - 1] > .05 && an0.b > an0.a))) continue; const cx = X(p.Q), cy = Y(p.H), live = n === now;
+    if (n > now) continue;
+    o.push(`<circle cx="${cx}" cy="${cy}" r="${live ? 5.5 : 4}" fill="${live ? PM_COL[n - 1] : '#b5bccb'}" stroke="#fff" stroke-width="1.5"/>`);
+    if (!live) o.push(`<text x="${cx + 7}" y="${cy + 16}" font-size="9.5" fill="#d97706" font-weight="700">pump ${n + 1} starts here</text>`);
+    if (c.band) { const q = c.ops.hi[n - 1]; if (!q.none) o.push(`<circle cx="${X(q.Q)}" cy="${Y(q.H)}" r="3.5" fill="#fff" stroke="${live ? PM_COL[n - 1] : '#b5bccb'}" stroke-width="2"/>`); } }
   // current / moving duty point
   const an = PM.anim; let Q, Hn, lab;
-  if (an) { const A = cur[an.a - 1], B = cur[an.b - 1], e = pmEase(an.u); Q = A.Q + (B.Q - A.Q) * e; Hn = c.hsys(Q, c.Hlo).h; lab = `${an.a === an.b ? an.a : (an.a + (an.b - an.a) * e).toFixed(1)} pumps`; }
+  if (an) { const A = cur[an.a - 1], B = cur[an.b - 1], e = pmMove(an); Q = A.Q + (B.Q - A.Q) * e; Hn = c.hsys(Q, c.Hlo).h; lab = an.u < PM_T0 ? `${an.a} pump${an.a > 1 ? 's' : ''} running` : `${(an.a + (an.b - an.a) * e).toFixed(1)} pumps`; }
   else { const p = cur[Math.min(PM.n, c.N) - 1]; Q = p.Q; Hn = p.H; lab = `${PM.n} pump${PM.n > 1 ? 's' : ''}`; }
   if (Q > 0) { const cx = X(Q), cy = Y(Hn), bx = Math.min(W - m.r - 150, Math.max(m.l + 4, cx + 14)), by = Math.max(m.t + 6, cy - 46);
     o.push(`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${m.t + ph}" stroke="#14213d" stroke-dasharray="3 3"/><line x1="${cx}" y1="${cy}" x2="${m.l}" y2="${cy}" stroke="#14213d" stroke-dasharray="3 3"/><circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="#14213d" stroke-width="2.4"/><circle cx="${cx}" cy="${cy}" r="3.4" fill="#14213d"/>`);
     o.push(`<rect x="${bx}" y="${by}" width="150" height="38" rx="6" fill="#fff" stroke="#14213d" opacity=".95"/><text x="${bx + 8}" y="${by + 15}" font-size="11.5" font-weight="700" fill="#14213d">${lab}</text><text x="${bx + 8}" y="${by + 30}" font-size="11" fill="#14213d">${Q.toFixed(1)} L/s  at  ${Hn.toFixed(1)} m</text>`); }
+  if (an && an.a !== an.b) { const up = an.b > an.a, A = cur[an.a - 1], B = cur[an.b - 1], pn = up ? an.b : an.a, ph0 = an.u < PM_T0, sp = Math.round(100 * Math.min(1, an.u / (PM_T0 * .8)));
+    const ttl = up ? (ph0 ? `PUMP ${pn} STARTING` : `PUMP ${pn} ONLINE`) : (ph0 ? `PUMP ${pn} STOPPING` : `PUMP ${pn} OFF`), col = up ? (ph0 ? '#d97706' : '#17794a') : (ph0 ? '#c62828' : '#6b7280');
+    const l1 = up ? (ph0 ? `speed ${sp}%, check valve closed` : 'check valve open, flow shared') : (ph0 ? `speed ${100 - sp}%, flow falling` : 'check valve closed'), l2 = up ? (ph0 ? `needs head above ${A.H.toFixed(1)} m` : `duty point climbing to ${B.Q.toFixed(0)} L/s`) : (ph0 ? 'others pick up the flow' : `duty point settles at ${B.Q.toFixed(0)} L/s`);
+    o.push(`<rect x="${W - m.r - 262}" y="${m.t + 8}" width="254" height="58" rx="7" fill="#fff" stroke="${col}" stroke-width="2.2"/><text x="${W - m.r - 252}" y="${m.t + 27}" font-size="13" font-weight="800" fill="${col}">${ttl}</text><text x="${W - m.r - 252}" y="${m.t + 44}" font-size="11" fill="${HC.k}">${l1}</text><text x="${W - m.r - 252}" y="${m.t + 58}" font-size="11" fill="${HC.k}">${l2}</text>`);
+    if (ph0) { const cx = X(A.Q), cy = Y(A.H); o.push(`<circle cx="${cx}" cy="${cy}" r="${(13 + 5 * Math.sin(an.u * 40)).toFixed(1)}" fill="none" stroke="${col}" stroke-width="2.6" opacity=".85"/>`); } }
   // legend
   let lx = m.l; [['System curve' + (c.band ? ' (low static)' : ''), '#c62828', ''], ...(c.band ? [['System curve (high static)', '#c62828', '6 3']] : [])].forEach(([n, col, da]) => { o.push(`<line x1="${lx}" y1="22" x2="${lx + 22}" y2="22" stroke="${col}" stroke-width="3" ${da ? `stroke-dasharray="${da}"` : ''}/><text x="${lx + 27}" y="26" font-size="11.5" fill="${HC.k}">${n}</text>`); lx += 34 + n.length * 6.3; });
-  o.push(`<text x="${lx + 8}" y="26" font-size="11.5" fill="${HC.axis}">One curve per pump running (1 to the number selected)</text>`);
+  o.push(`<text x="${lx + 8}" y="26" font-size="11.5" fill="${HC.axis}">One curve per pump running. Grey dashes = flow the pumps cannot reach (below the system curve)</text>`);
   return o.join('');
 }
 function pmEffSVG(c) {
@@ -141,14 +169,29 @@ function pmEffSVG(c) {
     const a = []; for (let i = 0; i <= 90; i++) { const q = c.fit.Qmax * c.r * 1.08 * i / 90; a.push(`${X(q).toFixed(1)},${Y(c.eta(q)).toFixed(1)}`); } o.push(`<polyline points="${a.join(' ')}" fill="none" stroke="${HC.k}" stroke-width="2.4"/>`);
     c.fit.rows.filter(r => r[2] > 0).forEach(r => o.push(`<circle cx="${X(r[0] * c.r)}" cy="${Y(r[2])}" r="3" fill="#fff" stroke="${HC.k}" stroke-width="1.4"/>`)); }
   const lv = pmLevels(), an = PM.anim;
-  for (let n = 1; n <= c.N; n++) { const p = c.ops.lo[n - 1]; if (p.none || lv[n - 1] < .05) continue; o.push(`<circle cx="${X(p.qp)}" cy="${Y(p.eta)}" r="${(3 + 3 * lv[n - 1]).toFixed(1)}" fill="${PM_COL[n - 1]}" stroke="#fff" stroke-width="1.4" opacity="${(.4 + .6 * lv[n - 1]).toFixed(2)}"/><text x="${X(p.qp)}" y="${Y(p.eta) - 9}" text-anchor="middle" font-size="10" font-weight="700" fill="${PM_COL[n - 1]}" opacity="${(.4 + .6 * lv[n - 1]).toFixed(2)}">${n}</text>`); }
-  if (an && c.fit.hasEff) { const A = c.ops.lo[an.a - 1], B = c.ops.lo[an.b - 1], e = pmEase(an.u), qp = A.qp + (B.qp - A.qp) * e; o.push(`<circle cx="${X(qp)}" cy="${Y(c.eta(qp))}" r="7" fill="none" stroke="#14213d" stroke-width="2.4"/>`); }
+  const nowE = an ? (an.u < PM_T0 ? an.a : an.b) : Math.min(PM.n, c.N); for (let n = 1; n <= nowE; n++) { const p = c.ops.lo[n - 1]; if (p.none) continue; const cl = n === nowE ? PM_COL[n - 1] : '#b5bccb'; o.push(`<circle cx="${X(p.qp)}" cy="${Y(p.eta)}" r="${n === nowE ? 6 : 4}" fill="${cl}" stroke="#fff" stroke-width="1.4"/><text x="${X(p.qp)}" y="${Y(p.eta) - 9}" text-anchor="middle" font-size="10" font-weight="700" fill="${cl}">${n}</text>`); }
+  if (an && c.fit.hasEff) { const A = c.ops.lo[an.a - 1], B = c.ops.lo[an.b - 1], e = pmMove(an), qp = A.qp + (B.qp - A.qp) * e; o.push(`<circle cx="${X(qp)}" cy="${Y(c.eta(qp))}" r="7" fill="none" stroke="#14213d" stroke-width="2.4"/>`); }
   o.push(`<text x="${m.l}" y="18" font-size="12" font-weight="600" fill="${HC.k}">Efficiency at the duty point of each pump count (numbers = pumps running)</text></svg>`);
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif">${o.join('')}`;
 }
+function pmChangeHTML(c) {   // what happens when the next pump starts (or one stops), in numbers
+  if (c.N < 2) return '';
+  const an = PM.anim, a = an ? an.a : Math.max(1, Math.min(PM.n, c.N) - 1), bb = an ? an.b : Math.min(PM.n, c.N);
+  if (a === bb) return `<div class="pmchg"><b>Single pump running.</b> Step to 2 pumps (the + button) or press Play to see what happens when the next pump starts.</div>`;
+  const A = c.ops.lo[a - 1], B = c.ops.lo[bb - 1], Ah = c.ops.hi[a - 1], isUp = bb > a, hi = isUp ? B : A, newN = isUp ? bb : a, f = (v, k = 1) => v.toFixed(k);
+  if (A.none || B.none) return `<div class="pmchg"><b>No stable duty point for one of these pump counts</b> (pump head below the static head).</div>`;
+  const H0 = c.r * c.r * c.fit.hp(0), Hsys = A.H, sNeeded = H0 > 0 ? Math.sqrt(Hsys / H0) * 100 : 100, can = H0 > Hsys;
+  const step = isUp ? [
+    `<b>1. Stable:</b> ${a} pump${a > 1 ? 's' : ''} running at <b>${f(A.Q)} L/s</b> and <b>${f(A.H)} m</b>, where the ${a}-pump curve crosses the system curve (${f(A.qp)} L/s per pump, ${A.eta.toFixed(0)}% efficient).`,
+    `<b>2. Pump ${newN} starts:</b> it runs up against a <b>closed check valve</b>. The valve cannot open until pump ${newN} develops more than the <b>${f(Hsys)} m</b> already in the system. Its shut-off head is ${f(H0)} m at full speed, so ${can ? `it passes ${f(Hsys)} m at about <b>${sNeeded.toFixed(0)}% speed</b>` : '<b style="color:#c62828">it can never exceed the system head and will not deliver</b>'}. Until then the duty point does not move.`,
+    `<b>3. Check valve opens:</b> pump ${newN} joins. Flow now splits, and as it reaches full speed the duty point <b>climbs the system curve</b> from ${f(A.Q)} to <b>${f(B.Q)} L/s</b> (+${f(B.Q - A.Q)} L/s) and from ${f(A.H)} to <b>${f(B.H)} m</b> (+${f(B.H - A.H)} m).`,
+    `<b>4. New balance:</b> each pump now delivers ${f(B.qp)} L/s (was ${f(A.qp)} L/s), ${B.eta.toFixed(0)}% efficient, ${B.pct.toFixed(0)}% of best-efficiency flow. The ${f(A.Q - 0)} L/s duty point of the ${a}-pump curve is left behind, which is why its dot turns grey.`] : [
+    `<b>1. Stable:</b> ${a} pumps at <b>${f(A.Q)} L/s</b> and <b>${f(A.H)} m</b>.`, `<b>2. Pump ${a} stops:</b> its speed ramps down; once its head falls below the system head its check valve <b>closes</b>, so no flow runs backwards.`, `<b>3. The remaining ${bb} pump${bb > 1 ? 's' : ''} pick up the flow:</b> the duty point <b>slides back down the system curve</b> to <b>${f(B.Q)} L/s</b> (${f(B.Q - A.Q)} L/s) and ${f(B.H)} m (${f(B.H - A.H)} m).`, `<b>4. New balance:</b> each running pump moves up its curve to ${f(B.qp)} L/s (${B.pct.toFixed(0)}% of best-efficiency flow, ${B.eta.toFixed(0)}% efficient), against ${f(A.qp)} L/s before.`];
+  return `<div class="pmchg"><b>Changeover ${a} &rarr; ${bb} pump${bb > 1 ? 's' : ''}</b> (pump ${isUp ? newN + ' starting' : a + ' stopping'}).<ol>${step.map(x => `<li>${x}</li>`).join('')}</ol><div class="muted small">Grey dashes on a pump curve are flows that pump can never reach, because they lie below the system curve (the pump head is less than the head the pipework needs). Starting and stopping pumps one at a time against closed check valves also limits surge: the Hydraulics tab can test a pump trip.</div></div>`;
+}
 function pmReadout(c) {
   const an = PM.anim, cur = c.ops.lo; let Q, n, e = 0;
-  if (an) { e = pmEase(an.u); const A = cur[an.a - 1], B = cur[an.b - 1]; Q = A.Q + (B.Q - A.Q) * e; n = an.a + (an.b - an.a) * e; } else { const p = cur[Math.min(PM.n, c.N) - 1]; Q = p.Q; n = PM.n; }
+  if (an) { e = pmMove(an); const A = cur[an.a - 1], B = cur[an.b - 1]; Q = A.Q + (B.Q - A.Q) * e; n = an.a + (an.b - an.a) * e; } else { const p = cur[Math.min(PM.n, c.N) - 1]; Q = p.Q; n = PM.n; }
   const H = c.hsys(Q, c.Hlo).h, qp = n > 0 ? Q / n : 0, et = c.eta(qp), P = Q > 0 ? c.fl.rho * G * (Q / 1000) * H / 1000 / (et / 100) : 0;
   return `<div class="pmkpi"><span><b>${Number.isInteger(n) ? n : n.toFixed(1)}</b><small>pumps running</small></span><span><b>${Q.toFixed(1)}</b><small>L/s total</small></span><span><b>${H.toFixed(1)}</b><small>m head</small></span><span><b>${qp.toFixed(1)}</b><small>L/s per pump</small></span><span><b>${c.fit.hasEff ? et.toFixed(0) : '-'}</b><small>% efficiency</small></span><span><b>${P.toFixed(0)}</b><small>kW total shaft</small></span></div>`;
 }
@@ -158,13 +201,106 @@ function pmTable(c) {
   return `<div class="tw"><table class="t"><thead><tr><th>Pumps</th><th>Flow (L/s)</th><th>Head (m)</th>${c.band ? '<th>Flow, high static</th><th>Head, high static</th>' : ''}<th>Per pump (L/s)</th><th>Efficiency (%)</th><th>Shaft power / pump (kW)</th><th>Total (kW)</th><th>kWh / m3</th><th>V last section (m/s)</th><th>Check</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+
+/* ---------------- suction diagram ---------------- */
+function pmSuctSVG(c) {
+  const sc = c.sc, n = Math.max(1, Math.min(c.N, PM.n)), r = sc.rows[n - 1], W = 980, H = 330, col = r.status.startsWith('CAV') ? '#c62828' : r.ok ? '#17794a' : '#d98a00', o = [`<rect width="${W}" height="${H}" fill="#fff"/>`];
+  const zmax = Math.max(sc.hi, sc.lo, sc.z) + 1.2, zmin = Math.min(sc.z, sc.lo) - 2, Y = z => 52 + (zmax - z) / (zmax - zmin) * 210, f1 = v => (+v).toFixed(1);
+  const tx0 = 80, tx1 = 190, tb = Math.min(sc.lo, sc.z) - 1.6, px = 420, py = Y(sc.z);
+  o.push(`<text x="20" y="22" font-size="13" font-weight="700" fill="${HC.k}">Suction side: tank to pump (levels in m RL), ${n} pump${n > 1 ? 's' : ''} running</text>`);
+  o.push(`<rect x="${tx0}" y="${Y(sc.hi + .4)}" width="${tx1 - tx0}" height="${Y(tb) - Y(sc.hi + .4)}" fill="none" stroke="#14213d" stroke-width="2.4"/><rect x="${tx0 + 1.2}" y="${Y(sc.lo)}" width="${tx1 - tx0 - 2.4}" height="${Y(tb) - Y(sc.lo) - 1.2}" fill="#8ab4f0" opacity=".55"/><rect x="${tx0 + 1.2}" y="${Y(sc.hi)}" width="${tx1 - tx0 - 2.4}" height="${Y(sc.lo) - Y(sc.hi)}" fill="#cfe0fa" opacity=".6"/>`);
+  o.push(`<line x1="${tx0 - 8}" y1="${Y(sc.hi)}" x2="${tx1 + 8}" y2="${Y(sc.hi)}" stroke="#1f4fd8" stroke-dasharray="5 3"/><text x="${tx1 + 12}" y="${Y(sc.hi) + 4}" font-size="11" fill="#1f4fd8">High level ${f1(sc.hi)}</text>`);
+  o.push(`<line x1="${tx0 - 8}" y1="${Y(sc.lo)}" x2="${tx1 + 8}" y2="${Y(sc.lo)}" stroke="#c2410c" stroke-width="1.8"/><text x="${tx1 + 12}" y="${Y(sc.lo) + 4}" font-size="11" font-weight="700" fill="#c2410c">Low level ${f1(sc.lo)} (design case)</text>`);
+  o.push(`<line x1="20" y1="${py}" x2="500" y2="${py}" stroke="#555" stroke-dasharray="7 4"/><text x="${tx1 + 12}" y="${py + 16}" font-size="11" fill="#444">Pump centreline ${f1(sc.z)}</text>`);
+  const yo = Y(tb + .4), xb = 310; o.push(`<polyline points="${tx1},${yo} ${xb},${yo} ${xb},${py} ${px - 18},${py}" fill="none" stroke="#14213d" stroke-width="5" stroke-linejoin="round"/><polyline points="${tx1},${yo} ${xb},${yo} ${xb},${py} ${px - 18},${py}" fill="none" stroke="#fff" stroke-width="1.8"/>`);
+  o.push(`<circle cx="${px}" cy="${py}" r="18" fill="#fff" stroke="#14213d" stroke-width="2.4"/><polygon points="${px - 7},${py - 9} ${px - 7},${py + 9} ${px + 10},${py}" fill="#14213d"/><line x1="${px + 18}" y1="${py}" x2="${px + 50}" y2="${py}" stroke="#14213d" stroke-width="5"/><text x="${px}" y="${py - 26}" text-anchor="middle" font-size="11" font-weight="700" fill="${HC.k}">PUMP</text>`);
+  const dx = 52, ya = Y(sc.lo), yb = py, up = ya < yb;
+  o.push(`<line x1="${dx}" y1="${ya}" x2="${dx}" y2="${yb}" stroke="${sc.lift ? '#c62828' : '#17794a'}" stroke-width="2" marker-start="url(#pa)" marker-end="url(#pa)"/><text transform="translate(${dx - 6},${(ya + yb) / 2}) rotate(-90)" text-anchor="middle" font-size="11" font-weight="700" fill="${sc.lift ? '#c62828' : '#17794a'}">${sc.lift ? 'suction lift ' : 'flooded '}${f1(Math.abs(sc.lo - sc.z))} m</text>`);
+  o.push(`<defs><marker id="pa" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 z" fill="#555"/></marker></defs>`);
+  o.push(`<text x="${xb + 8}" y="${Math.max(yo, py) + 22}" font-size="11" fill="${HC.k}">suction losses ${r.hf.toFixed(2)} m &middot; ${r.V.toFixed(2)} m/s</text>`);
+  // waterfall
+  const wx = 520, ww = 440, steps = [['Atmos. + tank', sc.hAbs, 'up', '#3b6fd6'], ['Static (low lvl)', sc.lo - sc.z, sc.lo >= sc.z ? 'up' : 'down', '#17794a'], ['Suction losses', -r.hf, 'down', '#c2410c'], ['Vapour pressure', -sc.hPv, 'down', '#7b3fb8']];
+  let cum = 0; const bars = []; steps.forEach(([nm, v, , cl]) => { const a = cum, b = cum + v; bars.push({ nm, a, b, v, cl }); cum = b; }); const top = Math.max(...bars.map(b => Math.max(b.a, b.b)), r.nr || 0, cum, 1) * 1.12, bot = Math.min(0, ...bars.map(b => Math.min(b.a, b.b)), cum);
+  const WY = v => 60 + (top - v) / (top - bot) * 200, bw = 52, gap = (ww - bw * 7) / 6;
+  o.push(`<line x1="${wx - 8}" y1="${WY(0)}" x2="${wx + ww}" y2="${WY(0)}" stroke="${HC.axis}"/>`);
+  const col7 = [...bars.map(b => [b.nm, Math.min(b.a, b.b), Math.max(b.a, b.b), b.cl, (b.v >= 0 ? '+' : '') + b.v.toFixed(2)]), ['NPSHa', 0, cum, col, cum.toFixed(2) + ' m'], ['NPSHr', 0, r.nr || 0, '#555', r.nr === null ? 'n/a' : r.nr.toFixed(2) + ' m'], ['Margin', Math.min(cum, r.nr || cum), Math.max(cum, r.nr || cum), col, r.margin === null ? '-' : (r.margin >= 0 ? '+' : '') + r.margin.toFixed(2) + ' m']];
+  col7.forEach(([nm, a, b, cl, lab], i) => { const x = wx + i * (bw + gap), y1 = WY(b), y2 = WY(a); o.push(`<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(2, y2 - y1)}" fill="${cl}" opacity="${i >= 4 ? .9 : .75}" rx="2"/><text x="${x + bw / 2}" y="${y1 - 5}" text-anchor="middle" font-size="11" font-weight="700" fill="${HC.k}">${lab}</text><text x="${x + bw / 2}" y="${WY(bot) + 15}" text-anchor="middle" font-size="9.5" fill="${HC.axis}">${nm.split(' ')[0]}</text><text x="${x + bw / 2}" y="${WY(bot) + 26}" text-anchor="middle" font-size="9.5" fill="${HC.axis}">${nm.split(' ').slice(1).join(' ')}</text>`); });
+  o.push(`<text x="${wx}" y="22" font-size="13" font-weight="700" fill="${HC.k}">NPSH available vs required (m)</text><text x="${wx}" y="40" font-size="12" font-weight="700" fill="${col}">${esc(r.status)}</text>`);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif">${o.join('')}</svg>`;
+}
+function pmSuctTable(c) {
+  const sc = c.sc, f = (v, k = 2) => v === null ? '-' : v.toFixed(k);
+  return `<div class="tw"><table class="t"><thead><tr><th>Pumps</th><th>Per pump (L/s)</th><th>Suction loss (m)</th><th>NPSHa at low level (m)</th><th>NPSHa at high level (m)</th><th>NPSHr (m)</th><th>Margin (m)</th><th>NPSHa / NPSHr</th><th>Check</th></tr></thead><tbody>${sc.rows.map((r, i) => `<tr class="${r.n === PM.n && !PM.anim ? 'on' : ''}" data-pmn="${r.n}"><td><b style="color:${PM_COL[i]}">${r.n}</b></td><td class="n">${f(r.qp, 1)}</td><td class="n">${f(r.hf)}</td><td class="n">${f(r.naLo)}</td><td class="n">${f(r.naHi)}</td><td class="n">${f(r.nr)}</td><td class="n">${f(r.margin)}</td><td class="n">${f(r.ratio)}</td><td class="${r.ok ? '' : 'warn'}">${esc(r.status)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function pmSuctHTML(c, d) {
+  const u = d.suct, sc = c.sc, mats = Object.keys(MATH), I = (k, v, w = 70) => `<input class="in" type="number" step="any" style="width:${w}px" data-pmu="${k}" value="${esc(v ?? '')}">`, Is = (i, k, v, w = 64) => `<input class="in" type="number" step="any" style="width:${w}px" data-pmus="${i}.${k}" value="${esc(v ?? '')}">`;
+  const rows = u.secs.map((x, i) => `<tr><td><input class="in" style="width:140px" data-pmus="${i}.name" value="${esc(x.name || '')}"></td><td><select class="in" style="width:auto" data-pmus="${i}.mat">${mats.map(m => `<option ${m === x.mat ? 'selected' : ''}>${m}</option>`).join('')}</select></td><td>${Is(i, 'dn', x.dn)}</td><td>${Is(i, 'pn', x.pn, 54)}</td><td>${Is(i, 'len', x.len, 74)}</td><td>${Is(i, 'k', x.k, 60)}</td><td><select class="in" style="width:auto" data-pmus="${i}.carries"><option value="all" ${x.carries !== 'each' ? 'selected' : ''}>all running pumps</option><option value="each" ${x.carries === 'each' ? 'selected' : ''}>one pump only</option></select></td><td><button class="btn sm" style="width:auto" data-pma="delsuc" data-i="${i}">x</button></td></tr>`).join('');
+  return `<div class="sec"><h3>Suction side: NPSH available vs required <span class="hint">tank level to pump</span></h3>
+    <p class="muted small">NPSHa = (atmospheric + tank pressure &minus; vapour pressure) / (&rho;g) + (tank level &minus; pump centreline) &minus; suction losses. NPSHr comes from the NPSHr column of the pump curve, corrected for speed. The low tank level is the design case.</p>
+    <div class="hform" style="flex-wrap:wrap;gap:8px"><label>Tank low level (m RL) ${I('lvl_lo', u.lvl_lo)}</label><label>Tank high level (m RL) ${I('lvl_hi', u.lvl_hi)}</label><label>Pump centreline (m RL) ${I('pump_rl', u.pump_rl)}</label><label>Site altitude (m) ${I('alt', u.alt, 64)}</label><label>Atmospheric override (kPa abs) ${I('patm', u.patm, 74)}</label><label>Tank gauge pressure (kPa) ${I('tank_kpa', u.tank_kpa, 64)}</label><label>Required margin (m) ${I('margin', u.margin, 60)}</label></div>
+    <div class="muted small">Atmospheric ${sc.patm.toFixed(1)} kPa abs &middot; vapour pressure ${sc.pv.toFixed(2)} kPa at ${c.fl.T} &deg;C (${sc.hPv.toFixed(2)} m) &middot; ${sc.lift ? '<b style="color:#c62828">pump is above the low level: suction lift</b>' : 'pump is flooded at the low level'}${c.fit.hasNp ? '' : ' &middot; <b style="color:#c2410c">no NPSHr values in the curve table: add the NPSHr column from the vendor curve</b>'}</div>
+    <div class="tw"><table class="t"><thead><tr><th>Suction pipework</th><th>Material</th><th>DN</th><th>PN</th><th>Length (m)</th><th>Fittings K (incl. entry)</th><th>Carries</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addsuc">Add suction section</button>
+    <div id="pmSuctOut"><div class="chartbox">${pmSuctSVG(c)}</div>${pmSuctTable(c)}</div></div>`;
+}
+
+/* ---------------- selected pump vs alternatives ---------------- */
+function pmReviewCalc(d) {
+  const sel = d.pump || {}, dutyQ = num((d.suct || {}).dutyQ) || 0, req = num((d.suct || {}).margin) ?? 1;
+  const cands = [{ id: '__sel', label: `${sel.vendor || ''} ${sel.model || 'Custom curve'}`.trim(), curve: d.curve, speed: d.speed, pump: sel, isSel: true, generic: String(sel.vendor) === 'Generic', kw: sel.kw }];
+  PM_GENERIC.concat(pmLib()).forEach(x => { if (x.id !== sel.libId) cands.push({ id: x.id, label: `${x.vendor} ${x.model}`, curve: x.curve, speed: 100, pump: x, generic: !!x.generic, kw: x.kw }); });
+  const rows = cands.map(x => {
+    const dd = { ...d, curve: JSON.parse(JSON.stringify(x.curve)), speed: x.speed, pump: x.pump }; let c2; try { c2 = pmCalc(dd); } catch (e) { return null; }
+    let n = Math.min(PM.n, c2.N); if (dutyQ > 0) { n = c2.N; for (let k = 1; k <= c2.N; k++) { const h = c2.ops.hi[k - 1]; if (!h.none && h.Q >= dutyQ) { n = k; break; } } }
+    const hi = c2.ops.hi[n - 1], lo = c2.ops.lo[n - 1], sr = c2.sc.rows[n - 1]; if (hi.none) return { ...x, n, none: true, score: 0 };
+    const P = Math.max(lo.P, hi.P), load = x.kw ? P / x.kw * 100 : null, meets = dutyQ > 0 ? hi.Q >= dutyQ : true, hasE = c2.fit.hasEff;
+    const bepS = hasE ? Math.max(0, 100 - Math.abs(hi.pct - 100) * 2.5) : 50, etaS = hasE ? hi.eta : 50, npS = sr.nr === null ? 50 : sr.margin >= req ? 100 : sr.margin >= 0 ? 50 : 0, motS = load === null ? 50 : load <= 100 ? 100 : load <= 115 ? 50 : 0;
+    let score = .3 * bepS + .3 * etaS + .2 * npS + .1 * (meets ? 100 : 0) + .1 * motS; if (!meets) score = Math.min(score, 40); if (sr.nr !== null && sr.margin < 0) score = Math.min(score, 35);
+    return { ...x, n, Q: hi.Q, H: hi.H, qp: hi.qp, pct: hi.pct, eta: hi.eta, hasE, P, load, margin: sr.margin, hasNp: sr.nr !== null, meets, score };
+  }).filter(Boolean);
+  rows.sort((a, b) => b.score - a.score); const best = rows[0], sel0 = rows.find(r => r.isSel);
+  const why = []; if (best && sel0 && best !== sel0) {
+    if (!sel0.meets) why.push(`the selected pump does not reach the required ${dutyQ} L/s with ${d.nInst} pumps at the high static head`);
+    if (sel0.hasE && (sel0.pct < 70 || sel0.pct > 120)) why.push(`the selected pump runs at ${sel0.pct.toFixed(0)}% of its best-efficiency flow (preferred 70-120%), the recommended one at ${best.pct.toFixed(0)}%`);
+    if (sel0.hasE && best.hasE && best.eta - sel0.eta >= 3) why.push(`efficiency ${sel0.eta.toFixed(0)}% against ${best.eta.toFixed(0)}%`);
+    if (sel0.hasNp && sel0.margin < req) why.push(`NPSH margin of the selected pump is ${sel0.margin.toFixed(1)} m (allowance ${req} m)`);
+    if (sel0.load !== null && sel0.load > 100) why.push(`the selected motor is loaded to ${sel0.load.toFixed(0)}% at the worst case`);
+    if (!why.length) why.push('it scores higher overall on duty match, efficiency, NPSH margin and motor loading');
+  }
+  return { rows, best, sel: sel0, why, dutyQ, req };
+}
+function pmReviewHTML(c, d) {
+  const R = pmReviewCalc(d), f = (v, k = 0) => v === null || v === undefined ? '-' : v.toFixed(k), u = d.suct;
+  let verdict; if (!R.sel) verdict = 'No pump selected.'; else if (R.best === R.sel) verdict = `<b style="color:#17794a">The selected pump is the best fit of the ${R.rows.length} pumps compared</b> (score ${R.sel.score.toFixed(0)}/100).`; else verdict = `<b style="color:#c2410c">A better fit exists: ${esc(R.best.label)}</b> (score ${R.best.score.toFixed(0)} against ${R.sel.score.toFixed(0)} for the selected pump), because ${R.why.join('; ')}.`;
+  return `<div class="sec"><h3>Selection review: selected pump vs alternatives <span class="hint">same system, same suction</span></h3>
+    <div class="hform" style="flex-wrap:wrap;gap:8px;align-items:center"><label>Required total flow at the high static head (L/s, blank = use ${PM.n} pump${PM.n > 1 ? 's' : ''} as set above) <input class="in" type="number" step="any" style="width:80px" data-pmu="dutyQ" value="${esc(u.dutyQ ?? '')}"></label><button class="btn pri sm" style="width:auto" data-pma="ai">Ask the AI to review this selection</button></div>
+    <p class="small" id="pmVerdict">${verdict}</p>${R.dutyQ ? '' : '<p class="muted small">No required flow entered, so every pump is compared at the number of pumps set above. Enter the required flow to compare them at the pump count each one needs.</p>'}
+    <div class="tw"><table class="t"><thead><tr><th></th><th>Pump</th><th>Pumps needed</th><th>Flow (L/s)</th><th>Head (m)</th><th>% of BEP flow</th><th>Efficiency (%)</th><th>Shaft kW / pump</th><th>Motor load (%)</th><th>NPSH margin (m)</th><th>Duty met</th><th>Score</th></tr></thead><tbody>${R.rows.map(r => r.none ? '' : `<tr class="${r.isSel ? 'on' : ''}"><td>${r.isSel ? 'selected' : r === R.best ? 'recommended' : ''}</td><td>${esc(r.label)}${r.generic ? ' <span class="muted small">(indicative)</span>' : ''}</td><td class="n">${r.n}</td><td class="n">${f(r.Q, 1)}</td><td class="n">${f(r.H, 1)}</td><td class="n">${r.hasE ? f(r.pct) : '-'}</td><td class="n">${r.hasE ? f(r.eta) : '-'}</td><td class="n">${f(r.P, 1)}</td><td class="n">${f(r.load)}</td><td class="n">${r.hasNp ? f(r.margin, 1) : 'n/a'}</td><td class="${r.meets ? '' : 'warn'}">${r.meets ? 'yes' : 'NO'}</td><td class="n"><b>${r.score.toFixed(0)}</b></td></tr>`).join('')}</tbody></table></div>
+    <div class="muted small">Score (0-100) = 30% closeness to best-efficiency flow, 30% efficiency, 20% NPSH margin, 10% duty met, 10% motor loading. Only the pumps in the list above are compared, and the generic shapes are indicative, so this ranks what you have entered and is not a vendor selection: add the real candidate curves under "Add a vendor pump" to compare them.</div>
+    <div id="pmAI" class="pmai" hidden></div></div>`;
+}
+function pmAIPrompt(c, d, R) {
+  const pu = d.pump || {};
+  return `You are a senior mechanical/hydraulic engineer reviewing a pump selection for a mining water-conveyance system in Western Australia. Review it concisely in plain text (no JSON, no markdown headings, 180 to 260 words). Cover: (1) is the selected pump suitable at the duty and operating range, (2) NPSH margin and cavitation risk, (3) parallel operation issues (curve shape, flow split, minimum flow, run-out), (4) the two or three things to confirm with the supplier. Be specific and use the numbers. State assumptions. Do not invent vendor data.
+Fluid ${c.fl.T} C, density ${c.fl.rho.toFixed(0)}, viscosity ${(c.fl.nu * 1e6).toFixed(2)} cSt. Static head ${c.Hlo} to ${c.Hhi} m. Selected pump: ${pu.vendor || ''} ${pu.model || 'custom curve'}, ${pu.rpm || '?'} rpm, motor ${pu.kw || '?'} kW, ${d.nInst} installed in parallel, speed ${d.speed}%.
+Suction: tank ${c.sc.lo} to ${c.sc.hi} m RL, pump ${c.sc.z} m RL, atmospheric ${c.sc.patm.toFixed(1)} kPa, vapour ${c.sc.pv.toFixed(2)} kPa, required margin ${c.sc.req} m.
+Operating points by pump count (low static): ${JSON.stringify(c.ops.lo.map(o => ({ pumps: o.n, Q_Ls: +o.Q.toFixed(1), H_m: +o.H.toFixed(1), per_pump_Ls: +o.qp.toFixed(1), pct_BEP: +o.pct.toFixed(0), eff: +o.eta.toFixed(0), kW_each: +o.P.toFixed(1), note: o.status })))}
+NPSH by pump count: ${JSON.stringify(c.sc.rows.map(r => ({ pumps: r.n, NPSHa: +r.naLo.toFixed(2), NPSHr: r.nr === null ? null : +r.nr.toFixed(2), margin: r.margin === null ? null : +r.margin.toFixed(2), status: r.status })))}
+Rule-based comparison with other pumps in the library (score 0-100): ${JSON.stringify(R.rows.filter(r => !r.none).map(r => ({ pump: r.label, selected: !!r.isSel, indicative_generic: !!r.generic, pumps_needed: r.n, pct_BEP: r.hasE ? +r.pct.toFixed(0) : null, eff: r.hasE ? +r.eta.toFixed(0) : null, npsh_margin: r.hasNp ? +r.margin.toFixed(1) : null, duty_met: r.meets, score: +r.score.toFixed(0) })))}`;
+}
+async function pmAskAI(c, d) {
+  const box = $('#pmAI'); if (!AI.ready()) return toast('The AI is not available here. In the Claude app it works automatically; elsewhere add an API key in Settings.');
+  const R = pmReviewCalc(d); box.hidden = false; box.innerHTML = '<span class="muted">Asking the AI to review the selection...</span>';
+  try { const t = await AI.text(pmAIPrompt(c, d, R)); box.innerHTML = `<b>AI review</b> <span class="muted small">(generated from the numbers above: check it against the supplier's data before relying on it)</span><div style="white-space:pre-wrap;margin-top:4px">${esc(t.trim())}</div>`; }
+  catch (e) { box.innerHTML = `<span style="color:#c62828">${esc(e.message)}</span>`; }
+}
+
 /* ---------------- pane ---------------- */
 function pumpRender() {
   const el = $('#pumpPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
-  const d = pmData(); let c; try { c = pmCalc(d); } catch (e) { console.error(e); el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c; PM.n = Math.max(1, Math.min(c.N, PM.n));
+  const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); let c; try { c = pmCalc(d); } catch (e) { console.error(e); el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c; PM.n = Math.max(1, Math.min(c.N, PM.n));
   const I = (k, v, w = 80, t = 'number', extra = '') => `<input class="in" type="${t}" step="any" style="width:${w}px" data-pm="${k}" value="${esc(v ?? '')}" ${extra}>`, mats = Object.keys(MATH);
   const secRows = d.secs.map((s, i) => `<tr><td><input class="in" style="width:150px" data-pms="${i}.name" value="${esc(s.name || '')}"></td><td><select class="in" style="width:auto" data-pms="${i}.mat">${mats.map(m => `<option ${m === s.mat ? 'selected' : ''}>${m}</option>`).join('')}</select></td><td>${I(`s${i}.dn`, s.dn, 64).replace('data-pm=', 'data-pms=').replace(`s${i}.dn`, `${i}.dn`)}</td><td>${I(`s${i}.pn`, s.pn, 56).replace('data-pm=', 'data-pms=').replace(`s${i}.pn`, `${i}.pn`)}</td><td>${I(`s${i}.len`, s.len, 80).replace('data-pm=', 'data-pms=').replace(`s${i}.len`, `${i}.len`)}</td><td>${I(`s${i}.k`, s.k, 64).replace('data-pm=', 'data-pms=').replace(`s${i}.k`, `${i}.k`)}</td><td class="n">${c.secs[i] ? (c.secs[i].D * 1000).toFixed(0) : '-'}</td><td><button class="btn sm" style="width:auto" data-pma="delsec" data-i="${i}">x</button></td></tr>`).join('');
-  const curRows = d.curve.map((r, i) => `<tr><td>${I(`c${i}.0`, r[0], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.0`, `${i}.0`)}</td><td>${I(`c${i}.1`, r[1], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.1`, `${i}.1`)}</td><td>${I(`c${i}.2`, r[2], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.2`, `${i}.2`)}</td><td><button class="btn sm" style="width:auto" data-pma="delpt" data-i="${i}">x</button></td></tr>`).join('');
+  const curRows = d.curve.map((r, i) => `<tr><td>${I(`c${i}.0`, r[0], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.0`, `${i}.0`)}</td><td>${I(`c${i}.1`, r[1], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.1`, `${i}.1`)}</td><td>${I(`c${i}.2`, r[2], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.2`, `${i}.2`)}</td><td>${I(`c${i}.3`, r[3], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.3`, `${i}.3`)}</td><td><button class="btn sm" style="width:auto" data-pma="delpt" data-i="${i}">x</button></td></tr>`).join('');
   el.innerHTML = `<div class="pmpane">
     <div class="sec"><h3>Pump selection / performance <span class="hint">identical pumps in parallel, 1 to 6</span></h3>
     <p class="muted small">System curve = static head + pipe friction (Darcy-Weisbach, Colebrook-White, viscosity from the fluid temperature) + fittings. Pump curves are fitted to the table below and combined in parallel (same head, flows add). Draft values: enter the supplier's curve and your real pipework.</p>
@@ -174,16 +310,16 @@ function pumpRender() {
     </div>
     <div class="pmgrid">
       <div><b class="small">Pipework in series</b><div class="tw"><table class="t"><thead><tr><th>Section</th><th>Material</th><th>DN</th><th>PN</th><th>Length (m)</th><th>Fittings K</th><th>ID (mm)</th><th></th></tr></thead><tbody>${secRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addsec">Add section</button> <button class="btn sm" style="width:auto" data-pma="model" title="Fill the pipework, static head, fluid and pump curve from the P&amp;ID model">Take from the P&amp;ID model</button> <button class="btn sm" style="width:auto" data-pma="reset">Reset example</button></div>
-      <div><b class="small">Pump specification and curve (per pump, at 100% speed)</b>${pmSpecHTML(d)}<b class="small">Curve table</b><div class="tw"><table class="t"><thead><tr><th>Flow (L/s)</th><th>Head (m)</th><th>Efficiency (%)</th><th></th></tr></thead><tbody>${curRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addpt">Add point</button><div class="muted small">Fit: H = ${c.fit.H[0].toFixed(2)} ${c.fit.H[1] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[1]).toExponential(2)} Q ${c.fit.H[2] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[2]).toExponential(2)} Q&sup2; (R&sup2; ${c.fit.r2.toFixed(4)}). Best efficiency about ${c.fit.hasEff ? c.fit.bep.q.toFixed(0) + ' L/s' : 'not given'}.</div></div>
+      <div><b class="small">Pump specification and curve (per pump, at 100% speed)</b>${pmSpecHTML(d)}<b class="small">Curve table</b><div class="tw"><table class="t"><thead><tr><th>Flow (L/s)</th><th>Head (m)</th><th>Efficiency (%)</th><th>NPSHr (m)</th><th></th></tr></thead><tbody>${curRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addpt">Add point</button><div class="muted small">Fit: H = ${c.fit.H[0].toFixed(2)} ${c.fit.H[1] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[1]).toExponential(2)} Q ${c.fit.H[2] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[2]).toExponential(2)} Q&sup2; (R&sup2; ${c.fit.r2.toFixed(4)}). Best efficiency about ${c.fit.hasEff ? c.fit.bep.q.toFixed(0) + ' L/s' : 'not given'}.</div></div>
     </div></div>
     <div class="sec"><div class="hform" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Pumps running</b><button class="btn sm" style="width:auto" data-pma="minus">&minus;</button><input type="range" min="1" max="${c.N}" value="${PM.n}" data-pma="seek" style="width:200px"><button class="btn sm" style="width:auto" data-pma="plus">+</button><span id="pmN" class="mono">${PM.n}</span>
       <span style="flex:1"></span><label>Play <select class="in" style="width:auto" data-pma="mode"><option value="up" ${PM.mode === 'up' ? 'selected' : ''}>Ramp up 1 &rarr; ${c.N}</option><option value="down" ${PM.mode === 'down' ? 'selected' : ''}>Ramp down ${c.N} &rarr; 1</option><option value="updown" ${PM.mode === 'updown' ? 'selected' : ''}>Up then down</option></select></label><button class="btn pri sm" style="width:auto" id="pmPlay" data-pma="play">&#9654; Play</button><button class="btn sm" style="width:auto" data-pma="export">Download curves (Excel)</button></div>
       <div id="pmKpi">${pmReadout(c)}</div>
       <div class="pmwrap" id="pmWrap"><svg id="pmMain" viewBox="0 0 ${PMG.W} ${PMG.H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif">${pmMain(c, d)}</svg><svg id="pmOver" viewBox="0 0 ${PMG.W} ${PMG.H}" width="100%" style="position:absolute;left:0;top:0;pointer-events:none"></svg><div id="pmTip" class="pmtip" hidden></div></div>
-      <div class="muted small">Hover the graph for the head of the system and of each pump curve at that flow. Dots = duty point for each number of pumps; hollow dots = high static head.</div>
+      <div id="pmChange">${pmChangeHTML(c)}</div><div class="muted small">Hover the graph for the head of the system and of each pump curve at that flow. Dots = duty point for each number of pumps; hollow dots = high static head.</div>
       <div class="chartbox" id="pmEff">${pmEffSVG(c)}</div>
       <h4 style="margin:10px 0 4px">Operating points</h4><div id="pmTab">${pmTable(c)}</div>
-      <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div></div>`;
+      <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div>${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
   pumpBind(c);
 }
 function pmSpecHTML(d) {
@@ -194,7 +330,7 @@ function pmSpecHTML(d) {
     <details style="margin:6px 0"><summary class="small"><b>Add a vendor pump / paste a curve</b></summary>
       <div class="hform" style="flex-wrap:wrap;gap:6px;margin-top:6px"><label>Vendor <input class="in" style="width:130px" list="pmVen" id="pmeV" value="${esc(String(pu.vendor).startsWith('Generic') ? '' : pu.vendor || '')}"><datalist id="pmVen">${PM_VENDORS.map(v => `<option>${esc(v)}`).join('')}</datalist></label><label>Model <input class="in" style="width:140px" id="pmeM" value="${esc(String(pu.vendor).startsWith('Generic') ? '' : pu.model || '')}"></label><label>Speed (rpm) <input class="in" type="number" style="width:70px" id="pmeR" value="${esc(pu.rpm || '')}"></label><label>Motor (kW) <input class="in" type="number" style="width:70px" id="pmeK" value="${esc(pu.kw || '')}"></label><label>Impeller (mm) <input class="in" type="number" style="width:70px" id="pmeD" value="${esc(pu.dia || '')}"></label></div>
       <div class="hform" style="flex-wrap:wrap;gap:6px;margin-top:4px"><label>Flow in <select class="in" style="width:auto" id="pmeFU">${Object.keys(PM_FU).map(u => `<option>${u}</option>`).join('')}</select></label><label>Head in <select class="in" style="width:auto" id="pmeHU">${Object.keys(PM_HU).map(u => `<option>${u}</option>`).join('')}</select></label><label>Note (impeller trim, NPSHr...) <input class="in" style="width:200px" id="pmeN"></label></div>
-      <textarea class="in" id="pmeT" rows="6" style="width:100%;margin-top:4px" placeholder="Paste the points from the vendor curve, one per line:&#10;flow, head, efficiency (efficiency optional)&#10;0, 62, 0&#10;20, 60, 45&#10;40, 57, 65"></textarea>
+      <textarea class="in" id="pmeT" rows="6" style="width:100%;margin-top:4px" placeholder="Paste the points from the vendor curve, one per line:&#10;flow, head, efficiency, NPSHr (last two optional)&#10;0, 62, 0, 2&#10;20, 60, 45, 2.2&#10;40, 57, 65, 2.8"></textarea>
       <div class="hform" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn pri sm" style="width:auto" data-pma="libsave">Use and save to library</button><input type="file" id="pmeF" accept=".csv,.txt" style="font-size:12px"><button class="btn sm" style="width:auto" data-pma="libdel">Delete selected from library</button></div>
       <div class="muted small">Leave the text box empty to save the current curve table under this name. Vendors do not publish open data feeds, so look the curve up and paste it here: ${PM_VENDORS.map(vlink).join(' &middot; ')} (opens a search for the pump model). Saved pumps stay in this browser and in the project file.</div></details></div>`;
 }
@@ -203,6 +339,8 @@ function pumpBind(c) {
   const commit = () => { touch(); };
   el.onchange = ev => { const t = ev.target;
     if (t.dataset.pm) { const k = t.dataset.pm; d[k] = (k === 'nInst') ? +t.value : (k === 'visc_cst' ? t.value : (t.value === '' ? '' : +t.value)); if (k === 'nInst') PM.n = Math.min(PM.n, d.nInst); commit(); }
+    else if (t.dataset.pmu) { const k = t.dataset.pmu; d.suct[k] = (t.value === '' ? '' : +t.value); commit(); }
+    else if (t.dataset.pmus) { const [i, k] = t.dataset.pmus.split('.'); d.suct.secs[+i][k] = (k === 'name' || k === 'mat' || k === 'carries') ? t.value : +t.value; commit(); }
     else if (t.dataset.pms) { const [i, k] = t.dataset.pms.split('.'); d.secs[+i][k] = (k === 'name' || k === 'mat') ? t.value : +t.value; commit(); }
     else if (t.dataset.pmc) { const [i, k] = t.dataset.pmc.split('.'); d.curve[+i][+k] = t.value === '' ? '' : +t.value; if (d.pump) d.pump.libId = ''; commit(); }
     else if (t.dataset.pml === 'sel') { const x = PM_GENERIC.concat(pmLib()).find(y => y.id === t.value); if (x) { d.curve = JSON.parse(JSON.stringify(x.curve)); d.pump = { libId: x.id, vendor: x.vendor, model: x.model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note || '' }; d.speed = 100; d.src = 'library'; commit(); } }
@@ -211,13 +349,16 @@ function pumpBind(c) {
   el.oninput = ev => { if (ev.target.dataset.pma === 'seek') { PM.n = +ev.target.value; pmRedraw(); } };
   el.onclick = ev => { const b = ev.target.closest('[data-pma]'); if (!b) { const tr = ev.target.closest('tr[data-pmn]'); if (tr) { PM.n = +tr.dataset.pmn; pmRedraw(); const s = $('[data-pma=seek]', el); if (s) s.value = PM.n; } return; } const a = b.dataset.pma, i = +b.dataset.i;
     if (a === 'addsec') { d.secs.push({ name: 'Section ' + (d.secs.length + 1), mat: 'PE100', dn: 300, pn: 16, len: 100, k: 0 }); commit(); }
+    else if (a === 'addsuc') { d.suct.secs.push({ name: 'Section ' + (d.suct.secs.length + 1), mat: 'carbon_steel_unlined', dn: 300, pn: 16, len: 10, k: 1, carries: 'all' }); commit(); }
+    else if (a === 'delsuc') { d.suct.secs.splice(i, 1); commit(); }
+    else if (a === 'ai') pmAskAI(c, d);
     else if (a === 'delsec') { d.secs.splice(i, 1); commit(); }
-    else if (a === 'addpt') { const l = d.curve[d.curve.length - 1] || [0, 0, 0]; d.curve.push([+(l[0] + 20).toFixed(0), Math.max(0, l[1] - 10), Math.max(0, l[2] - 10)]); commit(); }
+    else if (a === 'addpt') { const l = d.curve[d.curve.length - 1] || [0, 0, 0]; d.curve.push([+(l[0] + 20).toFixed(0), Math.max(0, l[1] - 10), Math.max(0, l[2] - 10), l[3] ? +(l[3] * 1.2).toFixed(1) : '']); commit(); }
     else if (a === 'delpt') { d.curve.splice(i, 1); commit(); }
     else if (a === 'reset') { S.pumpSel = pmDefault(); PM.n = 1; commit(); }
     else if (a === 'model') { pmFromModel(); commit(); }
     else if (a === 'libsave') { const v = id => ($('#' + id) || {}).value || '', vendor = v('pmeV').trim(), model = v('pmeM').trim(); if (!vendor || !model) return toast('Enter the vendor and the pump model.');
-      const rows = v('pmeT').trim() ? pmParseCurve(v('pmeT'), v('pmeFU'), v('pmeHU')) : d.curve.map(r => [num(r[0]), num(r[1]), num(r[2]) || 0]).filter(r => r[0] !== null && r[1] !== null);
+      const rows = v('pmeT').trim() ? pmParseCurve(v('pmeT'), v('pmeFU'), v('pmeHU')) : d.curve.map(r => [num(r[0]), num(r[1]), num(r[2]) || 0, num(r[3]) || 0]).filter(r => r[0] !== null && r[1] !== null);
       if (rows.length < 3) return toast('Need at least 3 flow / head points.'); const id = 'v-' + (vendor + '-' + model).toLowerCase().replace(/[^a-z0-9]+/g, '-'), x = { id, vendor, model, rpm: num(v('pmeR')) || 0, kw: num(v('pmeK')) || 0, dia: num(v('pmeD')) || 0, note: v('pmeN'), curve: rows };
       const L = pmLib(), k = L.findIndex(y => y.id === id); if (k >= 0) L[k] = x; else L.push(x); pmLibSave(); d.curve = JSON.parse(JSON.stringify(rows)); d.pump = { libId: id, vendor, model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note }; d.speed = 100; d.src = 'vendor'; commit(); toast(`Saved ${vendor} ${model} (${rows.length} points) and selected it.`); }
     else if (a === 'libdel') { const id = d.pump && d.pump.libId, L = pmLib(), k = L.findIndex(y => y.id === id); if (k < 0) return toast('Select a saved vendor pump first (generic shapes cannot be deleted).'); L.splice(k, 1); pmLibSave(); d.pump = { libId: '', vendor: '', model: '', rpm: 0, kw: 0, dia: 0, note: '' }; commit(); }
@@ -240,13 +381,13 @@ function pumpBind(c) {
 function pmSync() { const s = $('[data-pma=seek]'), n = $('#pmN'); if (s) s.value = PM.n; if (n) n.textContent = PM.n; }
 function pmRedraw() {
   const c = PM.calc, d = pmData(); if (!c || !$('#pmMain')) return;
-  $('#pmMain').innerHTML = pmMain(c, d); $('#pmEff').innerHTML = pmEffSVG(c); $('#pmKpi').innerHTML = pmReadout(c); $('#pmTab').innerHTML = pmTable(c); pmSync();
+  $('#pmMain').innerHTML = pmMain(c, d); $('#pmEff').innerHTML = pmEffSVG(c); $('#pmKpi').innerHTML = pmReadout(c); if ($('#pmChange')) $('#pmChange').innerHTML = pmChangeHTML(c); $('#pmTab').innerHTML = pmTable(c); if ($('#pmSuctOut')) $('#pmSuctOut').innerHTML = `<div class="chartbox">${pmSuctSVG(c)}</div>${pmSuctTable(c)}`; pmSync();
 }
 function pmPlay(c) {
   const btn = $('#pmPlay'); if (PM.playing) { PM.playing = false; cancelAnimationFrame(PM.raf); PM.anim = null; btn.innerHTML = '&#9654; Play'; pmRedraw(); return; }
   const N = c.N, up = Array.from({ length: N }, (_, i) => i + 1), seq = PM.mode === 'down' ? up.slice().reverse() : PM.mode === 'updown' ? up.concat(up.slice(0, -1).reverse()) : up;
   if (seq.length < 2) { toast('Install more than one pump to see the changeover.'); return; }
-  const hold = 1000, trans = 1500, seg = trans + hold, total = hold + (seq.length - 1) * seg; PM.playing = true; btn.innerHTML = '&#10074;&#10074; Pause'; PM.n = seq[0]; PM.anim = null; const t0 = performance.now();
+  const hold = 1000, trans = 2800, seg = trans + hold, total = hold + (seq.length - 1) * seg; PM.playing = true; btn.innerHTML = '&#10074;&#10074; Pause'; PM.n = seq[0]; PM.anim = null; const t0 = performance.now();
   const tick = now => { if (!PM.playing) return; const el = now - t0;
     if (el >= total) { PM.playing = false; PM.anim = null; PM.n = seq[seq.length - 1]; btn.innerHTML = '&#9654; Play'; pmRedraw(); return; }
     if (el < hold) { PM.anim = null; PM.n = seq[0]; }
@@ -267,6 +408,7 @@ function pmFromModel() {
   const pe = S.elements.find(e => e.type === 'pump');
   if (pe) { const Qd = num(pe.duty_flow_ls) || 25, Hd = num(pe.duty_head_m) || 50, Hs = num(pe.shutoff_head_m) ?? 1.25 * Hd, eta = num(pe.efficiency_pct) ?? 75, kp = (Hs - Hd) / (Qd * Qd), fx = [0, .25, .5, .75, 1, 1.25, 1.5], ef = [0, .55, .8, .95, 1, .93, .78];
     d.curve = fx.map((f, i) => [+(Qd * f).toFixed(1), +Math.max(0, Hs - kp * Qd * Qd * f * f).toFixed(1), +(eta * ef[i]).toFixed(0)]); }
+  try { const u = d.suct || (d.suct = pmSuctDefault()), pe2 = S.elements.find(e => e.type === 'pump'), f0 = E(S.lines.find(x => x.id === path[0]).from); if (f0 && f0.type === 'tank') { const a = tankGeom(f0, 'src'); u.lvl_lo = +(a.base + a.minL).toFixed(2); u.lvl_hi = +(a.base + a.maxL).toFixed(2); } if (pe2 && num(elevOf(pe2)) !== null) u.pump_rl = +num(elevOf(pe2)).toFixed(2); } catch (e) { /* keep suction defaults */ }
   d.src = 'model'; toast('Filled from the P&ID model. Check the static head, K values and replace the pump curve with the supplier\'s.');
 }
 function pmExport(c) {

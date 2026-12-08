@@ -94,3 +94,13 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## 2026-12-08e
 - Pump selection: the graph now draws one curve per pump running (select 2 pumps = the 1-pump and 2-pump curves only; during Play each curve appears as that pump starts and leaves as it stops). Axes stay fixed so the change-over is easy to follow.
 - Pump specification dropdown: four generic indicative shapes (clearly marked as not vendor data) plus a vendor library. "Add a vendor pump / paste a curve": vendor, model, rpm, motor kW, impeller, flow units (L/s, m3/h, m3/s, L/min, USgpm), head units (m, kPa, bar, ft, psi), paste or load a CSV of flow, head, efficiency. Saved pumps are kept in the project and in this browser, and can be deleted. Vendor search links open a search for the pump's curve/datasheet (no open vendor feed exists).
+
+## 2026-12-08f
+- Pump selection: new "Suction side" section. NPSHa = (atmospheric from altitude + tank pressure - vapour pressure from temperature)/(rho g) + (tank level - pump centreline) - suction losses (Darcy-Weisbach, separate common-header and per-pump sections), at the low and high tank level, for every pump count. NPSHr comes from a new NPSHr column in the curve table (speed corrected); margin allowance is an input. Diagram: tank, levels, pump and suction line, with a waterfall of NPSHa against NPSHr and the margin. Flags: cavitation risk, margin below allowance, suction velocity above 2 m/s, suction lift.
+- New "Selection review": the selected pump is compared with every other pump in the library (same system and suction) on % of BEP flow, efficiency, NPSH margin, motor loading and whether the required flow is met; a recommended pump is named with reasons. "Ask the AI to review this selection" adds written engineering commentary from the same numbers.
+- "Take from the P&ID model" also fills tank levels and pump elevation.
+
+## Build 2026-12-08g
+- Pump selection graph: curve portions below the system curve are grey/dashed, earlier pump-count dots turn grey once flow passes them, a "PUMP n STARTING" callout and a numbered change-over explanation were added.
+- Isometric view: mouse-wheel zoom about the pointer.
+- New Mitigation section (Hydraulics tab): anti-surge air valve and bladder vessel on/off toggles, sizing tools with diagrams (js/mitigation.js), with/without-mitigation surge envelope chart and comparison table.
