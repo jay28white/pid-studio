@@ -372,9 +372,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = view.dtab === 'hyd' || view.dtab === 'spool';
-  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = view.dtab === 'hyd' || view.dtab === 'spool' || view.dtab === 'pump';
+  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -533,14 +533,15 @@ async function applyMarkup() {
   if (!r) return;
   const all = (r.changes || []).filter(validOp);
   if (!all.length) return toast('The AI found no changes it could apply from those marks. Try a clearer mark, or edit in the Item tab.');
-  const body = `<p class="hint">${esc(r.summary || 'Proposed changes from your marks.')} Untick anything that is wrong.</p>` + all.map((o, i) => `<label class="chg"><input type="checkbox" data-mf="c${i}" ${o.op === 'note' ? '' : 'checked'} ${o.op === 'note' ? 'disabled' : ''}><span><b>${esc(describeOp(o))}</b>${o.reason ? `<small>${esc(o.reason)}</small>` : ''}</span></label>`).join('');
+  const body = `<p class="hint">${esc(r.summary || 'Proposed changes from your marks.')} Untick anything that is wrong.</p>` + all.map((o, i) => `<label class="chg"><input type="checkbox" data-mf="c${i}" checked><span><b>${esc(describeOp(o))}</b>${o.reason ? `<small>${esc(o.reason)}</small>` : ''}</span></label>`).join('');
   const m = await modal('Apply your corrections?', body, [{ label: 'Cancel', value: 'no' }, { label: 'Apply selected', value: 'yes', pri: true }]);
   if (m.value !== 'yes') return;
-  const chosen = all.filter((o, i) => o.op !== 'note' && m.inputs['c' + i]);
+  const chosen = all.filter((o, i) => o.op !== 'note' && m.inputs['c' + i]), noted = all.filter((o, i) => o.op === 'note' && m.inputs['c' + i]);
+  if (noted.length) { S.markupNotes = (S.markupNotes || []).concat(noted.map(o => ({ note: describeOp(o), when: new Date().toISOString().slice(0, 10) }))); }
   const n = applyOps(chosen);
   view.marks[view.dtab] = []; view.layoutMode = 'sketch'; $('#selLayout').value = S.elements.some(e => has(e.x)) ? 'sketch' : 'auto'; if (!S.elements.some(e => has(e.x))) view.layoutMode = 'auto';
   touch(); refresh({ side: true }); updateMarkButtons();
-  toast(n ? `Applied ${n} correction(s). The drawing has been re-laid out; check it, then carry on with the data.` : 'Nothing was applied.');
+  toast(n ? `Applied ${n} correction(s)${noted.length ? ', confirmed ' + noted.length + ' assumption(s)' : ''}. The drawing has been re-laid out; check it, then carry on with the data.` : 'Nothing was applied.');
 }
 
 function liveDrawing() {          // redraw the P&ID while an item is being dragged (zoom stays put)
@@ -619,6 +620,7 @@ function bindDrawing() {
   $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
   $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
   $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
+  $('#chkSpool').onchange = e => { view.showSpool = e.target.checked; renderDrawing(); };
   $('#btnExpand').onclick = e => { const on = $('.left').classList.toggle('exp'); e.target.textContent = on ? 'Show sketch' : 'Full height'; view.drAuto = true; setTimeout(renderDrawing, 30); };
   $('#drZp').onclick = () => { view.drAuto = false; view.drZoom *= 1.25; renderDrawing(); };
   $('#drZm').onclick = () => { view.drAuto = false; view.drZoom *= .8; renderDrawing(); };

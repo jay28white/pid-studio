@@ -170,7 +170,7 @@ function renderPID(opts = {}) {
   const xs = ids.map(i => pos[i][0]), ys = ids.map(i => pos[i][1]);
   const minx = Math.min(...xs, 0) - 130, maxx = Math.max(...xs, 0) + 130, miny = Math.min(...ys, 0) - 150, maxy = Math.max(...ys, 0) + 190;
   const used = [...new Set(S.elements.map(e => e.type))];
-  const legendItems = [...used, ...(used.includes('bend') ? [] : ['bend']), ...(S.lines.some(l => lineNodes(l).length) ? ['__node'] : []), ...((S.spoolSections || []).length ? ['__spool'] : [])];
+  const legendItems = [...used, ...(used.includes('bend') ? [] : ['bend']), ...(S.lines.some(l => lineNodes(l).length) ? ['__node'] : []), ...(view.showSpool && (S.spoolSections || []).length ? ['__spool'] : [])];
   const footer = 200 + Math.ceil(legendItems.length / 3) * 36;
   const W = Math.max(maxx - minx, 820), H = maxy - miny + footer;
   const s = [];
@@ -197,7 +197,7 @@ function renderPID(opts = {}) {
   const abbrNote = abbrUsed.length ? 'Abbreviations: ' + abbrUsed.map(m => `${MAT_ABBR[m]} = ${nice(m)}`).join(', ') : '';
   // spool sections: orange band under the pipes + a tag, so it is clear which runs get a spool (station) drawing
   const spoolTags = [];
-  (S.spoolSections || []).forEach(sec => { const ids = typeof secLines === 'function' ? secLines(sec) : []; let first = null;
+  (view.showSpool ? (S.spoolSections || []) : []).forEach(sec => { const ids = typeof secLines === 'function' ? secLines(sec) : []; let first = null;
     ids.forEach(id => { const pts = lay.routes[id]; if (!pts) return; s.push(`<polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="#ea580c" stroke-width="22" opacity=".22" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="#ea580c" stroke-width="22" opacity=".5" stroke-dasharray="2 9" stroke-linejoin="round" stroke-linecap="round"/>`); if (!first) first = pts; });
     if (first) spoolTags.push({ sec, a: first[0], b: first[first.length - 1] }); });
   // lines

@@ -218,3 +218,6 @@ tr.rowbad td { background: var(--err-bg); } table.t tr[data-hsel] { cursor: poin
 #drStage:not(.iso):not(.marking) g.el,#drStage:not(.iso):not(.marking) g.node{cursor:grab}#drStage.dragging,#drStage.dragging *{cursor:grabbing!important;user-select:none}
 
 #drStage g.node,#drStage g.el{touch-action:none}#drStage:not(.iso) g.node:hover circle{stroke-width:3}
+.pmwrap{position:relative}.pmtip{position:absolute;z-index:5;background:#fff;border:1px solid #14213d;border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 18px rgba(20,33,61,.18);pointer-events:none;min-width:190px;color:#14213d}.pmtip table{border-collapse:collapse;margin-top:4px;width:100%}.pmtip td{padding:1px 6px 1px 0}.pmtip .n{text-align:right}.pmnear{margin:4px 0;padding:4px 6px;background:#eef3fc;border-radius:5px}
+.pmkpi{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.pmkpi span{background:#eef3fc;border-radius:8px;padding:6px 12px;min-width:92px;text-align:center}.pmkpi b{display:block;font-size:19px;color:#1f4fd8}.pmkpi small{color:#5a6479;font-size:11px}
+.pmgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px;margin:8px 0}.pmpane tr.on{background:#dbe7fb}.pmpane td.warn{color:#c2410c}.pmpane tr[data-pmn]{cursor:pointer}

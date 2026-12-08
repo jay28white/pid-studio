@@ -74,3 +74,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Spool: key plan diagram (where each section sits in the P&ID) in the Spool tab and on every section sheet; indicative standard dimensions (EN 558 / API 594) where no vendor data, drawn in blue and labelled INDICATIVE (tick box to turn off); "Find vendor data" search links and a paste-CSV import.
 - Hydraulics: animated surge profile (play / pause / seek / speed): live HGL, envelopes building over the run, vacuum shading, pressure-time strip at a chosen point.
 - Air valves: modelled in the transient run (orifice inflow / outflow, air volume tracked). Switch them on/off, or run both and compare (table + dashed overlay). Orifice sizes are Item-tab fields on the air valve.
+
+## 2026-12-08a
+- Mark-up "Apply your corrections?" dialog: the last (note / assumption) tick boxes can now be ticked; ticked notes are logged to the project.
+- Spool sections are no longer drawn on the P&ID by default. Tick "Spool sections" in the toolbar to show the band, tag and legend. The Spool drawings tab is unchanged.
+- New tab "Pump selection": headloss (Darcy-Weisbach, Colebrook-White, viscosity from temperature or override, fittings K) -> system curve band (low/high static head) against 1-6 identical pumps in parallel. All curves stay on the graph, running ones bold. Hover for values, +/- or slider to change pumps, Play ramps up, down, or up-then-down. Operating-point table, efficiency chart, "Take from the P&ID model", Excel export.
