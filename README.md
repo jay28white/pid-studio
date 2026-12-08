@@ -79,3 +79,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Mark-up "Apply your corrections?" dialog: the last (note / assumption) tick boxes can now be ticked; ticked notes are logged to the project.
 - Spool sections are no longer drawn on the P&ID by default. Tick "Spool sections" in the toolbar to show the band, tag and legend. The Spool drawings tab is unchanged.
 - New tab "Pump selection": headloss (Darcy-Weisbach, Colebrook-White, viscosity from temperature or override, fittings K) -> system curve band (low/high static head) against 1-6 identical pumps in parallel. All curves stay on the graph, running ones bold. Hover for values, +/- or slider to change pumps, Play ramps up, down, or up-then-down. Operating-point table, efficiency chart, "Take from the P&ID model", Excel export.
+
+## 2026-12-08b
+- Mark-up: new "add parallel branch" correction. Drawing a second/bypass train on the P&ID now produces a real change (tee off the main line, the items you drew in order, tee back onto the main line). Previously the AI had no way to add items, so it returned only a note and Apply did nothing.
+- If the AI can only leave notes, you are told so instead of the dialog just closing.

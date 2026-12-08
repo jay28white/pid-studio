@@ -467,6 +467,7 @@ function describeOp(o) {
     case 'set_type': return `Change ${o.id} to ${tdef(o.type).name}`;
     case 'set_attr': return `Set ${o.id} ${(ATTRS[o.attr] || {}).label || o.attr} = ${o.value}`;
     case 'set_branch': return `Draw ${o.line} leaving to the ${o.dir} (auto layout)`;
+    case 'add_parallel': return `Add a parallel branch ${o.side || 'below'} the main line: tee on ${o.split_line}, ${(o.items || []).map(t => tdef(t).name).join(' → ')}, rejoining at ${o.join_line}`;
     case 'move': return `Move ${o.id} ${nice(o.where)} ${o.ref}`;
     default: return o.text || '';
   }
@@ -482,6 +483,7 @@ function validOp(o) {
     case 'set_attr': return (el(o.id) || ln(o.id)) && has(o.attr) && has(o.value);
     case 'set_branch': return ln(o.line) && ['up', 'down', 'left', 'right'].includes(o.dir);
     case 'move': return el(o.id) && el(o.ref) && MOVES.includes(o.where) && o.id !== o.ref;
+    case 'add_parallel': return ln(o.split_line) && ln(o.join_line) && o.split_line !== o.join_line && Array.isArray(o.items) && o.items.length >= 1 && o.items.length <= 8 && o.items.every(t => TYPES[t] || S.custom[t]);
     case 'note': return has(o.text);
     default: return false;
   }
@@ -496,6 +498,7 @@ function applyOps(ops) {
     else if (o.op === 'set_type') { const e = E(o.id); if (e) { retag(e, o.type); n++; } }
     else if (o.op === 'set_attr') { const t = E(o.id) || S.lines.find(l => l.id === o.id); const d = ATTRS[o.attr]; t[o.attr] = d && d.type === 'num' && !isNaN(+o.value) ? +o.value : o.value; n++; }
     else if (o.op === 'set_branch') { S.lines.find(l => l.id === o.line).branch = o.dir; n++; }
+    else if (o.op === 'add_parallel') n += addParallel(o);
     else if (o.op === 'move') {
       const e = E(o.id), r = E(o.ref); if (!e || !r || !has(r.x)) return;
       const k = sketchSpacing(), rc = [has(r.px) ? r.px : r.x + r.w / 2, has(r.py) ? r.py : r.y + r.h / 2], cur = [has(e.px) ? e.px : (has(e.x) ? e.x + e.w / 2 : rc[0]), has(e.py) ? e.py : (has(e.y) ? e.y + e.h / 2 : rc[1])];
@@ -504,6 +507,29 @@ function applyOps(ops) {
     }
   });
   return n;
+}
+function splitLineWithTee(lid, frac, pt) {   // put a tee in the middle of a line; returns the tee
+  const l = S.lines.find(x => x.id === lid), t = { id: nextTag('tee'), type: 'tee', x: pt[0] - 8, y: pt[1] - 8, w: 16, h: 16, px: pt[0], py: pt[1], conf: 1 };
+  S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; l.to = t.id; S.lines.push(second); return t;
+}
+function addParallel(o) {   // a second train (e.g. isolation valve, pump, check valve, isolation valve) between two points of the main line
+  const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2];
+  const sl = S.lines.find(x => x.id === o.split_line), jl = S.lines.find(x => x.id === o.join_line), sa = E(sl.from), sb = E(sl.to), ja = E(jl.from), jb = E(jl.to);
+  if (![sa, sb, ja, jb].every(e => e)) return 0;
+  if (![sa, sb, ja, jb].every(e => has(e.x))) {   // no sketch positions: topology only, the auto layout draws the branch
+    const t1 = splitLineWithTee(o.split_line, .5, [0, 0]), t2 = splitLineWithTee(o.join_line, .5, [0, 0]); [t1, t2].forEach(t => { delete t.x; delete t.y; delete t.px; delete t.py; });
+    let prev = t1; const mk = o.items.map(type => { const e = { id: nextTag(type), type, w: 24, h: 24, conf: 1 }; if (type === 'pump') e.note = 'added from mark-up: parallel train, duty not specified'; S.elements.push(e); return e; });
+    [t1, ...mk, t2].forEach((e, i, arr) => { if (i) S.lines.push({ id: nextLineId(), from: arr[i - 1].id, to: e.id }); }); t1.branch_train = true; return 1;
+  }
+  const k = sketchSpacing(), a = c(sa), b = c(sb), cc = c(ja), d = c(jb), down = o.side !== 'above', dy = (down ? 1 : -1) * k * 1.3;
+  const sx = Math.abs(a[1] - b[1]) < 2 ? [b[0] - k * .5, b[1]] : [b[0], b[1] - Math.sign(b[1] - a[1] || 1) * k * .5];   // on the straight run just upstream of the item
+  const jx = [cc[0] + k * .5, cc[1]];
+  const t1 = splitLineWithTee(o.split_line, .5, sx), t2 = splitLineWithTee(o.join_line, .5, jx);
+  const y = (down ? Math.max(t1.py, t2.py) : Math.min(t1.py, t2.py)) + dy, x0 = t1.px, x1 = t2.px, items = o.items, step = (x1 - x0) / (items.length + 1);
+  let prev = t1; const made = [];
+  items.forEach((type, i) => { const e = { id: nextTag(type), type, x: x0 + step * (i + 1) - 12, y: y - 12, w: 24, h: 24, px: x0 + step * (i + 1), py: y, conf: 1 }; if (type === 'pump') e.note = 'added from mark-up: parallel train, duty not specified'; S.elements.push(e); made.push(e); });
+  [t1, ...made, t2].forEach((e, i, arr) => { if (i) S.lines.push({ id: nextLineId(), from: arr[i - 1].id, to: e.id, ...(has(sl.dn) ? { dn: sl.dn } : {}), ...(has(sl.material) ? { material: sl.material } : {}), ...(has(sl.fluid) ? { fluid: sl.fluid } : {}) }); });
+  return 1;
 }
 function markupPrompt(which) {
   const els = S.elements.map(e => `${e.id} = ${tdef(e).name}${has(e.dn) ? ' DN' + e.dn : ''}`).join('; ');
@@ -522,6 +548,7 @@ Allowed ops (use ONLY these, with tags exactly as listed above):
 - {"op":"set_type","id":"IV-105","type":"check_valve"}   (types: ${[...Object.keys(TYPES), ...Object.keys(S.custom)].join(', ')})
 - {"op":"set_attr","id":"IV-105","attr":"dn","value":150}
 - {"op":"set_branch","line":"L-008","dir":"up|down|left|right"}   (which way a branch leaves a tee in the auto layout)
+- {"op":"add_parallel","split_line":"L-001","join_line":"L-005","side":"below|above","items":["isolation_valve","pump","check_valve","isolation_valve"]}   (a second/parallel train drawn off the main line: split_line = the existing line it branches OFF (the tee goes on it, upstream of the first item); join_line = the existing line it REJOINS (tee goes on it, downstream of the last item); items = the in-line items of the new train in flow order, using type keys. USE THIS whenever the marks show a new branch, bypass or parallel train. Do not return a note for this.)
 - {"op":"note","text":"..."}   (anything you could not turn into one of the ops above, or are unsure of)
 Rules: valves and instruments must stay in-line on straight pipe, never on a bend; use as few bends as possible; never add more bends than the hand sketch. Do not invent items, sizes or materials. If a mark is unclear, return a "note" asking what it means instead of guessing.`;
 }
@@ -532,6 +559,7 @@ async function applyMarkup() {
   const r = await withBusy('Reading your corrections…', async () => { const blob = await svgToBlob(currentSVG(), view.drawing.w, view.drawing.h); return AI.json(markupPrompt(view.dtab), [blob]); });
   if (!r) return;
   const all = (r.changes || []).filter(validOp);
+  if (!all.some(o => o.op !== 'note')) { if (all.length) toast('The AI could only leave notes for those marks, no change it can draw. Try marking the single change (a line, a cross, one item), or edit in the Item tab.'); }
   if (!all.length) return toast('The AI found no changes it could apply from those marks. Try a clearer mark, or edit in the Item tab.');
   const body = `<p class="hint">${esc(r.summary || 'Proposed changes from your marks.')} Untick anything that is wrong.</p>` + all.map((o, i) => `<label class="chg"><input type="checkbox" data-mf="c${i}" checked><span><b>${esc(describeOp(o))}</b>${o.reason ? `<small>${esc(o.reason)}</small>` : ''}</span></label>`).join('');
   const m = await modal('Apply your corrections?', body, [{ label: 'Cancel', value: 'no' }, { label: 'Apply selected', value: 'yes', pri: true }]);
