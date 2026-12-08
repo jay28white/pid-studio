@@ -267,6 +267,10 @@ function renderPID(opts = {}) {
     s.push(`<g data-id="${esc(l.id)}" data-nid="${esc(id)}" class="hit node"><title>Hydraulic node ${esc(id)} on ${esc(l.id)} (drag along the pipe)</title>${nodeSVG(q[0], q[1])}<circle cx="${q[0]}" cy="${q[1]}" r="${Math.max(16, 18 / Math.max(.3, (typeof view !== 'undefined' && view.drZoom) || 1))}" fill="rgba(255,255,255,.01)"/></g>`);
     labS.push(placeBlock(PL, [{ t: id, fs: 9, b: true, col: INK }], [q[0], q[1] - 18], 'middle', 60));
   });
+  if (typeof view !== 'undefined' && !view.noBendHandles) S.lines.forEach(l => {          // draggable bends: a handle on each corner of the pipe
+    const r = lay.routes[l.id]; if (!r || r.length < 3) return;
+    for (let i = 1; i < r.length - 1; i++) s.push(`<g data-id="${esc(l.id)}" data-bi="${i}" class="hit bendh"><title>Bend on ${esc(l.id)}: drag to move it${r.length === 3 ? ' (flips the turn)' : ''}</title><rect x="${r[i][0] - 5}" y="${r[i][1] - 5}" width="10" height="10" rx="2" fill="#fff" stroke="#2563eb" stroke-width="1.6"/><circle cx="${r[i][0]}" cy="${r[i][1]}" r="14" fill="#000" fill-opacity="0"/></g>`);
+  });
   spoolTags.forEach(({ sec, a }) => labS.push(placeBlock(PL, [{ t: `SPOOL ${sec.id}: ${sec.from} to ${sec.to}`, fs: 9.5, b: true, col: '#c2410c' }], [a[0] + 4, a[1] - 38], 'start', 190)));
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;

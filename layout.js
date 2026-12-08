@@ -190,13 +190,24 @@ function finishLayout(base, mode) {
     else { if (isMainTee(A)) sd = isBranchEl(B) ? dir[B.id] : dir[A.id]; else if (isStrict(A)) sd = dir[A.id]; else if (A.type === 'bend') sd = dout[A.id]; pa = sd && RADIUS[A.type] ? [pos[A.id][0] + sd[0] * RADIUS[A.type], pos[A.id][1] + sd[1] * RADIUS[A.type]] : pos[A.id]; }
     if (B.type === 'tank') { const t = tankPort(pos[B.id], pos[A.id]); pb = t.pt; ed = [-t.out[0], -t.out[1]]; }
     else { if (isMainTee(B)) ed = dir[B.id]; else if (isStrict(B)) ed = dir[B.id]; else if (B.type === 'bend') ed = din[B.id]; pb = ed && RADIUS[B.type] ? [pos[B.id][0] - ed[0] * RADIUS[B.type], pos[B.id][1] - ed[1] * RADIUS[B.type]] : pos[B.id]; }
-    routes[l.id] = ortho(pa, sd, pb, ed);
+    routes[l.id] = applyBend(ortho(pa, sd, pb, ed), l);
     st.implied += routes[l.id].length - 2;
   });
   st.bendEls = S.elements.filter(e => e.type === 'bend').length;
   st.total = st.implied + st.bendEls;
   if (mode === 'sketch') st.sketch = base.sketchBends;
   return { pos, dir, din, dout, routes, stats: st, mode };
+}
+/* A bend the engineer has dragged: l.bendAt = {v} moves the middle run of a Z-shaped pipe; l.flip swaps which way an L-shaped pipe turns. */
+function applyBend(r, l) {
+  if (!r || !l) return r;
+  if (r.length === 3 && l.flip) { const a = r[0], c = r[1], b = r[2]; return [a, [a[0] + b[0] - c[0], a[1] + b[1] - c[1]], b]; }
+  if (r.length === 4 && l.bendAt && typeof l.bendAt.v === 'number') {
+    const [a, c1, c2, b] = r;
+    if (Math.abs(c1[1] - a[1]) < 0.5) return [a, [l.bendAt.v, a[1]], [l.bendAt.v, b[1]], b];      // middle run is vertical: v is its x
+    return [a, [a[0], l.bendAt.v], [b[0], l.bendAt.v], b];                                       // middle run is horizontal: v is its y
+  }
+  return r;
 }
 function tankPort(p, toward) {
   const dx = toward[0] - p[0], dy = toward[1] - p[1];

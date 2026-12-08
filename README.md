@@ -87,3 +87,6 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## 2026-12-08c
 - Parallel branch from a mark-up is now laid out as a true parallel train: new items sit directly under (or over) the matching items of the main train, tees go on straight pipe just upstream of the first item and just downstream of the last. Splitting a line no longer copies its bend count (which caused false "valve on a bend" errors) and halves its length.
 - P&ID: every item (tees, valves, pumps, instruments) can be dragged from anywhere on its symbol (bigger hit area) to correct a layout; "Reset positions" undoes all drags.
+
+## 2026-12-08d
+- P&ID: pipe bends are draggable. A small square handle sits on every bend. Drag a Z-shaped bend and its middle run slides (snaps to 5); drag an L-shaped bend towards the opposite corner to flip which way the pipe turns. "Reset positions" clears moved items and moved bends. Handles are not included in Download SVG or in the picture sent to the AI.

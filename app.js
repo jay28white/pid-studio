@@ -400,7 +400,7 @@ function drawPoint(stg, e) {
   const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
   const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y];
 }
-const currentSVG = () => view.drawing.svg.replace(/<g id="marks"[\s\S]*?<\/g>\s*<\/svg>\s*$/, marksSVG() + '</svg>');
+const currentSVG = () => view.drawing.svg.replace(/<g data-id="[^"]*" data-bi="\d+" class="hit bendh">[\s\S]*?<\/g>/g, '').replace(/<g id="marks"[\s\S]*?<\/g>\s*<\/svg>\s*$/, marksSVG() + '</svg>');
 function liveMarks(stg) { const g = stg.querySelector('#marks'); if (g) g.outerHTML = marksSVG(); }
 function bindMarkup(stg) {
   stg.addEventListener('pointerdown', e => {
@@ -580,7 +580,7 @@ function liveDrawing() {          // redraw the P&ID while an item is being drag
   const r = renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots });
   r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>'); view.drawing = r; st.innerHTML = r.svg; st.style.width = r.w * view.drZoom + 'px';
 }
-function updateResetPos() { const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !S.elements.some(e => has(e.mx) || has(e.my)); }
+function updateResetPos() { const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !(S.elements.some(e => has(e.mx) || has(e.my)) || S.lines.some(l => l.bendAt || l.flip)); }
 function bindDrawing() {
   const stg = $('#drStage');
   stg.addEventListener('click', e => { if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
@@ -608,7 +608,25 @@ function bindDrawing() {
     touch(); renderDrawing(); updateResetPos(); toast(`Moved ${id}. Pipes re-routed; "Reset positions" puts everything back.`);
   };
   window.addEventListener('pointerup', mvEnd); window.addEventListener('pointercancel', mvEnd);
-  $('#btnResetPos').onclick = () => { S.elements.forEach(e => { delete e.mx; delete e.my; }); touch(); renderDrawing(); updateResetPos(); };
+  $('#btnResetPos').onclick = () => { S.elements.forEach(e => { delete e.mx; delete e.my; }); S.lines.forEach(l => { delete l.bendAt; delete l.flip; }); touch(); renderDrawing(); updateResetPos(); };
+  // ---- drag a bend (pipe corner) on the P&ID ----
+  let bd = null;
+  stg.addEventListener('pointerdown', e => {
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    const g = e.target.closest('g.bendh'); if (!g) return; const l = S.lines.find(x => x.id === g.dataset.id); if (!l) return;
+    e.stopPropagation(); bd = { l, moved: false, x: e.clientX, y: e.clientY };
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!bd) return; if (!bd.moved) { if (Math.hypot(e.clientX - bd.x, e.clientY - bd.y) < 4) return; bd.moved = true; stg.classList.add('dragging'); }
+    const sv = stg.querySelector('svg'), m = sv && sv.getScreenCTM(); if (!m) return; const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(m.inverse());
+    const l = bd.l, saveB = l.bendAt, saveF = l.flip; delete l.bendAt; delete l.flip; const r0 = computeLayout(view.layoutMode).routes[l.id]; l.bendAt = saveB; l.flip = saveF;   // the route without any override
+    if (!r0) return;
+    if (r0.length === 4) { const vertMid = Math.abs(r0[1][1] - r0[0][1]) < 0.5; l.bendAt = { v: Math.round((vertMid ? q.x : q.y) / 5) * 5 }; delete l.flip; }
+    else if (r0.length === 3) { const c = r0[1], alt = [r0[0][0] + r0[2][0] - c[0], r0[0][1] + r0[2][1] - c[1]]; l.flip = Math.hypot(q.x - alt[0], q.y - alt[1]) < Math.hypot(q.x - c[0], q.y - c[1]); if (!l.flip) delete l.flip; }
+    if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); });
+  });
+  const bdEnd = () => { if (!bd) return; const done = bd.moved, l = bd.l; bd = null; stg.classList.remove('dragging'); if (!done) return; view.noClick = true; touch(); renderDrawing(); updateResetPos(); toast(`Bend on ${l.id} moved. "Reset positions" puts everything back.`); };
+  window.addEventListener('pointerup', bdEnd); window.addEventListener('pointercancel', bdEnd);
   // ---- drag a hydraulic node along its pipe (P&ID tab only); its chainage (m) updates ----
   let nd = null;
   stg.addEventListener('pointerdown', e => {
