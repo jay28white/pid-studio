@@ -90,3 +90,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 
 ## 2026-12-08d
 - P&ID: pipe bends are draggable. A small square handle sits on every bend. Drag a Z-shaped bend and its middle run slides (snaps to 5); drag an L-shaped bend towards the opposite corner to flip which way the pipe turns. "Reset positions" clears moved items and moved bends. Handles are not included in Download SVG or in the picture sent to the AI.
+
+## 2026-12-08e
+- Pump selection: the graph now draws one curve per pump running (select 2 pumps = the 1-pump and 2-pump curves only; during Play each curve appears as that pump starts and leaves as it stops). Axes stay fixed so the change-over is easy to follow.
+- Pump specification dropdown: four generic indicative shapes (clearly marked as not vendor data) plus a vendor library. "Add a vendor pump / paste a curve": vendor, model, rpm, motor kW, impeller, flow units (L/s, m3/h, m3/s, L/min, USgpm), head units (m, kPa, bar, ft, psi), paste or load a CSV of flow, head, efficiency. Saved pumps are kept in the project and in this browser, and can be deleted. Vendor search links open a search for the pump's curve/datasheet (no open vendor feed exists).

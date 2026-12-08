@@ -10,8 +10,26 @@ function pmDefault() {
     temp: 25, sg: 1, visc_cst: '', static_lo: 28, static_hi: 34, resid: 0, rough: 1, speed: 100, nInst: 6,
     secs: [{ name: 'Pump station pipework', mat: 'carbon_steel_unlined', dn: 250, pn: 16, len: 40, k: 10 }, { name: 'Rising main', mat: 'PE100', dn: 630, pn: 16, len: 3000, k: 6 }],
     curve: [[0, 62, 0], [20, 60, 45], [40, 57, 65], [60, 52, 76], [80, 45, 80], [100, 36, 74], [120, 24, 58]],
-    src: 'example',
+    src: 'example', pump: { libId: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, note: '' },
   };
+}
+const PM_VENDORS = ['Grundfos', 'KSB', 'Xylem / Lowara', 'Sulzer', 'Weir Minerals', 'Flowserve', 'Wilo', 'ITT Goulds', 'Ebara', 'Franklin Electric'];
+const PM_GENERIC = [   // indicative shapes only: NOT vendor data, replace with a supplier curve
+  { id: 'gen-s', vendor: 'Generic', model: 'Small booster, ~35 m / 30 L/s', rpm: 2900, kw: 22, dia: 0, generic: 1, curve: [[0, 40, 0], [5, 39, 38], [10, 37, 56], [15, 34, 66], [20, 29, 70], [25, 22, 64], [30, 13, 50]] },
+  { id: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, generic: 1, curve: [[0, 62, 0], [20, 60, 45], [40, 57, 65], [60, 52, 76], [80, 45, 80], [100, 36, 74], [120, 24, 58]] },
+  { id: 'gen-l', vendor: 'Generic', model: 'Large low head, ~35 m / 250 L/s', rpm: 980, kw: 160, dia: 0, generic: 1, curve: [[0, 44, 0], [50, 43, 48], [100, 41, 70], [150, 38, 80], [200, 33, 83], [250, 27, 78], [300, 18, 65]] },
+  { id: 'gen-h', vendor: 'Generic', model: 'High head, ~110 m / 50 L/s', rpm: 2950, kw: 90, dia: 0, generic: 1, curve: [[0, 135, 0], [10, 132, 40], [20, 126, 60], [30, 118, 72], [40, 105, 76], [50, 88, 70], [60, 65, 55]] },
+];
+const PM_FU = { 'L/s': 1, 'm3/h': 1 / 3.6, 'm3/s': 1000, 'L/min': 1 / 60, 'USgpm': 0.0630902 }, PM_HU = { 'm': 1, 'kPa': 0.101972, 'bar': 10.1972, 'ft': 0.3048, 'psi': 0.703087 };
+function pmLib() {
+  if (!S.pumpLib) S.pumpLib = [];
+  try { const ls = JSON.parse(localStorage.getItem('pidstudio.pumpLib') || '[]'); ls.forEach(x => { if (x && x.id && !S.pumpLib.some(y => y.id === x.id)) S.pumpLib.push(x); }); } catch (e) { /* storage not available */ }
+  return S.pumpLib;
+}
+function pmLibSave() { try { localStorage.setItem('pidstudio.pumpLib', JSON.stringify(S.pumpLib || [])); } catch (e) { /* ignore */ } }
+function pmParseCurve(text, fu, hu) {
+  const rows = []; String(text || '').split(/\r?\n/).forEach(l => { const v = l.trim().split(/[\t,;]+|\s+/).map(x => parseFloat(x)); if (v.length >= 2 && isFinite(v[0]) && isFinite(v[1])) rows.push([+(v[0] * (PM_FU[fu] || 1)).toFixed(3), +(v[1] * (PM_HU[hu] || 1)).toFixed(3), isFinite(v[2]) ? v[2] : 0]); });
+  return rows.sort((a, b) => a[0] - b[0]);
 }
 function pmData() { if (!S.pumpSel) S.pumpSel = pmDefault(); return S.pumpSel; }
 
@@ -94,6 +112,7 @@ function pmMain(c, d) {
   if (c.band) o.push(`<polyline points="${pts(q => c.hsys(q, c.Hhi).h, c.xmax).join(' ')}" fill="none" stroke="#c62828" stroke-width="2.4" stroke-dasharray="7 4"/>`);
   // pump curves: every installed count stays on the graph; running ones are bold
   for (let n = 1; n <= c.N; n++) {
+    if (lv[n - 1] < .02) continue;      // only the curves for the pumps now running are drawn
     const q1 = Math.min(c.xmax, n * c.r * c.fit.Qmax), v = lv[n - 1], col = PM_COL[n - 1], a = pts(q => c.curveN(n, q), q1);
     o.push(`<polyline points="${a.join(' ')}" fill="none" stroke="${col}" stroke-width="${(1.6 + 1.5 * v).toFixed(2)}" opacity="${(.32 + .68 * v).toFixed(2)}" ${v < .5 ? 'stroke-dasharray="6 4"' : ''}/>`);
     const ex = X(q1), ey = Y(c.curveN(n, q1)); const nr = ex > W - m.r - 60; o.push(`<text x="${nr ? ex - 4 : ex + 4}" y="${Math.min(m.t + ph - 4, ey - 6)}" text-anchor="${nr ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${col}" opacity="${(.45 + .55 * v).toFixed(2)}">${n} pump${n > 1 ? 's' : ''}</text>`);
@@ -110,7 +129,7 @@ function pmMain(c, d) {
     o.push(`<rect x="${bx}" y="${by}" width="150" height="38" rx="6" fill="#fff" stroke="#14213d" opacity=".95"/><text x="${bx + 8}" y="${by + 15}" font-size="11.5" font-weight="700" fill="#14213d">${lab}</text><text x="${bx + 8}" y="${by + 30}" font-size="11" fill="#14213d">${Q.toFixed(1)} L/s  at  ${Hn.toFixed(1)} m</text>`); }
   // legend
   let lx = m.l; [['System curve' + (c.band ? ' (low static)' : ''), '#c62828', ''], ...(c.band ? [['System curve (high static)', '#c62828', '6 3']] : [])].forEach(([n, col, da]) => { o.push(`<line x1="${lx}" y1="22" x2="${lx + 22}" y2="22" stroke="${col}" stroke-width="3" ${da ? `stroke-dasharray="${da}"` : ''}/><text x="${lx + 27}" y="26" font-size="11.5" fill="${HC.k}">${n}</text>`); lx += 34 + n.length * 6.3; });
-  o.push(`<text x="${lx + 8}" y="26" font-size="11.5" fill="${HC.axis}">Pump curves: bold = running, faint = available</text>`);
+  o.push(`<text x="${lx + 8}" y="26" font-size="11.5" fill="${HC.axis}">One curve per pump running (1 to the number selected)</text>`);
   return o.join('');
 }
 function pmEffSVG(c) {
@@ -155,7 +174,7 @@ function pumpRender() {
     </div>
     <div class="pmgrid">
       <div><b class="small">Pipework in series</b><div class="tw"><table class="t"><thead><tr><th>Section</th><th>Material</th><th>DN</th><th>PN</th><th>Length (m)</th><th>Fittings K</th><th>ID (mm)</th><th></th></tr></thead><tbody>${secRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addsec">Add section</button> <button class="btn sm" style="width:auto" data-pma="model" title="Fill the pipework, static head, fluid and pump curve from the P&amp;ID model">Take from the P&amp;ID model</button> <button class="btn sm" style="width:auto" data-pma="reset">Reset example</button></div>
-      <div><b class="small">Single pump curve (per pump, at 100% speed)</b><div class="tw"><table class="t"><thead><tr><th>Flow (L/s)</th><th>Head (m)</th><th>Efficiency (%)</th><th></th></tr></thead><tbody>${curRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addpt">Add point</button><div class="muted small">Fit: H = ${c.fit.H[0].toFixed(2)} ${c.fit.H[1] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[1]).toExponential(2)} Q ${c.fit.H[2] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[2]).toExponential(2)} Q&sup2; (R&sup2; ${c.fit.r2.toFixed(4)}). Best efficiency about ${c.fit.hasEff ? c.fit.bep.q.toFixed(0) + ' L/s' : 'not given'}.</div></div>
+      <div><b class="small">Pump specification and curve (per pump, at 100% speed)</b>${pmSpecHTML(d)}<b class="small">Curve table</b><div class="tw"><table class="t"><thead><tr><th>Flow (L/s)</th><th>Head (m)</th><th>Efficiency (%)</th><th></th></tr></thead><tbody>${curRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addpt">Add point</button><div class="muted small">Fit: H = ${c.fit.H[0].toFixed(2)} ${c.fit.H[1] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[1]).toExponential(2)} Q ${c.fit.H[2] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[2]).toExponential(2)} Q&sup2; (R&sup2; ${c.fit.r2.toFixed(4)}). Best efficiency about ${c.fit.hasEff ? c.fit.bep.q.toFixed(0) + ' L/s' : 'not given'}.</div></div>
     </div></div>
     <div class="sec"><div class="hform" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Pumps running</b><button class="btn sm" style="width:auto" data-pma="minus">&minus;</button><input type="range" min="1" max="${c.N}" value="${PM.n}" data-pma="seek" style="width:200px"><button class="btn sm" style="width:auto" data-pma="plus">+</button><span id="pmN" class="mono">${PM.n}</span>
       <span style="flex:1"></span><label>Play <select class="in" style="width:auto" data-pma="mode"><option value="up" ${PM.mode === 'up' ? 'selected' : ''}>Ramp up 1 &rarr; ${c.N}</option><option value="down" ${PM.mode === 'down' ? 'selected' : ''}>Ramp down ${c.N} &rarr; 1</option><option value="updown" ${PM.mode === 'updown' ? 'selected' : ''}>Up then down</option></select></label><button class="btn pri sm" style="width:auto" id="pmPlay" data-pma="play">&#9654; Play</button><button class="btn sm" style="width:auto" data-pma="export">Download curves (Excel)</button></div>
@@ -167,13 +186,27 @@ function pumpRender() {
       <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div></div>`;
   pumpBind(c);
 }
+function pmSpecHTML(d) {
+  const lib = pmLib(), pu = d.pump || {}, opt = x => `<option value="${esc(x.id)}" ${x.id === pu.libId ? 'selected' : ''}>${esc(x.vendor)} ${esc(x.model)}${x.rpm ? ' (' + x.rpm + ' rpm)' : ''}</option>`;
+  const vlink = v => `<a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(`${v} ${pu.model && !String(pu.vendor).startsWith('Generic') ? pu.model : ''} pump performance curve datasheet`)}">${esc(v)}</a>`;
+  return `<div class="pmspec"><label class="small">Pump <select class="in" style="width:100%" data-pml="sel"><optgroup label="Generic shapes (indicative, not vendor data)">${PM_GENERIC.map(opt).join('')}</optgroup><optgroup label="Vendor pumps (entered or imported)">${lib.length ? lib.map(opt).join('') : '<option disabled>none saved yet</option>'}</optgroup>${pu.libId ? '' : '<option selected>Custom (edited curve table)</option>'}</select></label>
+    <div class="muted small">${pu.vendor || pu.model ? `<b>${esc(pu.vendor || '')} ${esc(pu.model || '')}</b>` : 'No pump named'}${pu.rpm ? ' &middot; ' + pu.rpm + ' rpm' : ''}${pu.kw ? ' &middot; motor ' + pu.kw + ' kW' : ''}${pu.dia ? ' &middot; impeller ' + pu.dia + ' mm' : ''}${String(pu.vendor) === 'Generic' ? ' &middot; <span style="color:#c2410c">indicative shape, replace with the supplier curve</span>' : ''}${pu.note ? '<br>' + esc(pu.note) : ''}</div>
+    <details style="margin:6px 0"><summary class="small"><b>Add a vendor pump / paste a curve</b></summary>
+      <div class="hform" style="flex-wrap:wrap;gap:6px;margin-top:6px"><label>Vendor <input class="in" style="width:130px" list="pmVen" id="pmeV" value="${esc(String(pu.vendor).startsWith('Generic') ? '' : pu.vendor || '')}"><datalist id="pmVen">${PM_VENDORS.map(v => `<option>${esc(v)}`).join('')}</datalist></label><label>Model <input class="in" style="width:140px" id="pmeM" value="${esc(String(pu.vendor).startsWith('Generic') ? '' : pu.model || '')}"></label><label>Speed (rpm) <input class="in" type="number" style="width:70px" id="pmeR" value="${esc(pu.rpm || '')}"></label><label>Motor (kW) <input class="in" type="number" style="width:70px" id="pmeK" value="${esc(pu.kw || '')}"></label><label>Impeller (mm) <input class="in" type="number" style="width:70px" id="pmeD" value="${esc(pu.dia || '')}"></label></div>
+      <div class="hform" style="flex-wrap:wrap;gap:6px;margin-top:4px"><label>Flow in <select class="in" style="width:auto" id="pmeFU">${Object.keys(PM_FU).map(u => `<option>${u}</option>`).join('')}</select></label><label>Head in <select class="in" style="width:auto" id="pmeHU">${Object.keys(PM_HU).map(u => `<option>${u}</option>`).join('')}</select></label><label>Note (impeller trim, NPSHr...) <input class="in" style="width:200px" id="pmeN"></label></div>
+      <textarea class="in" id="pmeT" rows="6" style="width:100%;margin-top:4px" placeholder="Paste the points from the vendor curve, one per line:&#10;flow, head, efficiency (efficiency optional)&#10;0, 62, 0&#10;20, 60, 45&#10;40, 57, 65"></textarea>
+      <div class="hform" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn pri sm" style="width:auto" data-pma="libsave">Use and save to library</button><input type="file" id="pmeF" accept=".csv,.txt" style="font-size:12px"><button class="btn sm" style="width:auto" data-pma="libdel">Delete selected from library</button></div>
+      <div class="muted small">Leave the text box empty to save the current curve table under this name. Vendors do not publish open data feeds, so look the curve up and paste it here: ${PM_VENDORS.map(vlink).join(' &middot; ')} (opens a search for the pump model). Saved pumps stay in this browser and in the project file.</div></details></div>`;
+}
 function pumpBind(c) {
   const el = $('#pumpPane'), d = pmData();
   const commit = () => { touch(); };
   el.onchange = ev => { const t = ev.target;
     if (t.dataset.pm) { const k = t.dataset.pm; d[k] = (k === 'nInst') ? +t.value : (k === 'visc_cst' ? t.value : (t.value === '' ? '' : +t.value)); if (k === 'nInst') PM.n = Math.min(PM.n, d.nInst); commit(); }
     else if (t.dataset.pms) { const [i, k] = t.dataset.pms.split('.'); d.secs[+i][k] = (k === 'name' || k === 'mat') ? t.value : +t.value; commit(); }
-    else if (t.dataset.pmc) { const [i, k] = t.dataset.pmc.split('.'); d.curve[+i][+k] = t.value === '' ? '' : +t.value; commit(); }
+    else if (t.dataset.pmc) { const [i, k] = t.dataset.pmc.split('.'); d.curve[+i][+k] = t.value === '' ? '' : +t.value; if (d.pump) d.pump.libId = ''; commit(); }
+    else if (t.dataset.pml === 'sel') { const x = PM_GENERIC.concat(pmLib()).find(y => y.id === t.value); if (x) { d.curve = JSON.parse(JSON.stringify(x.curve)); d.pump = { libId: x.id, vendor: x.vendor, model: x.model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note || '' }; d.speed = 100; d.src = 'library'; commit(); } }
+    else if (t.id === 'pmeF' && t.files[0]) { const fr = new FileReader(); fr.onload = () => { $('#pmeT').value = fr.result; toast('File read. Check the flow and head units, then press Use and save.'); }; fr.readAsText(t.files[0]); }
     else if (t.dataset.pma === 'mode') PM.mode = t.value; };
   el.oninput = ev => { if (ev.target.dataset.pma === 'seek') { PM.n = +ev.target.value; pmRedraw(); } };
   el.onclick = ev => { const b = ev.target.closest('[data-pma]'); if (!b) { const tr = ev.target.closest('tr[data-pmn]'); if (tr) { PM.n = +tr.dataset.pmn; pmRedraw(); const s = $('[data-pma=seek]', el); if (s) s.value = PM.n; } return; } const a = b.dataset.pma, i = +b.dataset.i;
@@ -183,6 +216,11 @@ function pumpBind(c) {
     else if (a === 'delpt') { d.curve.splice(i, 1); commit(); }
     else if (a === 'reset') { S.pumpSel = pmDefault(); PM.n = 1; commit(); }
     else if (a === 'model') { pmFromModel(); commit(); }
+    else if (a === 'libsave') { const v = id => ($('#' + id) || {}).value || '', vendor = v('pmeV').trim(), model = v('pmeM').trim(); if (!vendor || !model) return toast('Enter the vendor and the pump model.');
+      const rows = v('pmeT').trim() ? pmParseCurve(v('pmeT'), v('pmeFU'), v('pmeHU')) : d.curve.map(r => [num(r[0]), num(r[1]), num(r[2]) || 0]).filter(r => r[0] !== null && r[1] !== null);
+      if (rows.length < 3) return toast('Need at least 3 flow / head points.'); const id = 'v-' + (vendor + '-' + model).toLowerCase().replace(/[^a-z0-9]+/g, '-'), x = { id, vendor, model, rpm: num(v('pmeR')) || 0, kw: num(v('pmeK')) || 0, dia: num(v('pmeD')) || 0, note: v('pmeN'), curve: rows };
+      const L = pmLib(), k = L.findIndex(y => y.id === id); if (k >= 0) L[k] = x; else L.push(x); pmLibSave(); d.curve = JSON.parse(JSON.stringify(rows)); d.pump = { libId: id, vendor, model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note }; d.speed = 100; d.src = 'vendor'; commit(); toast(`Saved ${vendor} ${model} (${rows.length} points) and selected it.`); }
+    else if (a === 'libdel') { const id = d.pump && d.pump.libId, L = pmLib(), k = L.findIndex(y => y.id === id); if (k < 0) return toast('Select a saved vendor pump first (generic shapes cannot be deleted).'); L.splice(k, 1); pmLibSave(); d.pump = { libId: '', vendor: '', model: '', rpm: 0, kw: 0, dia: 0, note: '' }; commit(); }
     else if (a === 'minus') { PM.n = Math.max(1, PM.n - 1); pmRedraw(); pmSync(); }
     else if (a === 'plus') { PM.n = Math.min(c.N, PM.n + 1); pmRedraw(); pmSync(); }
     else if (a === 'play') pmPlay(c);
@@ -193,7 +231,7 @@ function pumpBind(c) {
     const Q = (x - m.l) / pw * c.xmax, o = [`<line x1="${x}" y1="${m.t}" x2="${x}" y2="${PMG.H - m.b}" stroke="#14213d" stroke-dasharray="4 3"/>`], rows = [], lv = pmLevels();
     const hs = c.hsys(Q, c.Hlo).h; o.push(`<circle cx="${x}" cy="${pmY(c, hs)}" r="4.5" fill="#c62828" stroke="#fff" stroke-width="1.5"/>`); rows.push(`<tr><td style="color:#c62828">System${c.band ? ' (low static)' : ''}</td><td class="n">${hs.toFixed(1)} m</td></tr>`);
     if (c.band) rows.push(`<tr><td style="color:#c62828">System (high static)</td><td class="n">${c.hsys(Q, c.Hhi).h.toFixed(1)} m</td></tr>`);
-    for (let n = 1; n <= c.N; n++) { if (Q > n * c.r * c.fit.Qmax) continue; const h = c.curveN(n, Q); o.push(`<circle cx="${x}" cy="${pmY(c, h)}" r="3.8" fill="${PM_COL[n - 1]}" stroke="#fff" stroke-width="1.2" opacity="${lv[n - 1] > .5 ? 1 : .5}"/>`); rows.push(`<tr style="opacity:${lv[n - 1] > .5 ? 1 : .55}"><td style="color:${PM_COL[n - 1]}">${n} pump${n > 1 ? 's' : ''}</td><td class="n">${h.toFixed(1)} m${c.fit.hasEff ? ` &middot; ${c.eta(Q / n).toFixed(0)}% eff` : ''}</td></tr>`); }
+    for (let n = 1; n <= c.N; n++) { if (lv[n - 1] < .02 || Q > n * c.r * c.fit.Qmax) continue; const h = c.curveN(n, Q); o.push(`<circle cx="${x}" cy="${pmY(c, h)}" r="3.8" fill="${PM_COL[n - 1]}" stroke="#fff" stroke-width="1.2" opacity="${lv[n - 1] > .5 ? 1 : .5}"/>`); rows.push(`<tr style="opacity:${lv[n - 1] > .5 ? 1 : .55}"><td style="color:${PM_COL[n - 1]}">${n} pump${n > 1 ? 's' : ''}</td><td class="n">${h.toFixed(1)} m${c.fit.hasEff ? ` &middot; ${c.eta(Q / n).toFixed(0)}% eff` : ''}</td></tr>`); }
     let near = null, nd = 18 * sx; c.ops.lo.forEach(p => { if (p.none) return; const dd = Math.hypot(pmX(c, p.Q) - x, pmY(c, p.H) - y); if (dd < nd) { nd = dd; near = p; } });
     let head = `<b>Flow ${Q.toFixed(1)} L/s</b>`; if (near) { head += `<div class="pmnear"><b>${near.n} pump${near.n > 1 ? 's' : ''} duty point</b><br>${near.Q.toFixed(1)} L/s at ${near.H.toFixed(1)} m<br>${near.qp.toFixed(1)} L/s per pump, ${near.eta.toFixed(0)}% eff, ${near.P.toFixed(0)} kW each<br>${near.pct ? near.pct.toFixed(0) + '% of BEP flow<br>' : ''}${esc(near.status)}</div>`; o.push(`<circle cx="${pmX(c, near.Q)}" cy="${pmY(c, near.H)}" r="10" fill="none" stroke="#14213d" stroke-width="2"/>`); }
     over.innerHTML = o.join(''); tip.innerHTML = head + `<table>${rows.join('')}</table>`; tip.hidden = false; const tw = tip.offsetWidth, left = (ev.clientX - r.left) + 16 + tw > r.width ? (ev.clientX - r.left) - tw - 16 : (ev.clientX - r.left) + 16; tip.style.left = left + 'px'; tip.style.top = Math.max(0, Math.min(r.height - tip.offsetHeight, (ev.clientY - r.top) - 20)) + 'px'; };
@@ -236,6 +274,6 @@ function pmExport(c) {
   add('Operating points', [['Pumps', 'Flow (L/s)', 'Head (m)', 'Per pump (L/s)', 'Efficiency (%)', 'Shaft kW / pump', 'Total kW', 'kWh/m3', 'Check'], ...c.ops.lo.map(p => [p.n, +p.Q.toFixed(2), +p.H.toFixed(2), +p.qp.toFixed(2), +p.eta.toFixed(1), +p.P.toFixed(1), +p.Ptot.toFixed(1), +p.kwh.toFixed(3), p.status])]);
   const q = []; for (let i = 0; i <= 60; i++) q.push(c.xmax * i / 60);
   add('Curves', [['Flow (L/s)', 'System low static (m)', 'System high static (m)', ...Array.from({ length: c.N }, (_, i) => `${i + 1} pump(s) (m)`)], ...q.map(Q => [+Q.toFixed(2), +c.hsys(Q, c.Hlo).h.toFixed(2), +c.hsys(Q, c.Hhi).h.toFixed(2), ...Array.from({ length: c.N }, (_, i) => Q <= (i + 1) * c.r * c.fit.Qmax ? +c.curveN(i + 1, Q).toFixed(2) : '')])]);
-  const d = pmData(); add('Inputs', [['Item', 'Value'], ['Temperature (C)', d.temp], ['Specific gravity', d.sg], ['Kinematic viscosity (cSt)', +(c.fl.nu * 1e6).toFixed(3)], ['Static head low / high (m)', `${d.static_lo} / ${d.static_hi}`], ['Residual head (m)', d.resid], ['Roughness factor', d.rough], ['Speed (%)', d.speed], [], ['Section', 'Material', 'DN', 'Length (m)', 'K'], ...d.secs.map(s => [s.name, s.mat, s.dn, s.len, s.k]), [], ['Pump curve flow', 'Head', 'Efficiency'], ...d.curve]);
+  const d = pmData(); add('Inputs', [['Item', 'Value'], ['Pump', `${(d.pump || {}).vendor || ''} ${(d.pump || {}).model || ''} ${(d.pump || {}).rpm || ''} rpm ${(d.pump || {}).kw || ''} kW`.trim()], ['Temperature (C)', d.temp], ['Specific gravity', d.sg], ['Kinematic viscosity (cSt)', +(c.fl.nu * 1e6).toFixed(3)], ['Static head low / high (m)', `${d.static_lo} / ${d.static_hi}`], ['Residual head (m)', d.resid], ['Roughness factor', d.rough], ['Speed (%)', d.speed], [], ['Section', 'Material', 'DN', 'Length (m)', 'K'], ...d.secs.map(s => [s.name, s.mat, s.dn, s.len, s.k]), [], ['Pump curve flow', 'Head', 'Efficiency'], ...d.curve]);
   saveFile(`${S.project.drawing_no}_pump_curves.xlsx`, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
 }
