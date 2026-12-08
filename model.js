@@ -353,8 +353,13 @@ function buildWorkbook(findings, aiNotes) {
 
 /* tank geometry for level visuals and hydraulics. Heights in m above the tank floor. */
 function tankGeom(e, role) {
-  const H = num(e.max_level_m) ? Math.max(num(e.max_level_m), 0.5) : 6, minL = num(e.min_level_m) ?? Math.min(0.5, H * .2);
+  /* Levels are metres above the tank floor. If the floor RL is given and the levels look like RLs (all at or above the floor,
+     e.g. floor 100, levels 102 / 103 / 108), they are converted to heights above the floor. */
+  const base0 = num(e.base_elev_m) ?? num(e.elev_m) ?? 0, mx = num(e.max_level_m), mn = num(e.min_level_m), it = num(e.init_level_m);
+  const asRL = base0 > 20 && mx !== null && mx > base0 && (mn === null || mn >= base0) && (it === null || it >= base0), off = asRL ? base0 : 0;
+  const mxA = mx !== null ? mx - off : null, mnA = mn !== null ? mn - off : null, itA = it !== null ? it - off : null;
+  const H = mxA ? Math.max(mxA, 0.5) : 6, minL = mnA ?? Math.min(0.5, H * .2);
   const vol = num(e.volume_kl) || 300, A = vol / H;
-  const init = num(e.init_level_m) ?? (role === 'src' ? H * .9 : role === 'dst' ? H * .15 : H * .5);
+  const init = itA ?? (role === 'src' ? H * .9 : role === 'dst' ? H * .15 : H * .5);
   return { H, maxL: H, minL, A, init: Math.max(0, Math.min(H, init)), base: num(e.base_elev_m) ?? num(e.elev_m) ?? 0 };
 }

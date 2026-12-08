@@ -95,7 +95,8 @@ function hydBuild() {
       const Hs = num(e.shutoff_head_m) ?? 1.25 * Hd, eta = (num(e.efficiency_pct) ?? 75) / 100;
       const rpm = num(e.speed_rpm) ?? 1480, Pk = num(e.power_kw) ?? (1000 * G * Qd * Hd / eta / 1000) * 1.1;
       const I = num(e.inertia_kgm2) ?? 1.5e7 * Math.pow(Pk / Math.pow(rpm, 3), .9556);
-      Object.assign(o, { Qd, Hd, Hs, kp: Math.max(1e-6, (Hs - Hd) / (Qd * Qd)), eta, rpm, w0: rpm * 2 * Math.PI / 60, Pk, I, fixed: !/vsd/.test(e.drive || ''), run: !HYD.p.off[e.id] });
+      const sp = Math.max(.3, Math.min(1.2, (num(e.speed_pct) || 100) / 100)); if (sp !== 1) assume.push(`${e.id}: running at ${(sp * 100).toFixed(0)}% speed (affinity laws on the curve).`);
+      Object.assign(o, { Qd, Hd, Hs: Hs * sp * sp, kp: Math.max(1e-6, (Hs - Hd) / (Qd * Qd)), sp, eta, rpm, w0: rpm * sp * 2 * Math.PI / 60, Pk, I, fixed: !/vsd/.test(e.drive || ''), run: !HYD.p.off[e.id] });
       if (!has(e.shutoff_head_m)) assume.push(`${e.id}: no pump curve entered: shut-off head assumed 125% of duty head, parabolic curve through the duty point, efficiency ${Math.round(eta * 100)}%.`);
       if (!has(e.inertia_kgm2)) assume.push(`${e.id}: rotating inertia assumed ${I.toFixed(2)} kg m2 (Thorley estimate from ${Pk.toFixed(0)} kW at ${rpm} rpm).`);
       if (/vsd/.test(e.drive || '')) assume.push(`${e.id}: VSD drive modelled as a fixed-speed pump (soft-start / trip ramps not included).`);
@@ -403,7 +404,7 @@ function hydRun(kind, opt = {}) {
   res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
   sc.av = opt.avBig ? true : p.av !== false; sc.vessel = opt.vesselVt ? mitVesselCfg(net, res.steady.H, opt.vesselVt) : opt.vessel !== undefined ? opt.vessel : mitVesselCfg(net, res.steady.H); res.mitVessel = sc.vessel ? { node: sc.vessel.node, Vt: sc.vessel.Vt, preKPa: sc.vessel.preKPa } : null; res.tr = hydTransient(net, sc);
   res.base = opt.noBase ? res.tr : (sc.vessel || (sc.av && net.avs.length)) ? hydTransient(net, { ...sc, av: false, vessel: null }) : res.tr;   // the same event with no mitigation
-  res.sc = sc;
+  res.sc = sc; try { res.sig = JSON.stringify([S.elements, S.lines]); } catch (e) { res.sig = ''; }
   if (!opt.noBase && p.compare && net.avs.length) { const alt = hydTransient(net, { ...sc, av: !sc.av }); res.alt = { av: !sc.av, tr: alt }; }
   judgeTransient(net, res);
   if (!opt.noKeep) HYD.last = res; return res;
@@ -412,6 +413,7 @@ function hydRun(kind, opt = {}) {
 function judgeSteady(net, res) {
   const F = (sev, code, ids, msg) => res.findings.push({ sev, code, ids, msg });
   const vmax = REF.criteria.vMax, vmin = REF.criteria.vMin;
+  try { Object.values(net.elems).forEach(o => { if (o.type !== 'check_valve' || !o.u) return; const hu = res.steady.H[o.u], hd = res.steady.H[o.d], q = (res.steady.elems.find(x => x.id === o.id) || {}).Q; if (hd - hu > 1 && Math.abs(q || 0) < 0.0005) { const pm = Object.values(net.elems).filter(x => x.type === 'pump').map(x => x.id).join(', '); F('warn', 'NRV-CLOSED', [o.id], `${o.id} is closed in the steady state: the head downstream (${hd.toFixed(1)} m RL) is higher than upstream (${hu.toFixed(1)} m RL), so no flow passes. The pump behind it is running against its shut-off head while another pump or the tank holds the header higher. Check that the parallel pumps (${pm}) have the same suction level, duty and curve, and that the downstream tank level is right.`); } }); } catch (e) { /* ignore */ }
   const hi = [], lo = [];
   res.steady.pipes.forEach(r => {
     const p = r.p, V = Math.abs(r.V), qn = Math.abs(r.Q);

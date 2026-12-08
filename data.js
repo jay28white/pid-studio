@@ -73,20 +73,21 @@ ATTRS.power_kw = { label: 'Power (kW)', type: 'num' };
 Object.assign(ATTRS, {
   elev_m:           { label: 'Elevation (m RL)', type: 'num' },
   base_elev_m:      { label: 'Tank floor (m RL)', type: 'num' },
-  init_level_m:     { label: 'Start water level (m)', type: 'num' },
-  min_level_m:      { label: 'Low level / pump cut-off (m)', type: 'num' },
-  max_level_m:      { label: 'High level / tank height (m)', type: 'num' },
+  init_level_m:     { label: 'Start water level (m above floor)', type: 'num' },
+  min_level_m:      { label: 'Low level / pump cut-off (m above floor)', type: 'num' },
+  max_level_m:      { label: 'High level / tank height (m above floor)', type: 'num' },
   shutoff_head_m:   { label: 'Shut-off head (m)', type: 'num' },
   efficiency_pct:   { label: 'Pump efficiency (%)', type: 'num' },
   speed_rpm:        { label: 'Speed (rpm)', type: 'num' },
   inertia_kgm2:     { label: 'Rotating inertia (kg m2)', type: 'num' },
+  speed_pct:        { label: 'Running speed (% of rated)', type: 'num' },
   suction_level_m:  { label: 'Suction water level (m RL)', type: 'num' },
   closure_delay_s:  { label: 'Closing delay after flow reverses (s)', type: 'num' },
   closing_time_s:   { label: 'Closing time (s)', type: 'num' },
   k_open:           { label: 'Loss coefficient K (open)', type: 'num' },
 });
 Object.keys(OPTIONAL).forEach(k => OPTIONAL[k].push('elev_m'));
-OPTIONAL.pump.push('suction_level_m', 'shutoff_head_m', 'efficiency_pct', 'speed_rpm', 'inertia_kgm2');
+OPTIONAL.pump.push('speed_pct', 'suction_level_m', 'shutoff_head_m', 'efficiency_pct', 'speed_rpm', 'inertia_kgm2');
 Object.assign(ATTRS, { air_in_mm: { label: 'Air inflow orifice (mm)', type: 'num' }, air_out_mm: { label: 'Air outflow orifice (mm)', type: 'num' } });
 OPTIONAL.air_valve.push('air_in_mm', 'air_out_mm');
 OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('k_open'); OPTIONAL.flowmeter.push('k_open');

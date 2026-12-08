@@ -104,3 +104,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Pump selection graph: curve portions below the system curve are grey/dashed, earlier pump-count dots turn grey once flow passes them, a "PUMP n STARTING" callout and a numbered change-over explanation were added.
 - Isometric view: mouse-wheel zoom about the pointer.
 - New Mitigation section (Hydraulics tab): anti-surge air valve and bladder vessel on/off toggles, sizing tools with diagrams (js/mitigation.js), with/without-mitigation surge envelope chart and comparison table.
+
+## Build 2026-12-08h
+- Tank levels are metres above the floor; if the floor RL is set and the levels look like RLs (e.g. floor 100, levels 102/103/108) they are converted automatically, so the tank is 8 m tall, not 108 m. Level labels now say 'm above floor'.
+
+## Build 2026-12-08k
+- Pump selection tab: 'Link to the Hydraulics tab' (curve, speed %, pumps installed feed the P&ID pumps and refresh the steady state); new pump field 'Running speed (% of rated)' used by the hydraulics solver (affinity laws). 'Take from the P&ID model' now also reads speed and running pump count.
+- Closed-NRV finding; out-of-date results banner.

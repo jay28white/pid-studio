@@ -291,6 +291,7 @@ function hydPane() {
   else if (r.error) h += `<div class="banner err">${esc(r.error)}</div>`;
   else {
     const st = r.steady, cnt = k => r.findings.filter(f => f.sev === k).length;
+    try { if (r.sig && r.sig !== JSON.stringify([S.elements, S.lines])) h += `<div class="banner err" style="margin:6px 0"><b>These results are out of date.</b> You changed the model (tank levels, elevations, pump data or similar) after this run. Press Run again, or the profile mixes old heads with the new tank and pump data.</div>`; } catch (e) { /* ignore */ }
     h += `<div class="hres"><div class="hhead"><strong>${esc(r.label)}</strong><span class="muted small"> ${r.tr ? `${r.tr.steps.toLocaleString()} steps of ${(r.tr.dt * 1000).toFixed(1)} ms, ${r.tr.cells} reaches, ${Math.round(r.tr.ms)} ms to compute` : `solver ${st.conv ? 'converged' : 'did not converge'} in ${st.iter} iterations`}</span></div>`;
     h += `<div class="kpis">`;
     const kpi = (l, v, s, c) => `<div class="kpi ${c || ''}"><div class="kl">${esc(l)}</div><div class="kv">${v}</div><div class="ks">${s || ''}</div></div>`;
