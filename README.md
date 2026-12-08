@@ -117,3 +117,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Mitigation and NPSH are now their own tabs (removed from Hydraulics and Pump selection).
 - Pumps in operation chips (1 pump / all pumps) on the Hydraulics and Mitigation tabs.
 - Hydraulics charts share one head (m RL) scale, show chainage labels in the equal-spacing view, and draw the pump lift line.
+
+## Build 2026-12-08n
+- 'Add branch valve' on every pipe line (Item tab): tee + pressure relief / air / scour valve. Mark-up op add_branch so a zig-zag scribble on a pipe adds a relief valve.
+
+## Build 2026-12-08o
+- Symbols tab: symbol key showing each symbol next to its description; symbols also shown in the low-confidence list.

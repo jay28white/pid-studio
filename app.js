@@ -467,6 +467,7 @@ function describeOp(o) {
     case 'set_type': return `Change ${o.id} to ${tdef(o.type).name}`;
     case 'set_attr': return `Set ${o.id} ${(ATTRS[o.attr] || {}).label || o.attr} = ${o.value}`;
     case 'set_branch': return `Draw ${o.line} leaving to the ${o.dir} (auto layout)`;
+    case 'add_branch': return `Add a ${tdef(o.type).name} branching off ${o.line}`;
     case 'add_parallel': return `Add a parallel branch ${o.side || 'below'} the main line: tee on ${o.split_line}, ${(o.items || []).map(t => tdef(t).name).join(' → ')}, rejoining at ${o.join_line}`;
     case 'move': return `Move ${o.id} ${nice(o.where)} ${o.ref}`;
     default: return o.text || '';
@@ -483,6 +484,7 @@ function validOp(o) {
     case 'set_attr': return (el(o.id) || ln(o.id)) && has(o.attr) && has(o.value);
     case 'set_branch': return ln(o.line) && ['up', 'down', 'left', 'right'].includes(o.dir);
     case 'move': return el(o.id) && el(o.ref) && MOVES.includes(o.where) && o.id !== o.ref;
+    case 'add_branch': return ln(o.line) && ['relief_valve', 'air_valve', 'scour_valve'].includes(o.type);
     case 'add_parallel': return ln(o.split_line) && ln(o.join_line) && o.split_line !== o.join_line && Array.isArray(o.items) && o.items.length >= 1 && o.items.length <= 8 && o.items.every(t => TYPES[t] || S.custom[t]);
     case 'note': return has(o.text);
     default: return false;
@@ -498,6 +500,7 @@ function applyOps(ops) {
     else if (o.op === 'set_type') { const e = E(o.id); if (e) { retag(e, o.type); n++; } }
     else if (o.op === 'set_attr') { const t = E(o.id) || S.lines.find(l => l.id === o.id); const d = ATTRS[o.attr]; t[o.attr] = d && d.type === 'num' && !isNaN(+o.value) ? +o.value : o.value; n++; }
     else if (o.op === 'set_branch') { S.lines.find(l => l.id === o.line).branch = o.dir; n++; }
+    else if (o.op === 'add_branch') { if (addBranchOnLine(o.line, o.type, +o.at || .5)) n++; }
     else if (o.op === 'add_parallel') n += addParallel(o);
     else if (o.op === 'move') {
       const e = E(o.id), r = E(o.ref); if (!e || !r || !has(r.x)) return;
@@ -511,6 +514,15 @@ function applyOps(ops) {
 function splitLineWithTee(lid, frac, pt) {   // put a tee in the middle of a line; returns the tee
   const l = S.lines.find(x => x.id === lid), t = { id: nextTag('tee'), type: 'tee', x: pt[0] - 8, y: pt[1] - 8, w: 16, h: 16, px: pt[0], py: pt[1], conf: 1 };
   S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; if (has(l.corners)) { second.corners = 0; } if (num(l.length_m) > 0) { l.length_m = second.length_m = +(l.length_m / 2).toFixed(1); } l.to = t.id; S.lines.push(second); return t;
+}
+function addBranchOnLine(lid, type, frac) {   // tee on a pipe line plus a branch item (relief / air / scour valve) hanging off it
+  const l = S.lines.find(x => x.id === lid); if (!l || !(TYPES[type] || S.custom[type])) return null; const a = E(l.from), b = E(l.to); if (!a || !b) return null;
+  const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2], f = frac > 0 && frac < 1 ? frac : .5;
+  const sk = [a, b].every(e => has(e.x)), pa = sk ? c(a) : [0, 0], pb = sk ? c(b) : [0, 0], pt = [pa[0] + (pb[0] - pa[0]) * f, pa[1] + (pb[1] - pa[1]) * f];
+  const t = splitLineWithTee(lid, f, pt), e = { id: nextTag(type), type, w: 24, h: 24, conf: 1 };
+  if (type === 'relief_valve') e.style = 'spring_loaded';
+  if (sk) { const up = type === 'air_valve', dy = up ? -38 : 38; e.x = pt[0] - 12; e.y = pt[1] + dy - 12; e.px = pt[0]; e.py = pt[1] + dy; } else { ['x', 'y', 'px', 'py'].forEach(k => delete t[k]); }
+  S.elements.push(e); S.lines.push({ id: nextLineId(), from: t.id, to: e.id }); return e;
 }
 function addParallel(o) {   // a second train (e.g. isolation valve, pump, check valve, isolation valve) between two points of the main line
   const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2];
@@ -551,6 +563,7 @@ Allowed ops (use ONLY these, with tags exactly as listed above):
 - {"op":"set_type","id":"IV-105","type":"check_valve"}   (types: ${[...Object.keys(TYPES), ...Object.keys(S.custom)].join(', ')})
 - {"op":"set_attr","id":"IV-105","attr":"dn","value":150}
 - {"op":"set_branch","line":"L-008","dir":"up|down|left|right"}   (which way a branch leaves a tee in the auto layout)
+- {"op":"add_branch","line":"L-004","type":"relief_valve|air_valve|scour_valve","at":0.5}   (a spring or zig-zag scribble, or a drawn valve stub, ON a pipe means a NEW branch valve: a spring-loaded pressure relief valve for a spring/coil/zig-zag, an air valve for a small vertical stub with a triangle, a scour valve for a downward stub. Use add_branch, do not ask. "line" is the pipe the mark sits on; "at" is 0 to 1 along it)
 - {"op":"add_parallel","split_line":"L-001","join_line":"L-005","side":"below|above","items":["isolation_valve","pump","check_valve","isolation_valve"]}   (a second/parallel train drawn off the main line: split_line = the existing line it branches OFF (the tee goes on it, upstream of the first item); join_line = the existing line it REJOINS (tee goes on it, downstream of the last item); items = the in-line items of the new train in flow order, using type keys. USE THIS whenever the marks show a new branch, bypass or parallel train. Do not return a note for this.)
 - {"op":"note","text":"..."}   (anything you could not turn into one of the ops above, or are unsure of)
 Rules: valves and instruments must stay in-line on straight pipe, never on a bend; use as few bends as possible; never add more bends than the hand sketch. Do not invent items, sizes or materials. If a mark is unclear, return a "note" asking what it means instead of guessing.`;
@@ -717,9 +730,19 @@ function cropThumb(e, pad = 14) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(view.base, x, y, w, h, 0, 0, c.width, c.height); g.drawImage(view.ink, x, y, w, h, 0, 0, c.width, c.height);
   return c;
 }
+function symIcon(type, sz = 30) {   // the drawn symbol as a small inline picture, fitted to its own bounding box
+  let g = '', bx = [-15, -15, 15, 15]; try { g = symbolSVG(TYPES[type] || S.custom[type] ? type : 'custom', 2.2); if (typeof SYMBOX !== 'undefined' && SYMBOX[type]) bx = SYMBOX[type]; if (type === 'air_valve') { g = `<g transform="rotate(-90)">${g}</g>`; bx = [bx[1], -bx[2], bx[3], -bx[0]]; } } catch (e) { g = ''; }
+  const pad = 3, x0 = bx[0] - pad, y0 = bx[1] - pad, w = bx[2] - bx[0] + 2 * pad, h = bx[3] - bx[1] + 2 * pad, k = sz / Math.max(w, h);
+  return `<svg class="symico" width="${Math.round(w * k)}" height="${Math.round(h * k)}" viewBox="${x0} ${y0} ${w} ${h}" aria-hidden="true"><g stroke-linecap="round">${g}</g></svg>`;
+}
+function symbolKey() {
+  const ids = [...Object.keys(TYPES), ...Object.keys(S.custom || {})].filter(t => !['custom', 'bend', 'terminal'].includes(t));
+  return `<details class="sec" open><summary><b>Symbol key</b> <span class="hint">what each symbol looks like on the P&amp;ID</span></summary><div class="symkey">${ids.map(t => { const d = TYPES[t] || S.custom[t]; return `<div class="symrow">${symIcon(t, 46)}<span><b>${esc(d.name || t)}</b><br><span class="hint mono">${esc(d.prefix || '')}${d.vc || d.cat ? ' &middot; ' + esc(d.vc || d.cat) : ''}</span></span></div>`; }).join('')}</div></details>`;
+}
 function tabSymbols() {
   const unk = unknowns(), low = lowConf();
   let h = `<div class="sec"><h3>Confirm symbols</h3><p class="hint">${S.elements.length ? 'Red = the AI could not identify it and will ask you. Amber = low confidence. Confirm each before issuing.' : 'Load a sketch and press Recognise sketch, or add elements by hand below.'}</p></div>`;
+  h += symbolKey();
   if (S.example) h += `<div class="card warn"><span><span class="ex-tag">EXAMPLE</span> A demo P&amp;ID with deliberate faults is loaded so you can see the drawing, isometric and checks. Paste your own sketch to replace it.</span></div>`;
   unk.forEach(e => {
     const c = cropThumb(e), url = c ? c.toDataURL('image/png') : '';
@@ -734,7 +757,7 @@ function tabSymbols() {
       <div class="row sp"><label class="chk"><input type="checkbox" data-remember="${esc(e.id)}" checked> Remember how I draw this</label><span class="row"><button class="btn sm danger" data-act="delEl" data-id="${esc(e.id)}">Delete</button><button class="btn sm pri" data-act="confirmUnk" data-id="${esc(e.id)}">Confirm</button></span></div></div>`;
   });
   if (low.length) {
-    h += `<div class="sec"><h3>Low confidence</h3>` + low.map(e => `<div class="card warn"><div class="row sp"><span><b class="mono">${esc(e.id)}</b> ${esc(tdef(e).name)} <span class="hint">${Math.round(e.conf * 100)}%</span></span><span class="row"><button class="btn sm" data-act="sel" data-id="${esc(e.id)}">Look</button><button class="btn sm pri" data-act="okEl" data-id="${esc(e.id)}">It is right</button></span></div></div>`).join('') + '</div>';
+    h += `<div class="sec"><h3>Low confidence</h3>` + low.map(e => `<div class="card warn"><div class="row sp"><span class="row" style="gap:8px">${symIcon(e.type, 24)}<b class="mono">${esc(e.id)}</b> ${esc(tdef(e).name)} <span class="hint">${Math.round(e.conf * 100)}%</span></span><span class="row"><button class="btn sm" data-act="sel" data-id="${esc(e.id)}">Look</button><button class="btn sm pri" data-act="okEl" data-id="${esc(e.id)}">It is right</button></span></div></div>`).join('') + '</div>';
   }
   h += `<div class="sec"><h3>All items <span class="hint">${S.elements.length}</span></h3><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Description</th><th>Conf.</th></tr></thead><tbody>${S.elements.map(e => `<tr class="hit" data-act="sel" data-id="${esc(e.id)}"><td class="n">${esc(e.id)}</td><td>${esc(descOf(e))}</td><td class="n">${has(e.conf) ? Math.round(e.conf * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
   h += `<div class="sec"><h3>Add by hand</h3><div class="row"><select class="in grow" id="addType">${typeOptions('')}</select><button class="btn sm" data-act="addEl">Add item</button></div></div>`;
@@ -792,7 +815,7 @@ function tabItem0() {
     <p class="hint">Isometric: E/W east-west, N/S north-south in plan, U/D up/down. Use it to show a vertical drop or a rise.</p></div>
     <div class="sec"><h3>Hydraulic nodes <span class="hint">pressure points</span></h3>
       ${lineNodes(l).map(n => `<div class="row sp"><b class="mono">${esc(n.id)}</b><span class="row"><input type="number" step="any" class="in" style="width:84px" data-sc="node" data-id="${esc(id)}" data-nid="${esc(n.id)}" value="${esc(n.at_m ?? '')}"> m<button class="btn sm danger" data-act="delNode" data-id="${esc(id)}" data-nid="${esc(n.id)}">Remove</button></span></div>`).join('') || '<p class="hint">None. Add a node wherever you want the pressure reported (steady state and surge envelope). Nodes are chainage in metres from the start of this line.</p>'}
-      <div class="row"><button class="btn sm" data-act="addNode" data-id="${esc(id)}">Add node on this line</button>${num(lget(l, 'length_m')) ? `<span class="hint">line length ${esc(lget(l, 'length_m'))} m</span>` : '<span class="hint">no length yet: using 10 m</span>'}</div></div>
+      <div class="row"><button class="btn sm" data-act="addNode" data-id="${esc(id)}">Add node on this line</button></div><div class="row"><select class="in" id="addBrType"><option value="relief_valve">Pressure relief valve (spring loaded)</option><option value="air_valve">Air valve</option><option value="scour_valve">Scour valve</option></select><button class="btn sm" data-act="addBranch" data-id="${esc(id)}">Add branch valve</button>${num(lget(l, 'length_m')) ? `<span class="hint">line length ${esc(lget(l, 'length_m'))} m</span>` : '<span class="hint">no length yet: using 10 m</span>'}</div></div>
     <div class="row"><button class="btn sm danger" data-act="delLine" data-id="${esc(id)}">Delete line</button></div>`;
 }
 
@@ -1048,6 +1071,7 @@ function bindSide() {
     if (a === 'okEl') { E(id).confirmed = true; touch(); renderSide(); }
     if (a === 'delEl') { delEl(id); touch(); renderSide(); }
     if (a === 'addNode') addNode(id);
+    if (a === 'addBranch') { const e = addBranchOnLine(id, ($('#addBrType') || {}).value || 'relief_valve', .5); if (e) { touch(); select(e.id); toast(`${e.id} added on a new tee. Set its set pressure and size in the Item tab.`); } else toast('Could not add a branch on this line.'); }
     if (a === 'delNode') { const l = S.lines.find(x => x.id === id); if (l) { l.nodes = lineNodes(l).filter(n => n.id !== t.dataset.nid); if (!l.nodes.length) delete l.nodes; touch(); renderSide(); } }
     if (a === 'delLine') { S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); }
     if (a === 'addEl') { const ty = $('#addType').value; const e2 = { id: nextTag(ty), type: ty, confirmed: true }; S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
