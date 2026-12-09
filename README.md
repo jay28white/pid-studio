@@ -148,3 +148,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Pump Selection and Hydraulics now use one design flow (System information). "Fill from the P&ID model" sets the pump duty to meet it and fits the system curve through that point; a flow-check line on the Pump tab compares design flow, pump-tab flow and Hydraulics flow.
 - New animated diagrams with play buttons (js/anim.js): air valve operation (Hydraulics tab, real run data: upstream / at-valve / downstream pressure, air volume, float and water level); suction diagram (NPSH tab: tank level, hydraulic grade line, NPSHa vs NPSHr, pump start-up and tank drawdown); selected mitigation device (Mitigation tab: pressure wave along the line, relief valve opening / air valve / bladder vessel action, with and without mitigation).
 - Relief valve opening and discharge are now recorded in the surge run.
+
+## Build 2026-12-09e
+- Isometric: the anti-surge air valve now uses its own symbol (rectangle on the valve) instead of the standard air-valve triangle.
+- Relief valve and bladder vessel always stand upright (vertical) on the P&ID and the isometric, even if the line had an older "down" setting.

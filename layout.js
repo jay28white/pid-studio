@@ -35,7 +35,7 @@ function layoutAuto() {
       let d2 = nd, q;
       if (par) { const s = i === 0 ? -1 : 1; q = [p[0] + d[0] * STEP + nrm[0] * ROW * s, p[1] + d[1] * STEP + nrm[1] * ROW * s]; d2 = d; }
       else if (e.type === 'tee' && i > 0) {
-        let side = l.branch || (leadsTo(l.to, 'air_valve') || leadsTo(l.to, 'relief_valve') || leadsTo(l.to, 'bladder_vessel') ? 'up' : 'down');
+        let side = (leadsTo(l.to, 'relief_valve') || leadsTo(l.to, 'bladder_vessel')) ? 'up' : (l.branch || (leadsTo(l.to, 'air_valve') ? 'up' : 'down'));
         if (d[1] !== 0) side = side === 'down' ? 'right' : 'left';
         d2 = DIRS[side]; q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];
       } else q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];

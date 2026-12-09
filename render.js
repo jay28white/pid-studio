@@ -5,7 +5,7 @@ const STEP = 150;
 const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 /* orientation of a symbol: the air valve always points up; the scour valve keeps its discharge arrow pointing down */
 function symRot(type, ang) {
-  if (type === 'air_valve') return ' rotate(-90)';
+  if (type === 'air_valve' || type === 'relief_valve' || type === 'bladder_vessel') return ' rotate(-90)';
   if (type === 'scour_valve') { const cs = Math.cos(ang * Math.PI / 180); return cs < -.5 ? ' scale(-1,1)' : ` rotate(${ang})`; }
   return ` rotate(${ang})`;
 }
@@ -330,7 +330,7 @@ function layout3D(lenFn) {
     outs(n).forEach((l, i) => {
       let d2 = nd;
       if (D3[l.dir3]) d2 = D3[l.dir3];
-      else if (e.type === 'tee' && i > 0) d2 = D3[l.branch3] || (leadsTo(l.to, 'air_valve') ? D3.U : D3.D);
+      else if (e.type === 'tee' && i > 0) d2 = (leadsTo(l.to, 'air_valve') || leadsTo(l.to, 'relief_valve') || leadsTo(l.to, 'bladder_vessel') ? D3.U : (D3[l.branch3] || D3.D));
       const L = lenFn(l);
       place(l.to, [p[0] + d2[0] * L, p[1] + d2[1] * L, p[2] + d2[2] * L], d2);
     });
@@ -346,13 +346,13 @@ function layout3D(lenFn) {
 function layout3Dplan(lay) {
   const pos = {}, dir = {}, routes = {}, H = 110, z = {};
   Object.keys(lay.pos).forEach(id => { const p = lay.pos[id], d = lay.dir[id] || [1, 0]; pos[id] = [p[0], -p[1], 0]; dir[id] = [d[0], -d[1], 0]; });
-  const rise = l => (l.dir3 === 'U' || (!l.dir3 && l.branch3 === 'U')) ? 1 : (l.dir3 === 'D' || (!l.dir3 && l.branch3 === 'D')) ? -1 : 0;
+  const rise = l => (E(l.to) && ['relief_valve', 'bladder_vessel'].includes(E(l.to).type)) ? 1 : (l.dir3 === 'U' || (!l.dir3 && l.branch3 === 'U')) ? 1 : (l.dir3 === 'D' || (!l.dir3 && l.branch3 === 'D')) ? -1 : 0;
   Object.keys(pos).forEach(id => z[id] = 0);
   for (let k = 0; k < S.elements.length + 2; k++) S.lines.forEach(l => { if (z[l.from] !== undefined && pos[l.to]) z[l.to] = z[l.from] + rise(l) * H; });
   Object.keys(pos).forEach(id => pos[id][2] = z[id] || 0);
   S.lines.forEach(l => { if (rise(l) && pos[l.from] && pos[l.to]) { dir[l.to] = [0, 0, rise(l)]; if (!ins(l.from).some(x => rise(x))) dir[l.from] = [0, 0, rise(l)]; } });
   // an air valve stands on a vertical riser straight above its tee, in line with the riser pipe
-  const risers = S.lines.filter(l => E(l.to) && E(l.to).type === 'air_valve' && !l.dir3 && pos[l.from] && pos[l.to]);
+  const risers = S.lines.filter(l => E(l.to) && ['air_valve', 'relief_valve', 'bladder_vessel'].includes(E(l.to).type) && (!l.dir3 || E(l.to).type !== 'air_valve') && pos[l.from] && pos[l.to]);
   risers.forEach(l => { const f = pos[l.from]; pos[l.to] = [f[0], f[1], f[2] + H * .55]; dir[l.to] = [0, 0, 1]; routes[l.id] = [f.slice(), pos[l.to].slice()]; });
   S.lines.forEach(l => {
     const rt = lay.routes[l.id]; if (!rt || !pos[l.from] || !pos[l.to] || routes[l.id]) return;
@@ -543,7 +543,7 @@ function renderIso(opts = {}) {
         if (t === 'control_valve') s.push(`<path d="M${p[0] + stem[0] - 10} ${p[1] + stem[1]} A10 10 0 0 1 ${p[0] + stem[0] + 10} ${p[1] + stem[1]} Z" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
         else if (t !== 'check_valve') s.push(`<ellipse cx="${p[0] + stem[0]}" cy="${p[1] + stem[1] - (vertical ? 0 : 2)}" rx="${vertical ? 3 : 10}" ry="${vertical ? 10 : 3.5}" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
       }
-      s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(TYPES[t] ? t : 'custom', 1.8)}</g>`);
+      s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(t === 'air_valve' && e.style === 'anti_surge' ? 'antisurge_av' : TYPES[t] ? t : 'custom', 1.8)}</g>`);
       if (t === 'flowmeter') {
         s.push(`<text x="${p[0]}" y="${p[1] - 26}" font-size="8" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">FT</text>`);
         if (flow) s.push(`<rect x="${p[0] - 42}" y="${p[1] - 60}" width="84" height="24" rx="4" fill="#0b2a55" stroke="#fff" stroke-width="1.2"/><text class="ft-read" data-ft="${esc(id)}" x="${p[0]}" y="${p[1] - 42}" font-size="15" font-weight="bold" text-anchor="middle" fill="#7dd3fc">0.0 L/s</text>`);
