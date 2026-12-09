@@ -152,3 +152,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-09e
 - Isometric: the anti-surge air valve now uses its own symbol (rectangle on the valve) instead of the standard air-valve triangle.
 - Relief valve and bladder vessel always stand upright (vertical) on the P&ID and the isometric, even if the line had an older "down" setting.
+
+## Build 2026-12-09f
+- Mitigation tab: the three device cards are replaced by one drop-down (None / Anti-surge air valves / Spring-loaded relief valve / Bladder vessel / All devices in the model).
+- The device animation now sits directly under the surge envelope on the same chainage scale, with every device drawn at its real chainage (click a device to select it). Pressing Play draws the live head along the pipe (the pressure wave forming and travelling) in the top graph, over the envelope.
+- Relief valves are marked on the envelope graph.
