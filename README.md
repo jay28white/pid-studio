@@ -137,3 +137,14 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## 2026-12-09b
 - NPSH tab: basis calculation imported from NPSH_Power_Wavespeed_calc_A.xlsx (NPSHa for max and min flow, pump absorbed power, HDPE wave speed), with an import button for the same workbook layout and a side-by-side comparison with the tool's own method. Review notes list where the two differ.
 - Surge wave speed now includes the Poisson term (1 - v^2), as in the workbook.
+
+## Build 2026-12-09c
+- Delete / Backspace removes the selected item or line on the P&ID and isometric (Ctrl+Z restores). In-line items leave the pipe continuous; branch devices close up their tee.
+- "Insert on a pipe" buttons on the P&ID tab: pick Relief valve, Anti-surge AV or Bladder vessel, click the pipe, enter the data, OK. The device is installed vertically above the pipe like an air valve, joins the model, appears on the isometric, and the surge events are re-run. Esc cancels.
+- Manually inserted devices are kept when "Add mitigation" is run (automatic placement only replaces its own devices).
+
+## Build 2026-12-09d
+- Mitigation is never placed automatically. "Add mitigation" shows the surge results and a choice of device; pick one, click the pipe on the P&ID, enter the data.
+- Pump Selection and Hydraulics now use one design flow (System information). "Fill from the P&ID model" sets the pump duty to meet it and fits the system curve through that point; a flow-check line on the Pump tab compares design flow, pump-tab flow and Hydraulics flow.
+- New animated diagrams with play buttons (js/anim.js): air valve operation (Hydraulics tab, real run data: upstream / at-valve / downstream pressure, air volume, float and water level); suction diagram (NPSH tab: tank level, hydraulic grade line, NPSHa vs NPSHr, pump start-up and tank drawdown); selected mitigation device (Mitigation tab: pressure wave along the line, relief valve opening / air valve / bladder vessel action, with and without mitigation).
+- Relief valve opening and discharge are now recorded in the surge run.

@@ -303,6 +303,7 @@ function pumpRender() {
   const curRows = d.curve.map((r, i) => `<tr><td>${I(`c${i}.0`, r[0], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.0`, `${i}.0`)}</td><td>${I(`c${i}.1`, r[1], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.1`, `${i}.1`)}</td><td>${I(`c${i}.2`, r[2], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.2`, `${i}.2`)}</td><td>${I(`c${i}.3`, r[3], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.3`, `${i}.3`)}</td><td><button class="btn sm" style="width:auto" data-pma="delpt" data-i="${i}">x</button></td></tr>`).join('');
   el.innerHTML = `<div class="pmpane">
     <div class="sec"><h3>Pump selection / performance <span class="hint">identical pumps in parallel, 1 to 6</span></h3>
+    ${pmFlowCheckHTML(c, d)}
     <p class="muted small">System curve = static head + pipe friction (Darcy-Weisbach, Colebrook-White, viscosity from the fluid temperature) + fittings. Pump curves are fitted to the table below and combined in parallel (same head, flows add). Draft values: enter the supplier's curve and your real pipework.</p>
     <div class="pmgrid">
       <fieldset class="inl"><legend>Fluid</legend><div class="small">${esc(sysFluidInfo().preset.name || "")}, ${sysFluidInfo().T} &deg;C, ${Math.round(sysFluidInfo().sg * 1000)} kg/m&sup3;, viscosity ${(num(sysData().nu_mm2s) ?? sysNuCalc(sysFluidInfo().T, sysFluidInfo().sg)).toFixed(3)} mm&sup2;/s <span class="hint">from the System information tab</span></div></fieldset>
@@ -325,8 +326,8 @@ function pumpRender() {
 function npshRender() {
   const el = $('#npshPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
   const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); let c; try { c = pmCalc(d); } catch (e) { el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c;
-  el.innerHTML = `<div class="pmpane"><p class="muted small">Uses the pump curve, fluid and pipework from the Pump selection tab.</p>${nbHTML()}${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
-  nbBind(); pumpBind(c, '#npshPane');
+  el.innerHTML = `<div class="pmpane"><p class="muted small">Uses the pump curve, fluid and pipework from the Pump selection tab.</p>${npshAnimHTML()}${nbHTML()}${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
+  nbBind(); pumpBind(c, '#npshPane'); try { npshAnimBind(); } catch (e) { console.error(e); }
 }
 function pmSpecHTML(d) {
   const lib = pmLib(), pu = d.pump || {}, opt = x => `<option value="${esc(x.id)}" ${x.id === pu.libId ? 'selected' : ''}>${esc(x.vendor)} ${esc(x.model)}${x.rpm ? ' (' + x.rpm + ' rpm)' : ''}</option>`;
@@ -406,7 +407,8 @@ function pmPlay(c) {
 function pmPush(quiet) {   // pump tab -> P&ID pumps (so the Hydraulics steady state follows these inputs)
   const d = pmData(), pumps = S.elements.filter(e => e.type === 'pump'); if (!pumps.length) { if (!quiet) toast('No pump in the P&ID model.'); return; }
   let f; try { f = pmFit(d); } catch (e) { return; } if (!f.rows.length) return;
-  const q = f.bep.q > 0 ? f.bep.q : f.Qmax * .75, pu = d.pump || {}, n = Math.max(1, Math.min(+d.nInst || pumps.length, pumps.length));
+  const pu = d.pump || {}, n = Math.max(1, Math.min(+d.nInst || pumps.length, pumps.length)); let q = f.bep.q > 0 ? f.bep.q : f.Qmax * .75;
+  try { const c0 = pmCalc(d), op = c0.ops.lo[n - 1]; if (op && !op.none && op.qp > 0) q = op.qp; } catch (e) { /* keep the BEP flow */ }   // the P&ID pumps take the flow the pump meets on the system curve, so both tabs agree
   pumps.forEach((e, i) => { e.shutoff_head_m = +f.hp(0).toFixed(1); e.duty_flow_ls = +q.toFixed(1); e.duty_head_m = +f.hp(q).toFixed(1); if (f.hasEff && f.bep.e > 0) e.efficiency_pct = +f.bep.e.toFixed(0); if (num(pu.rpm)) e.speed_rpm = +pu.rpm; if (num(pu.kw)) e.power_kw = +pu.kw; e.speed_pct = num(d.speed) || 100; HYD.p.off[e.id] = i >= n; });
   touch(); try { if (HYD.last) { hydDo(HYD.p.scenario); } } catch (e) { /* results stay flagged out of date */ }
   if (!quiet) toast(`Pump data, ${d.speed || 100}% speed and ${n} running pump(s) applied to the P&ID pumps; the Hydraulics results were refreshed.`);
@@ -421,11 +423,13 @@ function pmFromModel() {
   merged.forEach(s => { s.len = +s.len.toFixed(1); s.k = +s.k.toFixed(2); }); d.secs = merged;
   const fp = fluidProps(S.lines.find(x => x.id === path[0])); d.temp = fp.T; d.sg = fp.sg; d.visc_cst = '';
   try { const f = E(S.lines.find(x => x.id === path[0]).from), t = E(lastL.to); if (f && t && f.type === 'tank' && t.type === 'tank') { const a = tankGeom(f, 'src'), b = tankGeom(t, 'dst'); d.static_lo = +((b.base + b.minL) - (a.base + a.maxL)).toFixed(1); d.static_hi = +((b.base + b.maxL) - (a.base + a.minL)).toFixed(1); if (d.static_lo > d.static_hi) [d.static_lo, d.static_hi] = [d.static_hi, d.static_lo]; } } catch (e) { /* keep */ }
+  let desg = null; try { if (num(sysData().flow_ls) > 0) { desg = hydDesign(); if (desg.err) { toast(desg.err); desg = null; } else hydApplyDesign(desg); } } catch (e) { desg = null; }   // design flow from System information sets the pump duty
   const pe = S.elements.find(e => e.type === 'pump');
   if (pe) { const Qd = num(pe.duty_flow_ls) || 25, Hd = num(pe.duty_head_m) || 50, Hs = num(pe.shutoff_head_m) ?? 1.25 * Hd, eta = num(pe.efficiency_pct) ?? 75, kp = (Hs - Hd) / (Qd * Qd), fx = [0, .25, .5, .75, 1, 1.25, 1.5], ef = [0, .55, .8, .95, 1, .93, .78];
     d.curve = fx.map((f, i) => [+(Qd * f).toFixed(1), +Math.max(0, Hs - kp * Qd * Qd * f * f).toFixed(1), +(eta * ef[i]).toFixed(0)]); }
   try { const u = d.suct || (d.suct = pmSuctDefault()), pe2 = S.elements.find(e => e.type === 'pump'), f0 = E(S.lines.find(x => x.id === path[0]).from); if (f0 && f0.type === 'tank') { const a = tankGeom(f0, 'src'); u.lvl_lo = +(a.base + a.minL).toFixed(2); u.lvl_hi = +(a.base + a.maxL).toFixed(2); } if (pe2 && num(elevOf(pe2)) !== null) u.pump_rl = +num(elevOf(pe2)).toFixed(2); } catch (e) { /* keep suction defaults */ }
   try { const ps = S.elements.filter(e => e.type === 'pump'); if (ps.length) { d.nInst = Math.max(1, Math.min(6, ps.filter(e => !HYD.p.off[e.id]).length || ps.length)); d.speed = num(ps[0].speed_pct) || 100; } } catch (e) { /* keep */ }
+  if (desg) { try { d.resid = 0; const Qd = num(sysData().flow_ls), c0 = pmCalc(d); d.static_lo = d.static_hi = +(desg.Hreq - c0.hsys(Qd, 0).h).toFixed(2); } catch (e) { /* keep */ } }   // system curve passes through the hydraulic duty point (back pressure included)
   d.src = 'model'; toast('Filled from the P&ID model. Check the static head, K values and replace the pump curve with the supplier\'s.');
 }
 function pmExport(c) {
@@ -435,4 +439,13 @@ function pmExport(c) {
   add('Curves', [['Flow (L/s)', 'System low static (m)', 'System high static (m)', ...Array.from({ length: c.N }, (_, i) => `${i + 1} pump(s) (m)`)], ...q.map(Q => [+Q.toFixed(2), +c.hsys(Q, c.Hlo).h.toFixed(2), +c.hsys(Q, c.Hhi).h.toFixed(2), ...Array.from({ length: c.N }, (_, i) => Q <= (i + 1) * c.r * c.fit.Qmax ? +c.curveN(i + 1, Q).toFixed(2) : '')])]);
   const d = pmData(); add('Inputs', [['Item', 'Value'], ['Pump', `${(d.pump || {}).vendor || ''} ${(d.pump || {}).model || ''} ${(d.pump || {}).rpm || ''} rpm ${(d.pump || {}).kw || ''} kW`.trim()], ['Temperature (C)', d.temp], ['Specific gravity', d.sg], ['Kinematic viscosity (cSt)', +(c.fl.nu * 1e6).toFixed(3)], ['Static head low / high (m)', `${d.static_lo} / ${d.static_hi}`], ['Residual head (m)', d.resid], ['Roughness factor', d.rough], ['Speed (%)', d.speed], [], ['Section', 'Material', 'DN', 'Length (m)', 'K'], ...d.secs.map(s => [s.name, s.mat, s.dn, s.len, s.k]), [], ['Pump curve flow', 'Head', 'Efficiency'], ...d.curve]);
   saveFile(`${S.project.drawing_no}_pump_curves.xlsx`, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+}
+
+function pmFlowCheckHTML(c, d) {   // the design flow, this tab's operating flow and the Hydraulics steady flow must agree
+  const Qd = num(sysData().flow_ls), pumps = S.elements.filter(e => e.type === 'pump'), nRun = pumps.filter(e => !HYD.p.off[e.id]).length || pumps.length || 1;
+  const op = c.ops.lo[Math.max(0, Math.min(c.N, nRun) - 1)], Qp = op && !op.none ? op.Q : 0;
+  let Qh = null; try { const st = HYD.last && HYD.last.steady; if (st) Qh = st.elems.filter(e => e.el.run).reduce((a, e) => a + Math.max(0, e.Q), 0); } catch (e) { Qh = null; }
+  const ok = (a, b) => a > 0 && b > 0 && Math.abs(a - b) / b < .03, rows = [['Design flow (System information)', Qd > 0 ? Qd.toFixed(1) : 'not set'], [`This tab: ${nRun} pump(s) on the system curve`, Qp.toFixed(1)], ['Hydraulics tab, steady state', Qh === null ? 'run it' : Qh.toFixed(1)]];
+  const good = (!(Qd > 0) || ok(Qp, Qd)) && (Qh === null || ok(Qp, Qh));
+  return `<div class="banner ${good ? 'ok' : 'err'}" style="margin:6px 0"><b>Flow check (L/s):</b> ${rows.map(r => `${esc(r[0])}: <b>${esc(r[1])}</b>`).join(' &nbsp;|&nbsp; ')} ${good ? '&nbsp; The tabs agree.' : '<br>These differ. Press <b>Fill from the P&amp;ID model</b>: it takes the design flow, sets the pump duty to meet it, and fits the system curve through that point so this tab and Hydraulics give the same flow. Then press "Apply to the P&amp;ID pumps".'}</div>`;
 }

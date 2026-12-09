@@ -307,13 +307,14 @@ function hydTransient(net, sc) {
         av.H = H;
       }
       if (rvOn && nd.rv) {                                        // spring-loaded relief valve: opens as the junction pressure passes the set pressure
-        const rv = nd.rv, hz = H - rv.z, fo = Math.max(0, Math.min(1, (hz - rv.setM) / (.1 * rv.setM)));
+        const rv = nd.rv, hz = H - rv.z, fo = Math.max(0, Math.min(1, (hz - rv.setM) / (.1 * rv.setM))); rv.fo = fo; rv.qNow = 0;
         if (fo > 0) {
           const g = h => { const x = h - rv.z, f = Math.max(0, Math.min(1, (x - rv.setM) / (.1 * rv.setM))); return f * rv.kv * Math.sqrt(Math.max(0, x)); };
           let lo = rv.z + rv.setM * .9, hi = H; if (sw - lo * sb - g(lo) < 0) { H = lo; } else { for (let it = 0; it < 40; it++) { const m = .5 * (lo + hi); if (sw - m * sb - g(m) > 0) lo = m; else hi = m; } H = .5 * (lo + hi); }
-          const q = g(H); rv.vol += q * dt; rv.qmax = Math.max(rv.qmax, q); rv.open = Math.max(rv.open, Math.min(1, (H - rv.z - rv.setM) / (.1 * rv.setM)));
+          const q = g(H); rv.qNow = q; rv.vol += q * dt; rv.qmax = Math.max(rv.qmax, q); rv.open = Math.max(rv.open, Math.min(1, (H - rv.z - rv.setM) / (.1 * rv.setM)));
         }
       }
+      if (rvOn && nd.rv) nd.rv.Hn = H;
       nd.pipes.forEach(({ p, end }) => { if (end === 't') setEnd(p, 't', H, (Cp(p) - H) / p.Bc); else setEnd(p, 's', H, (H - Cm(p)) / p.Bc); });
     });
     // 3. in-line elements
@@ -379,6 +380,7 @@ function hydTransient(net, sc) {
     if (n % recEvery === 0) {
       rec.t.push(+t.toFixed(3));
       if (VS) { ser('Vessel gas volume (L)', 'L').v.push(+(VS.Vg * 1000).toFixed(2)); ser('Vessel flow into vessel (L/s)', 'L/s').v.push(+(VS.qin * 1000).toFixed(2)); ser('Vessel node pressure (kPa)', 'kPa').v.push(+((VS.Hn - VS.z) * 9.81).toFixed(1)); }
+      if (rvOn) net.rvs.forEach(r => { ser(r.id + ' node pressure (kPa)', 'kPa').v.push(+(((r.Hn ?? r.z) - r.z) * 9.81).toFixed(1)); ser(r.id + ' opening (%)', '%').v.push(+((r.fo || 0) * 100).toFixed(1)); ser(r.id + ' discharge (L/s)', 'L/s').v.push(+((r.qNow || 0) * 1000).toFixed(2)); });
       if (avOn) net.avs.forEach(a => { ser(a.id + ' air volume (L)', 'L').v.push(+(a.Va * 1000).toFixed(3)); ser(a.id + ' node pressure (kPa)', 'kPa').v.push(+(((a.H ?? a.z) - a.z) * 9.81).toFixed(2)); });
       els.forEach(el => {
         if (el.type === 'pump') { ser(el.id + ' speed (%)', '%').v.push(+(el.w * 100).toFixed(2)); ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3)); }

@@ -321,6 +321,7 @@ function hydPane() {
     if (r.alt) { const sum = t => ({ mx: Math.max(...t.pipes.map(q => q.pmax)), mn: Math.min(...t.pipes.map(q => q.pmin)), cav: t.cav, air: Math.max(0, ...(t.avs || []).map(a => a.vmax * 1000)), inn: Math.max(0, ...(t.avs || []).map(a => a.inMax * 1000)) }), a = sum(r.tr), b = sum(r.alt.tr), on = r.tr.av ? a : b, off = r.tr.av ? b : a;
       h += `<div class="sec"><h3>Air valves ON vs OFF <span class="hint">same event, same data</span></h3><div class="tw"><table class="t"><thead><tr><th></th><th>Air valves ON</th><th>Air valves OFF</th></tr></thead><tbody><tr><td>Maximum pressure (kPa)</td><td class="n">${hydFmt(on.mx)}</td><td class="n">${hydFmt(off.mx)}</td></tr><tr><td>Minimum pressure (kPa)</td><td class="n">${hydFmt(on.mn)}</td><td class="n">${hydFmt(off.mn)}</td></tr><tr><td>Vapour-clamp steps (column separation)</td><td class="n">${on.cav}</td><td class="n">${off.cav}</td></tr><tr><td>Peak air admitted (L)</td><td class="n">${on.air.toFixed(1)}</td><td class="n">&ndash;</td></tr><tr><td>Peak air inflow (L/s)</td><td class="n">${on.inn.toFixed(1)}</td><td class="n">&ndash;</td></tr></tbody></table></div><p class="hint">Air valve model: orifice flow in and out at the tee, air volume tracked, no air-pocket compressibility. Indicative: confirm with the valve supplier's air-flow curves.</p></div>`; }
     h += hydCharts(r);
+    try { h += avAnimHTML(r); } catch (e) { console.error(e); }
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
     const nds = hydNodes(r);
@@ -370,6 +371,7 @@ function hydRender() {
   if (!HYD.p.valve) { const v = S.elements.find(e => e.type === 'isolation_valve'); if (v) HYD.p.valve = v.id; }
   if (HYD.anim && HYD.anim.raf) cancelAnimationFrame(HYD.anim.raf);
   if (HYD.last && HYD.last.tr) try { hydAnimBind(HYD.last); } catch (e) { console.error(e); }
+  if (HYD.last && HYD.last.tr) try { avAnimBind(HYD.last); } catch (e) { console.error(e); }
   try { mitHoverBind(); } catch (e) { console.error(e); }
 }
 function hydExport() {

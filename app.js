@@ -513,7 +513,7 @@ function applyOps(ops) {
 }
 function splitLineWithTee(lid, frac, pt) {   // put a tee in the middle of a line; returns the tee
   const l = S.lines.find(x => x.id === lid), t = { id: nextTag('tee'), type: 'tee', x: pt[0] - 8, y: pt[1] - 8, w: 16, h: 16, px: pt[0], py: pt[1], conf: 1 };
-  S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; if (has(l.corners)) { second.corners = 0; } if (num(l.length_m) > 0) { l.length_m = second.length_m = +(l.length_m / 2).toFixed(1); } l.to = t.id; S.lines.push(second); return t;
+  S.elements.push(t); const second = { ...l, id: nextLineId(), from: t.id }; delete second.branch; if (has(l.corners)) { second.corners = 0; } if (num(l.length_m) > 0) { const L0 = +l.length_m, f1 = Math.min(.9, Math.max(.1, frac || .5)); l.length_m = +(L0 * f1).toFixed(1); second.length_m = +(L0 - l.length_m).toFixed(1); } l.to = t.id; S.lines.push(second); return t;
 }
 function addBranchOnLine(lid, type, frac) {   // tee on a pipe line plus a branch item (relief / air / scour valve) hanging off it
   const l = S.lines.find(x => x.id === lid); if (!l || !(TYPES[type] || S.custom[type])) return null; const a = E(l.from), b = E(l.to); if (!a || !b) return null;
@@ -521,7 +521,7 @@ function addBranchOnLine(lid, type, frac) {   // tee on a pipe line plus a branc
   const sk = [a, b].every(e => has(e.x)), pa = sk ? c(a) : [0, 0], pb = sk ? c(b) : [0, 0], pt = [pa[0] + (pb[0] - pa[0]) * f, pa[1] + (pb[1] - pa[1]) * f];
   const t = splitLineWithTee(lid, f, pt), e = { id: nextTag(type), type, w: 24, h: 24, conf: 1 };
   if (type === 'relief_valve') e.style = 'spring_loaded';
-  if (sk) { const up = type === 'air_valve', dy = up ? -38 : 38; e.x = pt[0] - 12; e.y = pt[1] + dy - 12; e.px = pt[0]; e.py = pt[1] + dy; } else { ['x', 'y', 'px', 'py'].forEach(k => delete t[k]); }
+  if (sk) { const up = type !== 'scour_valve', dy = up ? -38 : 38; e.x = pt[0] - 12; e.y = pt[1] + dy - 12; e.px = pt[0]; e.py = pt[1] + dy; } else { ['x', 'y', 'px', 'py'].forEach(k => delete t[k]); }
   S.elements.push(e); S.lines.push({ id: nextLineId(), from: t.id, to: e.id }); return e;
 }
 function addParallel(o) {   // a second train (e.g. isolation valve, pump, check valve, isolation valve) between two points of the main line
@@ -593,11 +593,11 @@ function liveDrawing() {          // redraw the P&ID while an item is being drag
   const r = renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots });
   r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>'); view.drawing = r; st.innerHTML = r.svg; st.style.width = r.w * view.drZoom + 'px';
 }
-function updateMitBtn() { const b = $('#btnMit'); if (b) { b.hidden = !['pid', 'iso'].includes(view.dtab); b.onclick = () => mitDlg(); } }
+function updateMitBtn() { updateInsBar(); const b = $('#btnMit'); if (b) { b.hidden = !['pid', 'iso'].includes(view.dtab); b.onclick = () => mitDlg(); } }
 function updateResetPos() { updateMitBtn(); const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !(S.elements.some(e => has(e.mx) || has(e.my)) || S.lines.some(l => l.bendAt || l.flip)); }
 function bindDrawing() {
   const stg = $('#drStage');
-  stg.addEventListener('click', e => { if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
+  stg.addEventListener('click', e => { if (insClick(e)) { e.stopPropagation(); return; } if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
   bindMarkup(stg);
   stg.addEventListener('click', pick);
   // ---- drag items around the P&ID (not the isometric); pipes re-route and the layout rules still apply ----

@@ -35,7 +35,7 @@ function layoutAuto() {
       let d2 = nd, q;
       if (par) { const s = i === 0 ? -1 : 1; q = [p[0] + d[0] * STEP + nrm[0] * ROW * s, p[1] + d[1] * STEP + nrm[1] * ROW * s]; d2 = d; }
       else if (e.type === 'tee' && i > 0) {
-        let side = l.branch || (leadsTo(l.to, 'air_valve') ? 'up' : 'down');
+        let side = l.branch || (leadsTo(l.to, 'air_valve') || leadsTo(l.to, 'relief_valve') || leadsTo(l.to, 'bladder_vessel') ? 'up' : 'down');
         if (d[1] !== 0) side = side === 'down' ? 'right' : 'left';
         d2 = DIRS[side]; q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];
       } else q = [p[0] + d2[0] * STEP, p[1] + d2[1] * STEP];
@@ -141,7 +141,7 @@ function fixLayout(pos) {
     else { const mo = outs(fl[0].from).find(l => l.to !== e.id && pos[l.to]); if (mo) ax = axisOf(pos[mo.to][0] - tp[0], pos[mo.to][1] - tp[1]); }
     if (!ax) return;
     const off = [pos[e.id][0] - tp[0], pos[e.id][1] - tp[1]];
-    const perp = ax[1] === 0 ? [0, (e.type === 'scour_valve' || e.type === 'relief_valve' || e.type === 'bladder_vessel') ? 1 : -1] : [off[0] < 0 ? -1 : 1, 0];
+    const perp = ax[1] === 0 ? [0, e.type === 'scour_valve' ? 1 : -1] : [off[0] < 0 ? -1 : 1, 0];
     const dist = Math.min(110, Math.max(40, Math.abs(off[0] * perp[0] + off[1] * perp[1])));
     pos[e.id] = [tp[0] + perp[0] * dist, tp[1] + perp[1] * dist];
   });

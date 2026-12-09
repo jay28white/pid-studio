@@ -161,7 +161,7 @@ function mitHTML(r) {
       ${net.rvs && net.rvs.length ? `<label class="mitcard ${tr.rvs && tr.rvs.length ? 'on' : ''}"><input type="checkbox" data-mact="rvtoggle" ${HYD.p.rv !== false ? 'checked' : ''}> <b>Spring-loaded relief valve</b><br><span class="muted small">${net.rvs.map(x => x.id + ' set ' + x.set + ' kPa, ' + x.dmm.toFixed(0) + ' mm').join(', ')} &middot; ${HYD.p.rv !== false ? 'ON' : 'OFF'}${tr.rvs && tr.rvs.length ? ' &middot; ' + tr.rvs.map(x => x.id + (x.vol > 0 ? ' opened (' + (x.vol * 1000).toFixed(0) + ' L released, peak ' + (x.qmax * 1000).toFixed(0) + ' L/s)' : ' did not open')).join('; ') : ''}</span></label>` : `<div class="mitcard"><b>Spring-loaded relief valve</b><br><span class="muted small">none in the model: add one between the check valve and the isolation valve (Symbols tab, "Pressure relief valve"). It is simulated in the transient cases only.</span></div>`}
       <label class="mitcard ${tr.vessel ? 'on' : ''}"><input type="checkbox" data-mact="vtoggle" ${m.vOn ? 'checked' : ''} ${vnodes.length ? '' : 'disabled'}> <b>Bladder vessel</b><br><span class="muted small">${m.vOn && tr.vessel ? tr.vessel.Vt + ' m3 at ' + esc(tr.vessel.node) + ', pre-charge ' + f0(tr.vessel.preKPa) + ' kPa' : 'not in the model'} &middot; ${m.vOn ? 'ON' : 'OFF'}</span></label></div>
     <p class="muted small">Switch each device on or off: the event is re-run and the chart and table compare it with no mitigation at all.</p>
-    ${mitProfileSVG(r)}${cmp}
+    ${mitProfileSVG(r)}${cmp}${mitAnimHTML(r)}
     <h4 style="margin:12px 0 4px">Sizing tool</h4><div class="chips" role="radiogroup"><button class="chip ${sel === 'av' ? 'on' : ''}" data-mact="sel" data-k="av">Anti-surge air valve</button><button class="chip ${sel === 'bladder' ? 'on' : ''}" data-mact="sel" data-k="bladder">Bladder vessel</button></div>${tool}</div>`;
 }
 function mitRefresh() { if (view.dtab === 'mit') mitRender(); else hydRender(); }
@@ -178,6 +178,7 @@ function mitRender() {
     ${r && r.tr ? mitHTML(r) : `<div class="hmsg">Pick a surge case and press Run. The Mitigation tab then shows where the surge goes past the pipe rating or toward vapour pressure, and sizes air valves, a bladder vessel or relief valve.</div>`}</div>`;
   el.onclick = ev => { if (!mitClick(ev)) { /* nothing else */ } }; el.onchange = ev => { mitChange(ev); };
   try { mitHoverBind(); } catch (e) { console.error(e); }
+  if (r && r.tr) try { mitAnimBind(r); } catch (e) { console.error(e); }
 }
 function mitClick(ev) {
   const b = ev.target.closest('[data-mact]'); if (!b) return false; const a = b.dataset.mact, m = mitData();
@@ -313,20 +314,96 @@ function mitDlgRows(rows) {
   return `<div class="tw"><table class="t"><thead><tr><th>Event</th><th>Max pressure</th><th>Margin to rating, kPa</th><th>Min pressure</th><th>Margin to limit, kPa</th><th>Result</th></tr></thead><tbody>${rows.map(r => r.err ? `<tr><td>${MITN[r.k]}</td><td colspan="5" class="muted">${esc(r.err)}</td></tr>` : `<tr><td>${MITN[r.k]}</td><td class="n">${f(r.pmax)} m (${Math.round(r.pmax)} kPa)</td><td class="n" style="color:${r.hiM < 0 ? '#b42318' : 'inherit'}">${Math.round(r.hiM)}</td><td class="n">${f(r.pmin)} m (${Math.round(r.pmin)} kPa)</td><td class="n" style="color:${r.loM < 0 ? '#b42318' : 'inherit'}">${Math.round(r.loM)}</td><td><b style="color:${r.ok ? '#17794a' : '#b42318'}">${r.ok ? 'Pass' : 'Fail'}</b></td></tr>`).join('')}</tbody></table></div>`;
 }
 function mitDlg() {
-  const root = $('#modalRoot'), o = MITD.opt, res = MITD.res, has_ = S.elements.some(e => e.mit || e.mit_up !== undefined);
-  let cur = res ? res.after : null; if (!cur) { try { cur = mitAssess(); } catch (e) { cur = []; } }
-  const chk = (k, t, d) => `<label class="mitcard ${o[k] ? 'on' : ''}"><input type="checkbox" data-mdk="${k}" ${o[k] ? 'checked' : ''}> <b>${t}</b><div class="small">${d}</div></label>`;
-  const body = `<p class="small">Run the surge events first. This tool then adds the protection that the results call for, sizes it, re-runs every event and shows pass or fail. The devices are drawn on the P&amp;ID and the isometric and you do not need to draw them in the sketch.</p>
-  <h3 style="margin:10px 0 4px">${res ? 'Result with the mitigation in place' : 'Current model'}</h3>${mitDlgRows(cur)}
-  ${res ? `<div class="sec"><h3>What was added</h3><ul class="small">${res.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul>${mitFailing(res.after).length ? '<div class="banner err">Some events still fail. Review the Mitigation tab: try a larger vessel range, slower valve closure, or a pump control change.</div>' : '<div class="banner ok">Every event passes with the devices added.</div>'}</div>` : ''}
-  <h3 style="margin:10px 0 4px">Devices to add (only those the results need are placed)</h3>
-  <div class="mitpick">${chk('prv', 'Spring-loaded relief valve', 'On the pump discharge, between the check valve and the isolation valve. Set near the pipe rating; only simulated in the surge cases.')}${chk('asv', 'Anti-surge air valve', 'Upgrades the air valves already drawn and adds one where the pressure goes lowest. Large inflow, controlled outflow.')}${chk('ves', 'Bladder vessel', 'Added at the pump discharge only if the events still fail. Volume and gas pre-charge are sized.')}</div>`;
-  root.innerHTML = `<div class="modal-bg"><div class="modal" style="width:min(940px,96vw);max-width:none;max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="Add mitigation"><h2>Add mitigation to the P&amp;ID</h2><div>${body}</div><div class="row" style="justify-content:flex-end;margin-top:10px">${has_ ? '<button class="btn" data-mdo="remove">Remove mitigation</button>' : ''}<button class="btn pri" data-mdo="add">Add and check</button><button class="btn" data-mdo="close">Close</button></div></div></div>`;
-  root.querySelectorAll('[data-mdk]').forEach(i => i.onchange = () => { MITD.opt[i.dataset.mdk] = i.checked; i.closest('.mitcard').classList.toggle('on', i.checked); });
-  root.querySelectorAll('[data-mdo]').forEach(b => b.onclick = async () => {
+  const root = $('#modalRoot'), res = MITD.res, has_ = S.elements.some(e => e.mit || e.mit_up !== undefined), man = S.elements.filter(e => e.manual);
+  let cur = null; try { cur = mitAssess(); } catch (e) { cur = []; } MITD.res = null;
+  const bad = mitFailing(cur), worst = bad.length ? bad.map(r => r.worst).filter(Boolean).sort((x, y) => x.pmin - y.pmin)[0] : null;
+  const btn = (t, d, why) => `<button class="mitcard" data-mdo="ins:${t}" style="text-align:left;cursor:pointer"><b>${d}</b><div class="small">${why}</div><div class="small" style="color:#2563eb;margin-top:4px">Select, then click the pipe on the P&amp;ID where it goes</div></button>`;
+  const body = `<p class="small">Run the surge events first. The results below show which events pass or fail with what is in the model now. <b>Nothing is added for you</b>: choose the device, close this window, click the pipe where you want it, enter its data and press OK. It is installed vertically like an air valve, joins the model, shows on the isometric, and the events are re-run.</p>
+  <h3 style="margin:10px 0 4px">Current model</h3>${mitDlgRows(cur)}
+  ${bad.length ? `<div class="banner err">${bad.length} event(s) fail.${worst ? ` The lowest pressure is on <b>${esc(worst.id)}</b> (${(worst.pmin / 9.81).toFixed(1)} m), a candidate place for an anti-surge air valve.` : ''} Surge pressures above the rating are usually handled at the pump discharge (relief valve or vessel).</div>` : '<div class="banner ok">Every event passes with the devices in the model.</div>'}
+  <h3 style="margin:10px 0 4px">Choose a device to insert</h3>
+  <div class="mitpick">${btn('relief_valve', 'Spring-loaded relief valve', 'Limits high surge pressure. Normally on the pump discharge, between the check valve and the isolation valve.')}${btn('air_valve', 'Anti-surge air valve', 'Admits air at low pressure and vents it slowly. Place at high points and where the pressure goes lowest.')}${btn('bladder_vessel', 'Bladder vessel', 'Absorbs and returns water as the pressure changes. Normally at the pump discharge.')}</div>
+  ${man.length ? `<p class="small">Inserted by you: ${man.map(e => `<b>${esc(e.id)}</b>`).join(', ')}. Select one and press Delete to remove it.</p>` : ''}`;
+  root.innerHTML = `<div class="modal-bg"><div class="modal" style="width:min(940px,96vw);max-width:none;max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="Add mitigation"><h2>Add mitigation to the P&amp;ID</h2><div>${body}</div><div class="row" style="justify-content:flex-end;margin-top:10px">${has_ ? '<button class="btn" data-mdo="remove">Remove auto-placed devices</button>' : ''}<button class="btn" data-mdo="close">Close</button></div></div></div>`;
+  root.querySelectorAll('[data-mdo]').forEach(b => b.onclick = () => {
     const a = b.dataset.mdo;
     if (a === 'close') { root.innerHTML = ''; return; }
-    if (a === 'remove') { const n = mitRemoveAll(); MITD.res = null; MIT.sizing = null; MIT.vsizing = null; touch(); toast(n ? 'Mitigation devices removed from the P&ID.' : 'Nothing to remove.'); mitDlg(); return; }
-    if (a === 'add') { await withBusy('Placing, sizing and re-running every surge event…', async () => { await new Promise(r => setTimeout(r, 30)); MITD.res = mitPlace(MITD.opt); MIT.sizing = null; MIT.vsizing = null; touch(); }); mitDlg(); }
+    if (a === 'remove') { const n = mitRemoveAll(); MIT.sizing = null; MIT.vsizing = null; touch(); toast(n ? 'Auto-placed devices removed.' : 'Nothing to remove.'); mitDlg(); return; }
+    if (a.startsWith('ins:')) { root.innerHTML = ''; insStart(a.slice(4)); }
   });
 }
+
+/* ================= manual insertion of the mitigation devices + Delete key ================= */
+const INS_NAMES = { relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel' };
+function updateInsBar() {
+  const bar = $('#insBar'); if (!bar) return;
+  if (view.dtab !== 'pid') view.ins = null;
+  bar.hidden = view.dtab !== 'pid';
+  bar.querySelectorAll('[data-ins]').forEach(b => { b.classList.toggle('on', view.ins === b.dataset.ins); b.onclick = () => insStart(view.ins === b.dataset.ins ? null : b.dataset.ins); });
+  const st = $('#drStage'); if (st) st.classList.toggle('inserting', !!view.ins);
+}
+function insStart(type) {
+  if (type && view.dtab !== 'pid') { const t = document.querySelector('.dtab[data-d=pid]'); if (t) t.click(); }
+  view.ins = type; updateInsBar();
+  if (type) toast(`${INS_NAMES[type]}: now click the pipe on the P&ID where it goes (Esc to cancel).`);
+}
+function insClick(ev) {
+  if (!view.ins || view.dtab !== 'pid') return false;
+  const g = ev.target.closest('[data-id]'), l = g && S.lines.find(x => x.id === g.dataset.id);
+  if (!l) { toast('Click on a pipe (a line) to place the ' + INS_NAMES[view.ins].toLowerCase() + ', or press Esc to cancel.'); return true; }
+  let f = .5;
+  try {
+    const sv = $('#drStage').querySelector('svg'), m = sv.getScreenCTM(), pt = sv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(m.inverse());
+    const r = computeLayout(view.layoutMode).routes[l.id]; let tot = 0, bestD = 1e18, bestS = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      const a = r[i], b = r[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, len = Math.sqrt(L2), t = L2 ? Math.max(0, Math.min(1, ((q.x - a[0]) * dx + (q.y - a[1]) * dy) / L2)) : 0, d = Math.hypot(q.x - (a[0] + dx * t), q.y - (a[1] + dy * t));
+      if (d < bestD) { bestD = d; bestS = tot + len * t; } tot += len;
+    }
+    if (tot > 0) f = Math.min(.9, Math.max(.1, bestS / tot));
+  } catch (e) { f = .5; }
+  insDlg(view.ins, l, f); return true;
+}
+async function insDlg(type, l, f) {
+  const mainDn = num(lget(l, 'dn')) || 100, pn = num(lget(l, 'pressure_class')) || 16, nm = INS_NAMES[type];
+  const fld = (k, lab, v, unit, hint) => `<div class="fld"><label>${lab}${unit ? ' (' + unit + ')' : ''}</label><input data-mf="${k}" value="${esc(v)}">${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+  let body = `<p class="small">On <b class="mono">${esc(l.id)}</b> (${esc(l.from)} → ${esc(l.to)}), about ${Math.round(f * 100)}% along the pipe. A tee is added and the device is installed vertically above the pipe, like an air valve.</p>`;
+  if (type === 'relief_valve') {
+    const dn = mitDnFor(mainDn * .5, [50, 80, 100, 150, 200]);
+    body += fld('dn', 'Valve size DN', dn, 'mm') + fld('set_kpa', 'Set (opening) pressure', Math.round(.9 * pn * 100 / 10) * 10, 'kPa g', 'About 90% of the pipe rating') + fld('relief_dn_mm', 'Relief orifice diameter', 50, 'mm', 'Larger passes more flow: the surge check below tells you if it is enough') + fld('pressure_class', 'Pressure class PN', pn);
+  } else if (type === 'air_valve') {
+    const dn = mitDnFor(mainDn * .5, [50, 80, 100, 150]);
+    body += fld('dn', 'Valve size DN', dn, 'mm') + fld('air_in_mm', 'Air inflow orifice', Math.round(dn * .8), 'mm', 'Large: lets air in fast when the line drains or the pressure drops') + fld('air_out_mm', 'Air outflow orifice', 10, 'mm', 'Small: lets air out slowly so the water column does not slam') + fld('pressure_class', 'Pressure class PN', pn);
+  } else {
+    body += fld('vessel_vol_m3', 'Vessel total volume', 2, 'm³', 'Use the Mitigation tab sizing as a guide') + fld('precharge_kpa', 'Gas pre-charge', 300, 'kPa g', 'Normally just under the lowest steady pressure at the vessel') + fld('dn', 'Connection DN', mitDnFor(mainDn * .6, [50, 80, 100, 150, 200]), 'mm') + fld('pressure_class', 'Pressure class PN', pn);
+  }
+  const r = await modal('Insert ' + nm.toLowerCase(), body, [{ label: 'OK, insert', value: 'ok', pri: true }, { label: 'Cancel', value: 'no' }]);
+  if (r.value !== 'ok') return;
+  const I = r.inputs, over = { manual: true }; Object.keys(I).forEach(k => { const v = String(I[k]).trim(); if (v !== '' && !isNaN(+v)) over[k] = +v; });
+  const e = mitAddBranch(l.id, type, f, over); if (!e) { toast('Could not insert on this line.'); return; }
+  delete e.mit; e.manual = true; if (type === 'air_valve') e.style = 'anti_surge'; if (type === 'relief_valve') e.style = 'spring_loaded';
+  view.ins = null; MIT.sizing = null; MIT.vsizing = null; touch(); select(e.id); updateInsBar();
+  let msg = `${e.id} inserted on ${l.id}. It is now in the model and shows on the isometric.`;
+  await withBusy('Re-running the surge events with the new device…', async () => {
+    await new Promise(q => setTimeout(q, 30));
+    try { const rows = mitAssess(), bad = mitFailing(rows); msg += bad.length ? ` Surge check: ${bad.length} event(s) still fail.` : ' Surge check: every event passes.'; } catch (x) { }
+  });
+  toast(msg);
+}
+function delElSmart(id) {
+  const e = E(id); if (!e) return false;
+  const li = ins(id), lo = outs(id);
+  if (li.length === 1 && !lo.length && E(li[0].from) && E(li[0].from).type === 'tee') { mitRemoveEl(e); }   // a branch device: remove it and close up the tee
+  else if (li.length === 1 && lo.length === 1) { const a = li[0], b = lo[0]; if (num(a.length_m) > 0 && num(b.length_m) > 0) a.length_m = +(a.length_m + b.length_m).toFixed(1); a.to = b.to; S.lines = S.lines.filter(x => x !== b); S.elements = S.elements.filter(x => x !== e); }   // in-line item: the pipe stays continuous
+  else delEl(id);
+  if (view.sel === id) view.sel = null; return true;
+}
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && view.ins) { insStart(null); return; }
+  if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const t = ev.target, typing = /^(input|textarea|select)$/i.test(t.tagName || '') || t.isContentEditable;
+  if (typing || $('#modalRoot').innerHTML.trim() || !['pid', 'iso'].includes(view.dtab) || !view.sel) return;
+  const id = view.sel;
+  if (E(id)) { ev.preventDefault(); delElSmart(id); touch(); renderSide(); toast(`${id} deleted (Ctrl+Z brings it back).`); }
+  else if (S.lines.some(l => l.id === id)) { ev.preventDefault(); S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); toast(`Line ${id} deleted (Ctrl+Z brings it back).`); }
+});
