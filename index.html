@@ -6,12 +6,11 @@
 <title>Sketch to P&ID Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-08o</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-09b</span></div>
     <ol class="steps" id="steps" aria-label="Workflow"></ol>
     <div class="actions">
       <button class="btn pri" id="btnRecognise" title="Read the sketch with Claude and build a draft P&amp;ID">Recognise sketch</button>
@@ -56,6 +55,8 @@
       <section class="panel" id="drawPanel" aria-label="Drawing">
         <div class="ph">
           <div class="dtabs" role="tablist">
+            <button role="tab" class="dtab" data-d="info">General instructions</button>
+            <button role="tab" class="dtab" data-d="sys">System information</button>
             <button role="tab" class="dtab on" data-d="pid">P&amp;ID</button>
             <button role="tab" class="dtab" data-d="iso">Isometric check view</button>
             <button role="tab" class="dtab" data-d="hyd">Hydraulics</button>
@@ -75,11 +76,12 @@
             <label class="chk" id="lblSpoolSec" title="Outline the spool sections on the P&amp;ID"><input type="checkbox" id="chkSpool"> Spool sections</label>
             <span class="zoom"><button class="btn sm" id="drZm" aria-label="Zoom out">−</button><button class="btn sm" id="drFit">Fit</button><button class="btn sm" id="drZp" aria-label="Zoom in">+</button></span>
             <span class="markbar"><button class="btn sm" id="btnSec" aria-pressed="false" title="Select a run of pipe (click the first line, then the last) to change its material, PN or installation in one go">Select section</button><button class="btn sm" id="btnMark" aria-pressed="false" title="Draw corrections on the drawing with the pen">Mark up</button><span id="markTools" hidden><button class="btn sm on" id="mkPen">Pen</button><button class="btn sm" id="mkErase">Eraser</button><button class="btn sm" id="mkUndo" title="Undo the last pen mark or change (Ctrl+Z)">Undo</button><button class="btn sm" id="mkRedo">Redo</button><button class="btn sm" id="mkClear">Clear marks</button><button class="btn sm pri" id="mkApply" title="The AI reads your red corrections and proposes changes you can accept">Apply corrections</button></span></span>
+            <button class="btn sm" id="btnMit" hidden title="After the surge analysis: add and size the relief valve, anti-surge air valve and bladder vessel, then check them">Add mitigation</button>
             <button class="btn sm" id="btnExpand" title="Give the drawing the whole left column">Full height</button>
             <button class="btn sm" id="btnSvg">Download SVG</button>
           </div>
         </div>
-        <div class="viewer paper" id="drViewer"><div class="stage" id="drStage"></div><div class="pane" id="hydPane" hidden></div><div class="pane" id="spoolPane" hidden></div><div class="pane" id="pumpPane" hidden></div><div class="pane" id="npshPane" hidden></div><div class="pane" id="mitPane" hidden></div></div>
+        <div class="viewer paper" id="drViewer"><div class="stage" id="drStage"></div><div class="pane" id="infoPane" hidden></div><div class="pane" id="sysPane" hidden></div><div class="pane" id="hydPane" hidden></div><div class="pane" id="spoolPane" hidden></div><div class="pane" id="pumpPane" hidden></div><div class="pane" id="npshPane" hidden></div><div class="pane" id="mitPane" hidden></div></div>
       </section>
     </div>
 
@@ -104,7 +106,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-(function(){var v="20261208o",f=["legend", "data", "model", "layout", "render", "hydro", "hydui", "mitigation", "spool", "pump", "ai", "app"],b="";
+(function(){var v="20261209b",f=["legend", "data", "model", "npshbasis", "sysinfo", "layout", "render", "hydro", "hydui", "mitigation", "spool", "pump", "ai", "app"],b="";
 try{var x=new XMLHttpRequest();x.open("GET","legend.js?v="+v,false);x.send();if(x.status!==200||/^\s*<!doctype|^\s*<html/i.test(x.responseText))b="js/";}catch(e){b="js/";}
 document.write('<link rel="stylesheet" href="'+(b?"css/":"")+'style.css?v='+v+'">');
 f.forEach(function(n){document.write('<script src="'+b+n+'.js?v='+v+'"><\/script>');});})();

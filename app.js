@@ -210,7 +210,7 @@ async function clearSketch() {
   if (!r.value) return;
   setMode('pen', false);
   view.base = null; view.ink = null; view.imgW = view.imgH = 0;
-  if (r.inputs.wipe) { const k = [S.project, S.fluids, S.defaults, S.custom]; S = newState(); [S.project, S.fluids, S.defaults, S.custom] = k; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; autosave(); }
+  if (r.inputs.wipe) { const k = [S.project, S.fluids, S.defaults, S.custom, S.sys]; S = newState(); [S.project, S.fluids, S.defaults, S.custom, S.sys] = k; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; autosave(); }
   else if (S.elements.some(e => has(e.x))) toast('Sketch cleared. The P&ID keeps your sketch layout; choose Auto layout to rearrange it.');
   layoutSketchStage(); refresh({ side: true });
 }
@@ -372,9 +372,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['hyd', 'spool', 'pump', 'npsh', 'mit'].includes(view.dtab);
-  $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit'].includes(view.dtab);
+  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -593,7 +593,8 @@ function liveDrawing() {          // redraw the P&ID while an item is being drag
   const r = renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots });
   r.svg = r.svg.replace(/<\/svg>\s*$/, marksSVG() + '</svg>'); view.drawing = r; st.innerHTML = r.svg; st.style.width = r.w * view.drZoom + 'px';
 }
-function updateResetPos() { const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !(S.elements.some(e => has(e.mx) || has(e.my)) || S.lines.some(l => l.bendAt || l.flip)); }
+function updateMitBtn() { const b = $('#btnMit'); if (b) { b.hidden = !['pid', 'iso'].includes(view.dtab); b.onclick = () => mitDlg(); } }
+function updateResetPos() { updateMitBtn(); const b = $('#btnResetPos'); if (b) b.hidden = view.dtab !== 'pid' || !(S.elements.some(e => has(e.mx) || has(e.my)) || S.lines.some(l => l.bendAt || l.flip)); }
 function bindDrawing() {
   const stg = $('#drStage');
   stg.addEventListener('click', e => { if (view.mark) { e.stopPropagation(); return; } if (view.noClick) { view.noClick = false; e.stopPropagation(); return; } }, true);
@@ -731,13 +732,13 @@ function cropThumb(e, pad = 14) {
   return c;
 }
 function symIcon(type, sz = 30) {   // the drawn symbol as a small inline picture, fitted to its own bounding box
-  let g = '', bx = [-15, -15, 15, 15]; try { g = symbolSVG(TYPES[type] || S.custom[type] ? type : 'custom', 2.2); if (typeof SYMBOX !== 'undefined' && SYMBOX[type]) bx = SYMBOX[type]; if (type === 'air_valve') { g = `<g transform="rotate(-90)">${g}</g>`; bx = [bx[1], -bx[2], bx[3], -bx[0]]; } } catch (e) { g = ''; }
+  let g = '', bx = [-15, -15, 15, 15]; try { g = symbolSVG(TYPES[type] || S.custom[type] || type === 'antisurge_av' ? type : 'custom', 2.2); if (typeof SYMBOX !== 'undefined' && SYMBOX[type]) bx = SYMBOX[type]; if (['air_valve', 'antisurge_av', 'relief_valve', 'bladder_vessel'].includes(type)) { g = `<g transform="rotate(-90)">${g}</g>`; bx = [bx[1], -bx[2], bx[3], -bx[0]]; } } catch (e) { g = ''; }
   const pad = 3, x0 = bx[0] - pad, y0 = bx[1] - pad, w = bx[2] - bx[0] + 2 * pad, h = bx[3] - bx[1] + 2 * pad, k = sz / Math.max(w, h);
   return `<svg class="symico" width="${Math.round(w * k)}" height="${Math.round(h * k)}" viewBox="${x0} ${y0} ${w} ${h}" aria-hidden="true"><g stroke-linecap="round">${g}</g></svg>`;
 }
 function symbolKey() {
-  const ids = [...Object.keys(TYPES), ...Object.keys(S.custom || {})].filter(t => !['custom', 'bend', 'terminal'].includes(t));
-  return `<details class="sec" open><summary><b>Symbol key</b> <span class="hint">what each symbol looks like on the P&amp;ID</span></summary><div class="symkey">${ids.map(t => { const d = TYPES[t] || S.custom[t]; return `<div class="symrow">${symIcon(t, 46)}<span><b>${esc(d.name || t)}</b><br><span class="hint mono">${esc(d.prefix || '')}${d.vc || d.cat ? ' &middot; ' + esc(d.vc || d.cat) : ''}</span></span></div>`; }).join('')}</div></details>`;
+  const ids = [...Object.keys(TYPES), 'antisurge_av', ...Object.keys(S.custom || {})].filter(t => !['custom', 'bend', 'terminal'].includes(t)); const KD = { antisurge_av: { name: 'Anti-surge air valve (added by the Mitigation tool)', prefix: 'AV', vc: 'valve' } };
+  return `<details class="sec" open><summary><b>Symbol key</b> <span class="hint">what each symbol looks like on the P&amp;ID</span></summary><div class="symkey">${ids.map(t => { const d = TYPES[t] || KD[t] || S.custom[t]; return `<div class="symrow">${symIcon(t, 46)}<span><b>${esc(d.name || t)}</b><br><span class="hint mono">${esc(d.prefix || '')}${d.vc || d.cat ? ' &middot; ' + esc(d.vc || d.cat) : ''}</span></span></div>`; }).join('')}</div></details>`;
 }
 function tabSymbols() {
   const unk = unknowns(), low = lowConf();
@@ -970,8 +971,8 @@ function repairTopology(j) {
   return { ...j, elements: els, lines };
 }
 function applyRecognition(j) {
-  const keepP = S.project, keepF = S.fluids, keepD = S.defaults, keepC = S.custom;
-  S = newState(); S.project = keepP; S.fluids = keepF; S.defaults = keepD; S.custom = keepC;
+  const keepP = S.project, keepF = S.fluids, keepD = S.defaults, keepC = S.custom, keepS = S.sys;
+  S = newState(); S.project = keepP; S.fluids = keepF; S.defaults = keepD; S.custom = keepC; S.sys = keepS || {};
   const map = [];
   (j.elements || []).forEach(x => {
     let type = x.type, conf = typeof x.confidence === 'number' ? x.confidence : .5;
@@ -1023,7 +1024,7 @@ async function aiReview() {
     const els = S.elements.map(e => { const o = { ...e }; ['x', 'y', 'w', 'h', 'conf', 'history', 'question'].forEach(k => delete o[k]); return o; });
     const lines = S.lines.map(l => { const o = { id: l.id, from: l.from, to: l.to }; LINE_REQ.concat(['id_mm', 'uv_protection']).forEach(a => { const v = lget(l, a); if (has(v)) o[a] = v; }); const fl = fluidOf(l); if (fl) o.fluid_detail = { name: fl.name, salinity: fl.salinity, temp_c: fl.temp_c }; return o; });
     const rule_findings = view.findings.filter(f => f.sev !== 'QUESTION').slice(0, 40).map(f => ({ sev: f.sev, target: f.target, msg: f.msg }));
-    const r = await AI.json(reviewPrompt({ project: S.project, elements: els, lines, rule_findings }));
+    const r = await AI.json(reviewPrompt({ project: S.project, system_information: sysSummary(), elements: els, lines, rule_findings }));
     r.stamp = stamp(); view.aiReview = r; view.tab = 'checks'; refresh({ side: true });
   });
 }

@@ -313,7 +313,7 @@ function hydPane() {
     h += `<div class="kpis">`;
     const kpi = (l, v, s, c) => `<div class="kpi ${c || ''}"><div class="kl">${esc(l)}</div><div class="kv">${v}</div><div class="ks">${s || ''}</div></div>`;
     const maxV = Math.max(...st.pipes.map(x => Math.abs(x.V))), mp = st.pipes.reduce((a, b) => Math.abs(b.V) > Math.abs(a.V) ? b : a);
-    if (r.tr) h += kpi('Max pressure', `${hydFmt(r.gmax.v)} <small>kPa</small>`, `${r.gmax.id} · ${hydFmt(r.gmax.x)} m · t = ${hydFmt(r.gmax.t, 1)} s`, cnt('ERROR') ? 'bad' : '') + kpi('Min pressure', `${hydFmt(r.gmin.v)} <small>kPa</small>`, `${r.gmin.id} · ${hydFmt(r.gmin.x)} m · t = ${hydFmt(r.gmin.t, 1)} s`, r.gmin.v < -50 ? 'bad' : '');
+    if (r.tr) h += kpi('Max pressure', `${hydFmt(r.gmax.v / (9.81 * sysFluidInfo().sg), 1)} <small>m H2O</small>`, `${Math.round(r.gmax.v)} kPa · ${r.gmax.id} · ${hydFmt(r.gmax.x)} m · t = ${hydFmt(r.gmax.t, 1)} s`, cnt('ERROR') ? 'bad' : '') + kpi('Min pressure', `${hydFmt(r.gmin.v / (9.81 * sysFluidInfo().sg), 1)} <small>m H2O</small>`, `${Math.round(r.gmin.v)} kPa · ${r.gmin.id} · ${hydFmt(r.gmin.x)} m · t = ${hydFmt(r.gmin.t, 1)} s`, r.gmin.v < -50 ? 'bad' : '');
     h += kpi('Max velocity', `${maxV.toFixed(2)} <small>m/s</small>`, mp.id, maxV > REF.criteria.vMax ? 'warn' : '');
     st.elems.forEach(x => { h += kpi(x.id + ' duty point', `${x.Q.toFixed(1)} <small>L/s</small>`, `${x.H.toFixed(1)} m · ${x.P.toFixed(1)} kW`, Math.abs(x.Q / (x.el.Qd * 1000) - 1) > .1 ? 'warn' : ''); });
     h += `</div>`;

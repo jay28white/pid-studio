@@ -6,11 +6,10 @@ const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 /* orientation of a symbol: the air valve always points up; the scour valve keeps its discharge arrow pointing down */
 function symRot(type, ang) {
   if (type === 'air_valve') return ' rotate(-90)';
-  if (type === 'relief_valve') return ' rotate(90)';
   if (type === 'scour_valve') { const cs = Math.cos(ang * Math.PI / 180); return cs < -.5 ? ' scale(-1,1)' : ` rotate(${ang})`; }
   return ` rotate(${ang})`;
 }
-const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, relief_valve: 9, terminal: 8 };
+const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, relief_valve: 9, bladder_vessel: 9, terminal: 8 };
 const SEV_COL = { ERROR: '#d62728', WARN: '#e69500' };
 
 /* ---------- watermark: this tool never produces a final model ---------- */
@@ -41,7 +40,10 @@ function symbolSVG(t, sw = 2) {
     // scour valve (engineer's drawing): two flanges "I--I" in line with the pipe, one diagonal line off the body to a small discharge arrow.
     case 'scour_valve': return `<path d="M-7 0 L7 0 M-7 -8 L-7 8 M7 -8 L7 8" fill="none" stroke="${INK}" stroke-width="${sw}"/>` + ln(0, 0, 5, 6.4) + `<polygon points="9.4,11.8 2.7,8.3 7.3,4.5" fill="${INK}"/>`;
     // spring-loaded pressure relief valve: flange bar on the branch, spring (zig-zag) stem, closing disc and a discharge arrow.
-    case 'relief_valve': return `<path d="M-8 0 L8 0 M-8 -4 L-8 4 M8 -4 L8 4" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 0 L0 3 L-4 5.5 L4 9 L-4 12.5 L4 16 L0 18.5 L0 20 M-6 20 L6 20" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 20 L0 26" stroke="${INK}" stroke-width="${sw}"/><polygon points="-3.5,24 3.5,24 0,30" fill="${INK}"/>`;
+    case 'relief_valve': return `<path d="M-9 -9 L-9 9 M9 -9 L9 9 M9 0 L12 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="-9,-8 0,0 -9,8" ${k}/><polygon points="9,-8 0,0 9,8" ${k}/><path d="M12 0 L14 0 L16 -5 L20 5 L24 -5 L28 5 L32 -5 L34 0 L36 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="36,-9 36,9 50,0" ${k}/><path d="M50 0 L56 0 M56 -5 L62 5 M62 -5 L56 5" fill="none" stroke="${INK}" stroke-width="${sw}"/>`;
+    case 'relief_valve_old': return `<path d="M-8 0 L8 0 M-8 -4 L-8 4 M8 -4 L8 4" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 0 L0 3 L-4 5.5 L4 9 L-4 12.5 L4 16 L0 18.5 L0 20 M-6 20 L6 20" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M0 20 L0 26" stroke="${INK}" stroke-width="${sw}"/><polygon points="-3.5,24 3.5,24 0,30" fill="${INK}"/>`;
+    case 'antisurge_av': return `<path d="M-9 -9 L-9 9 M9 -9 L9 9 M9 0 L14 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><polygon points="-9,-8 0,0 -9,8" ${k}/><polygon points="9,-8 0,0 9,8" ${k}/><rect x="14" y="-10" width="26" height="20" ${k}/><path d="M20 -10 L20 10" fill="none" stroke="${INK}" stroke-width="${sw * .5}"/>`;
+    case 'bladder_vessel': return `<path d="M-9 -8 L-9 8 M-9 0 L4 0" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M4 -3 L12 -11 L26 -12 Q31 -4 28 0 Q25 4 28 12 L12 11 L4 3 Z" fill="#cfe0fb" stroke="none"/><path d="M4 -3 L12 -11 L36 -12 Q46 -12 46 0 Q46 12 36 12 L12 11 L4 3 Z" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M26 -12 Q31 -4 28 0 Q25 4 28 12" fill="none" stroke="${INK}" stroke-width="${sw * .7}"/><circle cx="38" cy="0" r="2.2" fill="${INK}"/>`;
     case 'terminal': return `<circle r="7" ${k}/><polygon points="-3,-4 4,0 -3,4" fill="${INK}"/>`;
     // T-piece: run with a flange bar at each end and the branch stub with its own bar
     case 'tee': return `<path d="M-11 0 L11 0 M0 0 L0 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-11 -5 L-11 5 M11 -5 L11 5 M-5 -11 L5 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/>`;
@@ -99,7 +101,7 @@ function mkPlacer() {
 /* a label box centred at c, rotated by a (rad), text w x h */
 const lbox = (c, a, w, h) => ({ c, hw: w / 2 + 1, hh: h / 2 + 1, a });
 /* local symbol boxes [x0,y0,x1,y1] in symbol space, rotated by the symbol's own orientation */
-const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 32, 11], scour_valve: [-9, -9, 11, 14], relief_valve: [-9, -2, 9, 32], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
+const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 40, 11], antisurge_av: [-10, -11, 40, 11], bladder_vessel: [-10, -13, 48, 13], scour_valve: [-9, -9, 11, 14], relief_valve: [-10, -10, 63, 10], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
 function symAABB(type, p, angDeg) {
   const b = SYMBOX[type] || [-15, -11, 15, 11], a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [p[0] + x * c - y * s, p[1] + x * s + y * c]);
@@ -240,7 +242,7 @@ function renderPID(opts = {}) {
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
       const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });
       const seen = new Set(); pd.forEach(q => { const k = q.join(','); if (seen.has(k)) return; seen.add(k); const c = [p[0] + q[0] * 10, p[1] + q[1] * 10], nn = [-q[1], q[0]]; s.push(`<line x1="${c[0] + nn[0] * 5.5}" y1="${c[1] + nn[1] * 5.5}" x2="${c[0] - nn[0] * 5.5}" y2="${c[1] - nn[1] * 5.5}" stroke="${INK}" stroke-width="2"/>`); });
-    } else if (e.type !== 'bend') s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? (e.type === 'air_valve' ? ` rotate(${ang})` : symRot(e.type, ang)) : ''}">${symbolSVG(TYPES[e.type] ? e.type : 'custom')}</g>`);
+    } else if (e.type !== 'bend') s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? (['air_valve', 'relief_valve', 'bladder_vessel'].includes(e.type) ? ` rotate(${ang})` : symRot(e.type, ang)) : ''}">${symbolSVG(e.type === 'air_valve' && e.style === 'anti_surge' ? 'antisurge_av' : TYPES[e.type] ? e.type : 'custom')}</g>`);
     const [i1, i2] = elInfo(e);
     {
       const rows = [{ t: e.id, fs: 11, b: true, col: INK }]; if (i1) rows.push({ t: i1, fs: 9, b: false, col: '#333' }); if (i2) rows.push({ t: i2, fs: 9, b: false, col: GREY });

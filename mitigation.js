@@ -20,11 +20,15 @@ function hydVesselNodes(net) {   // junctions a vessel can be connected to (tees
   return res.sort((a, b) => (E(a).type === 'tee' ? 0 : 1) - (E(b).type === 'tee' ? 0 : 1)).map(id => ({ id, type: E(id).type, z: elevOf(E(id)) }));
 }
 function mitVesselCfg(net, H, VtOver) {
-  const m = mitData(); if (!m.vOn && !VtOver) return null;
+  const m = mitData(), bv = mitVesselEl(net), bvOn = !!bv && m.bvOff !== true; if (!m.vOn && !VtOver && !bvOn) return null;
   const nodes = hydVesselNodes(net); if (!nodes.length) return null;
-  const v = m.v, id = nodes.some(x => x.id === v.node) ? v.node : nodes[0].id, z = elevOf(E(id)), Hss = H && H[id] !== undefined ? H[id] : z, popAbs = (Hss - z) * 9.81 + 101.325;
-  const manual = v.pre_kpa !== '' && v.pre_kpa !== null && v.pre_kpa !== undefined && isFinite(+v.pre_kpa), pre = manual ? +v.pre_kpa : Math.max(0, (num(v.frac) ?? .85) * popAbs - 101.325);
-  return { node: id, z, Vt: VtOver || num(v.Vt) || 1, preKPa: pre, n: num(v.n) || 1.2, popKPa: popAbs - 101.325 };
+  const v = m.v, id = bvOn && nodes.some(x => x.id === bv.node) ? bv.node : (nodes.some(x => x.id === v.node) ? v.node : nodes[0].id), z = elevOf(E(id)), Hss = H && H[id] !== undefined ? H[id] : z, popAbs = (Hss - z) * 9.81 + 101.325;
+  const pk = bvOn ? num(bv.e.precharge_kpa) : (v.pre_kpa !== '' && v.pre_kpa !== null && v.pre_kpa !== undefined && isFinite(+v.pre_kpa) ? +v.pre_kpa : null), manual = pk !== null, pre = manual ? pk : Math.max(0, (num(v.frac) ?? .85) * popAbs - 101.325);
+  return { node: id, z, Vt: VtOver || (bvOn ? num(bv.e.vessel_vol_m3) : null) || num(v.Vt) || 1, preKPa: pre, n: num(v.n) || 1.2, popKPa: popAbs - 101.325 };
+}
+function mitVesselEl(net) {   // a bladder vessel drawn on the P&ID (added by the Mitigation tool): the tee its branch line leaves from
+  const e = S.elements.find(x => x.type === 'bladder_vessel'); if (!e) return null; const l = S.lines.find(x => x.from === e.id || x.to === e.id); if (!l) return null; const nid = l.from === e.id ? l.to : l.from;
+  return net.node[nid] && net.node[nid].kind === 'free' ? { e, node: nid } : null;
 }
 function mitKind() { const k = HYD.p.scenario; return k === 'steady' ? 'trip' : k; }
 function mitLimits(pr) { const m = mitData().lim; return { hi: pr.rating * (m.pmaxMode === 'surge' ? pr.surge : 1), lo: num(m.pmin) ?? -80 }; }
@@ -205,4 +209,124 @@ function mitHoverBind() {
     tip.innerHTML = `<b>${q.x.toFixed(0)} m</b> on ${esc(best.g.p.id)}<table><tr><td>Ground</td><td class="n">${q.z.toFixed(1)} m</td></tr><tr><td>Rating limit</td><td class="n">${((q.hr - q.z) * best.g.p.rho * G / 1000).toFixed(0)} kPa</td></tr><tr><td>No mitigation max / min</td><td class="n">${k(q.bx)} / ${k(q.bn)} kPa</td></tr>${cd.active ? `<tr><td style="color:#1f4fd8">With mitigation max / min</td><td class="n">${k(q.mx)} / ${k(q.mn)} kPa</td></tr>` : ''}</table>`; tip.hidden = false;
     const tw = tip.offsetWidth, left = (ev.clientX - r.left) + 16 + tw > r.width ? (ev.clientX - r.left) - tw - 16 : (ev.clientX - r.left) + 16; tip.style.left = left + 'px'; tip.style.top = Math.max(0, Math.min(r.height - tip.offsetHeight, (ev.clientY - r.top) - 20)) + 'px'; };
   w.onmouseleave = () => { over.innerHTML = ''; tip.hidden = true; };
+}
+
+/* ---------------- add the mitigation devices to the P&ID after the surge analysis ----------------
+   The user does not draw these: the tool places them on the pump discharge (relief valve, vessel) and at the low-pressure point (anti-surge air valve),
+   sizes them with the surge model, re-runs every event and reports pass or fail. They are drawn on the P&ID and the isometric like any other item. */
+const MITK = ['trip', 'valve', 'slam', 'start'], MITN = { trip: 'Pump trip', valve: 'Valve closure', slam: 'Check valve slam', start: 'Pump start' };
+const MITD = { opt: { prv: true, asv: true, ves: true }, res: null, busy: false };
+
+function mitAssess() {
+  return MITK.map(k => {
+    const r = hydRun(k, { noBase: true, noKeep: true });
+    if (r.error) return { k, err: r.error };
+    const e = mitEval(r.tr), worst = r.tr.pipes.reduce((a, p) => (!a || p.pmin < a.pmin) ? p : a, null);
+    return { k, ...e, worst, rvs: r.tr.rvs || [], tr: r.tr };
+  });
+}
+const mitFailing = rows => rows.filter(r => !r.err && !r.ok);
+function mitIsMit(e) { return e && (e.mit || e.mit_up !== undefined); }
+function mitDischarge() {
+  const pump = S.elements.find(e => e.type === 'pump' && outs(e.id).length); if (!pump) return null;
+  let l = outs(pump.id)[0], nrv = null, g = 0;
+  while (l && g++ < 6) { const e = E(l.to); if (!e) break; if (e.type === 'check_valve') { nrv = e; break; } if (['isolation_valve', 'flowmeter', 'control_valve'].includes(e.type) && outs(e.id)[0]) l = outs(e.id)[0]; else break; }
+  return { pump, nrv, line: nrv && outs(nrv.id)[0] ? outs(nrv.id)[0] : outs(pump.id)[0] };
+}
+function mitRename(e, base) {
+  let n = 101; while (E(base + '-' + n) && E(base + '-' + n) !== e) n++; const nid = base + '-' + n;
+  S.lines.forEach(l => { if (l.from === e.id) l.from = nid; if (l.to === e.id) l.to = nid; }); e.id = nid; return nid;
+}
+function mitDnFor(d, list) { return list.find(x => x >= d) || list[list.length - 1]; }
+function mitAddBranch(lid, type, frac, over) {
+  const parent = S.lines.find(l => l.id === lid); if (!parent) return null;
+  const e = addBranchOnLine(lid, type, frac); if (!e) return null;
+  e.mit = true; Object.assign(e, over || {});
+  const bl = S.lines.find(l => l.to === e.id), mainDn = num(lget(parent, 'dn')) || 100;
+  if (type === 'bladder_vessel') e.dn = mitDnFor(mainDn * .6, [50, 80, 100, 150, 200]);
+  if (bl) { bl.dn = e.dn || mitDnFor(mainDn * .5, [50, 80, 100, 150]); bl.material = lget(parent, 'material'); bl.pressure_class = lget(parent, 'pressure_class'); bl.length_m = 2; bl.flow_ls = 0; }
+  if (!has(e.pressure_class)) e.pressure_class = lget(parent, 'pressure_class');
+  return e;
+}
+function mitRemoveEl(e) {
+  const bl = S.lines.find(l => l.to === e.id || l.from === e.id), tee = bl && E(bl.from === e.id ? bl.to : bl.from);
+  S.elements = S.elements.filter(x => x !== e); if (bl) S.lines = S.lines.filter(l => l !== bl);
+  if (tee && tee.type === 'tee') {
+    const li = ins(tee.id), lo = outs(tee.id);
+    if (li.length === 1 && lo.length === 1) { const a = li[0], b = lo[0]; if (num(a.length_m) > 0 && num(b.length_m) > 0) a.length_m = +(a.length_m + b.length_m).toFixed(1); a.to = b.to; S.lines = S.lines.filter(l => l !== b); S.elements = S.elements.filter(x => x !== tee); }
+  }
+}
+function mitRemoveAll() {
+  let n = 0;
+  S.elements.filter(e => e.mit).forEach(e => { mitRemoveEl(e); n++; });
+  S.elements.filter(e => e.mit_up !== undefined).forEach(e => { if (e.mit_up === '') delete e.style; else e.style = e.mit_up; delete e.mit_up; n++; });
+  return n;
+}
+function mitPlace(opt) {
+  const m = mitData(), keepAll = m.all, log = [], added = []; m.all = true;
+  try {
+    mitRemoveAll();
+    let rows = mitAssess(), before = rows; const dl = mitDischarge();
+    if (!mitFailing(rows).length) { log.push('Every surge event is within the pipe rating and the minimum pressure limit, so nothing is needed.'); return { before, after: rows, added, log }; }
+    // 1. spring-loaded relief valve between the check valve and the isolation valve
+    if (opt.prv && rows.some(r => !r.err && r.hiM < 0)) {
+      if (!dl) log.push('No pump found: the relief valve was not placed.');
+      else {
+        const e = mitAddBranch(dl.line.id, 'relief_valve', .5, { style: 'spring_loaded' }); mitRename(e, 'PRV');
+        const tee = E(S.lines.find(l => l.to === e.id).from), net = hydBuild(), rate = Math.min(...net.node[tee.id].pipes.map(q => q.p.ratingKPa).filter(v => v > 0));
+        e.set_kpa = Math.round(.9 * rate / 10) * 10; let pick = null;
+        for (const d of [25, 40, 50, 80, 100, 150, 200]) { e.relief_dn_mm = d; e.dn = mitDnFor(d * 1.25, [50, 80, 100, 150, 200, 250]); rows = mitAssess(); if (!rows.some(r => !r.err && r.hiM < 0)) { pick = d; break; } }
+        if (!pick) log.push(`${e.id}: with the largest orifice tried (${e.relief_dn_mm} mm) the relief valve alone does not bring every event under the pipe rating, so the other devices complete the protection.`);
+        added.push(e); log.push(`${e.id} placed between ${dl.nrv ? dl.nrv.id : dl.pump.id} and the next valve: set ${e.set_kpa} kPa (${(e.set_kpa / 9.81).toFixed(0)} m), ${e.relief_dn_mm} mm orifice.`);
+      }
+    }
+    // 2. anti-surge air valves where the pressure goes lowest
+    if (opt.asv && rows.some(r => !r.err && (r.loM < 0 || r.cav))) {
+      S.elements.filter(e => e.type === 'air_valve' && !e.mit).forEach(e => { if (e.style !== 'anti_surge') { e.mit_up = e.style || ''; e.style = 'anti_surge'; } added.push(e); });
+      const mitSeen = {};
+      for (let it = 0; it < 4; it++) {
+        if (S.elements.some(e => e.type === 'air_valve')) { mitSizeAV(); mitApplyAV(); }
+        rows = mitAssess(); if (!rows.some(r => !r.err && (r.loM < 0 || r.cav)) || it === 3) break;
+        const bad = rows.filter(r => !r.err && (r.loM < 0 || r.cav)).map(r => r.worst).filter(Boolean).sort((a, b) => a.pmin - b.pmin)[0]; if (!bad) break;
+        const L = bad.L || 100, frac = Math.min(.85, Math.max(.15, (bad.pminAt || L / 2) / L));
+        if (S.elements.filter(e => e.type === 'air_valve' && e.mit).length >= 3 || (mitSeen[bad.id])) break; mitSeen[bad.id] = 1;
+        const e = mitAddBranch(bad.id, 'air_valve', frac, { style: 'anti_surge', dn: 80 }); if (!e) break; mitRename(e, 'ASV'); added.push(e); log.push(`${e.id} placed on ${bad.id} where the surge minimum is lowest.`);
+      }
+      if (MIT.sizing) MIT.sizing.list.forEach(r => { const e = E(r.id); if (e && r.needed) log.push(`${e.id}: anti-surge air valve, ${e.air_in_mm} mm inflow orifice, ${e.air_out_mm || '-'} mm controlled outflow orifice.`); });
+    }
+    // 3. bladder vessel if events still fail
+    if (opt.ves && mitFailing(rows).length) {
+      const prv = added.find(x => x.type === 'relief_valve'); let hdr = dl ? dl.line : null; if (prv) { const tl = S.lines.find(l => l.to === prv.id); hdr = (tl && outs(tl.from).find(l => l.to !== prv.id)) || hdr; }
+      if (!hdr) log.push('No pump discharge line found: the vessel was not placed.');
+      else {
+        const e = mitAddBranch(hdr.id, 'bladder_vessel', .5, { vessel_vol_m3: 1 }); mitRename(e, 'BV');
+        mitSizeVessel(); const pk = MIT.vsizing && MIT.vsizing.pick;
+        if (pk) { e.vessel_vol_m3 = pk.Vt; e.precharge_kpa = Math.round(pk.pre); added.push(e); log.push(`${e.id} placed on ${hdr.id}: ${e.vessel_vol_m3} m3 total volume, gas pre-charge ${e.precharge_kpa} kPa.`); }
+        else { const id = e.id; mitRemoveEl(e); log.push(`No bladder vessel up to ${MIT_VSIZES[MIT_VSIZES.length - 1]} m3 makes every event pass, so none was added (the remaining failure is not one a vessel cures: see the Mitigation tab).`); }
+      }
+    }
+    return { before, after: mitAssess(), added, log };
+  } finally { m.all = keepAll; }
+}
+function mitDlgRows(rows) {
+  const f = v => (v / 9.81).toFixed(1);
+  return `<div class="tw"><table class="t"><thead><tr><th>Event</th><th>Max pressure</th><th>Margin to rating, kPa</th><th>Min pressure</th><th>Margin to limit, kPa</th><th>Result</th></tr></thead><tbody>${rows.map(r => r.err ? `<tr><td>${MITN[r.k]}</td><td colspan="5" class="muted">${esc(r.err)}</td></tr>` : `<tr><td>${MITN[r.k]}</td><td class="n">${f(r.pmax)} m (${Math.round(r.pmax)} kPa)</td><td class="n" style="color:${r.hiM < 0 ? '#b42318' : 'inherit'}">${Math.round(r.hiM)}</td><td class="n">${f(r.pmin)} m (${Math.round(r.pmin)} kPa)</td><td class="n" style="color:${r.loM < 0 ? '#b42318' : 'inherit'}">${Math.round(r.loM)}</td><td><b style="color:${r.ok ? '#17794a' : '#b42318'}">${r.ok ? 'Pass' : 'Fail'}</b></td></tr>`).join('')}</tbody></table></div>`;
+}
+function mitDlg() {
+  const root = $('#modalRoot'), o = MITD.opt, res = MITD.res, has_ = S.elements.some(e => e.mit || e.mit_up !== undefined);
+  let cur = res ? res.after : null; if (!cur) { try { cur = mitAssess(); } catch (e) { cur = []; } }
+  const chk = (k, t, d) => `<label class="mitcard ${o[k] ? 'on' : ''}"><input type="checkbox" data-mdk="${k}" ${o[k] ? 'checked' : ''}> <b>${t}</b><div class="small">${d}</div></label>`;
+  const body = `<p class="small">Run the surge events first. This tool then adds the protection that the results call for, sizes it, re-runs every event and shows pass or fail. The devices are drawn on the P&amp;ID and the isometric and you do not need to draw them in the sketch.</p>
+  <h3 style="margin:10px 0 4px">${res ? 'Result with the mitigation in place' : 'Current model'}</h3>${mitDlgRows(cur)}
+  ${res ? `<div class="sec"><h3>What was added</h3><ul class="small">${res.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul>${mitFailing(res.after).length ? '<div class="banner err">Some events still fail. Review the Mitigation tab: try a larger vessel range, slower valve closure, or a pump control change.</div>' : '<div class="banner ok">Every event passes with the devices added.</div>'}</div>` : ''}
+  <h3 style="margin:10px 0 4px">Devices to add (only those the results need are placed)</h3>
+  <div class="mitpick">${chk('prv', 'Spring-loaded relief valve', 'On the pump discharge, between the check valve and the isolation valve. Set near the pipe rating; only simulated in the surge cases.')}${chk('asv', 'Anti-surge air valve', 'Upgrades the air valves already drawn and adds one where the pressure goes lowest. Large inflow, controlled outflow.')}${chk('ves', 'Bladder vessel', 'Added at the pump discharge only if the events still fail. Volume and gas pre-charge are sized.')}</div>`;
+  root.innerHTML = `<div class="modal-bg"><div class="modal" style="width:min(940px,96vw);max-width:none;max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="Add mitigation"><h2>Add mitigation to the P&amp;ID</h2><div>${body}</div><div class="row" style="justify-content:flex-end;margin-top:10px">${has_ ? '<button class="btn" data-mdo="remove">Remove mitigation</button>' : ''}<button class="btn pri" data-mdo="add">Add and check</button><button class="btn" data-mdo="close">Close</button></div></div></div>`;
+  root.querySelectorAll('[data-mdk]').forEach(i => i.onchange = () => { MITD.opt[i.dataset.mdk] = i.checked; i.closest('.mitcard').classList.toggle('on', i.checked); });
+  root.querySelectorAll('[data-mdo]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.mdo;
+    if (a === 'close') { root.innerHTML = ''; return; }
+    if (a === 'remove') { const n = mitRemoveAll(); MITD.res = null; MIT.sizing = null; MIT.vsizing = null; touch(); toast(n ? 'Mitigation devices removed from the P&ID.' : 'Nothing to remove.'); mitDlg(); return; }
+    if (a === 'add') { await withBusy('Placing, sizing and re-running every surge event…', async () => { await new Promise(r => setTimeout(r, 30)); MITD.res = mitPlace(MITD.opt); MIT.sizing = null; MIT.vsizing = null; touch(); }); mitDlg(); }
+  });
 }

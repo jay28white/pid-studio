@@ -14,7 +14,7 @@ const TYPES = {
                      styles: ['butterfly', 'gate_resilient_seat', 'knife_gate', 'ball', 'plug', 'other'],
                      req: ['dn', 'style', 'actuation', 'body_material', 'pressure_class', 'vendor'] },
   air_valve:       { name: 'Air valve', prefix: 'AV', cat: 'valve', vc: 'valve', rot: true,
-                     styles: ['single_orifice', 'double_orifice_kinetic', 'triple_function', 'other'],
+                     styles: ['single_orifice', 'double_orifice_kinetic', 'triple_function', 'anti_surge', 'other'],
                      req: ['dn', 'style', 'body_material', 'pressure_class', 'vendor'] },
   scour_valve:     { name: 'Scour valve', prefix: 'SV', cat: 'valve', vc: 'valve', rot: true,
                      styles: ['gate', 'butterfly', 'ball', 'plug', 'other'],
@@ -22,6 +22,7 @@ const TYPES = {
   relief_valve:    { name: 'Pressure relief valve (spring loaded)', prefix: 'PRV', cat: 'valve', vc: 'valve', rot: true,
                      styles: ['spring_loaded', 'pilot_operated', 'other'],
                      req: ['dn', 'style', 'body_material', 'pressure_class'] },
+  bladder_vessel:  { name: 'Bladder surge vessel (gas charged)', prefix: 'BV', cat: 'equipment', rot: true, req: ['pressure_class'] },
   flowmeter:       { name: 'Flowmeter', prefix: 'FT', cat: 'instrument', vc: 'instrument', rot: true,
                      req: ['dn', 'meter_type', 'signal', 'vendor'] },
   tee:             { name: 'T-piece', prefix: 'TE', cat: 'fitting', rot: false, req: [] },
@@ -95,6 +96,8 @@ Object.assign(ATTRS, { air_in_mm: { label: 'Air inflow orifice (mm)', type: 'num
 OPTIONAL.air_valve.push('air_in_mm', 'air_out_mm');
 Object.assign(ATTRS, { set_kpa: { label: 'Set (opening) pressure (kPa g)', type: 'num' }, relief_dn_mm: { label: 'Relief orifice diameter (mm)', type: 'num' } });
 OPTIONAL.relief_valve.push('set_kpa', 'relief_dn_mm');
+Object.assign(ATTRS, { vessel_vol_m3: { label: 'Vessel total volume (m3)', type: 'num' }, precharge_kpa: { label: 'Gas pre-charge (kPa g)', type: 'num' } });
+OPTIONAL.bladder_vessel = ['model', 'elev_m', 'vessel_vol_m3', 'precharge_kpa'];
 OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('k_open'); OPTIONAL.flowmeter.push('k_open');
 OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 
@@ -107,6 +110,8 @@ const REF = {
     brackish_bore:    { name: 'Brackish bore water',      salinity: 'brackish',    solids: 'low',      sg: 1.0 },
     saline_bore:      { name: 'Saline bore water',        salinity: 'saline',      solids: 'low',      sg: 1.0 },
     hypersaline_bore: { name: 'Hypersaline bore water',   salinity: 'hypersaline', solids: 'low',      sg: 1.1 },
+    seawater:         { name: 'Seawater',                 salinity: 'saline',      solids: 'low',      sg: 1.025 },
+    sewer:            { name: 'Sewer / wastewater',       salinity: 'fresh',       solids: 'high',     sg: 1.0 },
     process_water:    { name: 'Process / recycled water', salinity: 'brackish',    solids: 'variable', sg: 1.0 },
     dewatering:       { name: 'Mine dewatering water',    salinity: 'saline',      solids: 'variable', sg: 1.0 },
   },

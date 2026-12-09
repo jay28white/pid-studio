@@ -25,7 +25,7 @@ const KOPEN = { isolation_valve: { butterfly: .4, gate_resilient_seat: .2, knife
 
 function fluidProps(l) {
   const fl = (l && fluidOf(l)) || {}, sg = num(fl.sg) ?? REF.fluidPresets[fl.preset]?.sg ?? 1, T = num(fl.temp_c) ?? 25;
-  const mu = 2.414e-5 * Math.pow(10, 247.8 / (T + 273.15 - 140)) * (1 + 3 * Math.max(0, sg - 1)), rho = 1000 * sg;
+  const rho = 1000 * sg, nuO = num(sysData().nu_mm2s), mu = nuO ? nuO * 1e-6 * rho : 2.414e-5 * Math.pow(10, 247.8 / (T + 273.15 - 140)) * (1 + 3 * Math.max(0, sg - 1));
   return { sg, T, rho, nu: mu / rho, K: 2.2e9 * (1 + .3 * (sg - 1)) };
 }
 function pipeGeom(l) {
@@ -42,7 +42,7 @@ function pipeGeom(l) {
   else { D = dn; e = 3 + dn * .02 * Math.max(pn, 10) / 16; OD = D + 2 * e; }   // GRP sized by internal diameter
   const dT = Math.max(0, fp.T - 20), Ef = (m.fam === 'pe' ? 1 - .012 * dT : m.fam === 'pvc' ? 1 - .006 * dT : 1) * m.E * 1e6;
   if (num(l.id_mm) > 0) D = num(l.id_mm);
-  const Dm = D / 1000, em = e / 1000, a = Math.sqrt((fp.K / fp.rho) / (1 + (fp.K / Ef) * (Dm / em)));
+  const Dm = D / 1000, em = e / 1000, a = Math.sqrt((fp.K / fp.rho) / (1 + (fp.K / Ef) * (Dm / em) / (1 - Math.pow(({ pe: .45, pvc: .38, steel: .3, di: .28, ss: .3 })[m.fam] ?? .3, 2))));
   const eps = (num(l.roughness_mm) ?? m.eps) / 1000;
   const derate = (m.fam === 'pe' || m.fam === 'pvc') ? Math.max(.4, 1 - .0125 * dT) : 1;
   return { dn, mat, pn, D: Dm, e: em, OD: OD / 1000, A: Math.PI * Dm * Dm / 4, eps, E: Ef, a, rho: fp.rho, nu: fp.nu, K: fp.K, T: fp.T, derate, ratingKPa: pn * 100 * derate, surgeFactor: m.surge, fam: m.fam };
@@ -92,7 +92,8 @@ function hydBuild() {
     if (t === 'pump') {
       const Qd = (num(e.duty_flow_ls) || 25) / 1000, Hd = num(e.duty_head_m) || 50;
       if (!has(e.duty_flow_ls) || !has(e.duty_head_m)) assume.push(`${e.id}: no duty point entered, assumed ${Qd * 1000} L/s at ${Hd} m.`);
-      const Hs = num(e.shutoff_head_m) ?? 1.25 * Hd, eta = (num(e.efficiency_pct) ?? 75) / 100;
+      let Hs = num(e.shutoff_head_m) ?? 1.25 * Hd; if (Hs < Hd * 1.02) { assume.push(`CHECK ${e.id}: shut-off head ${Hs} m is not above the duty head ${Hd} m, which gives a flat or impossible curve. The model used ${(1.25 * Hd).toFixed(0)} m (125% of duty head) instead. Correct the pump data, because parallel pumps split flow very unevenly on flat curves.`); Hs = 1.25 * Hd; }
+      const eta = (num(e.efficiency_pct) ?? 75) / 100;
       const rpm = num(e.speed_rpm) ?? 1480, Pk = num(e.power_kw) ?? (1000 * G * Qd * Hd / eta / 1000) * 1.1;
       const I = num(e.inertia_kgm2) ?? 1.5e7 * Math.pow(Pk / Math.pow(rpm, 3), .9556);
       const sp = Math.max(.3, Math.min(1.2, (num(e.speed_pct) || 100) / 100)); if (sp !== 1) assume.push(`${e.id}: running at ${(sp * 100).toFixed(0)}% speed (affinity laws on the curve).`);
@@ -103,8 +104,8 @@ function hydBuild() {
       if (!ins(e.id).length) { o.sump = num(e.suction_level_m) ?? elevOf(e); assume.push(`${e.id}: no suction line: suction head taken as ${o.sump} m RL (set "Suction level" on the pump).`); }
       if (!(outs(e.id).length === 1)) warn.push(`${e.id}: pump must have exactly one discharge line.`);
     }
-    if (t === 'tank') { const role = !ins(e.id).length ? 'src' : 'dst', g = tankGeom(e, role); o.head = g.base + g.init; o.geom = g; o.role = role; }
-    if (t === 'terminal') o.head = elevOf(e);
+    if (t === 'tank') { const role = !ins(e.id).length ? 'src' : 'dst', g = tankGeom(e, role); o.head = g.base + g.init; o.geom = g; o.role = role; if (role === 'dst' && num(sysData().backp_m) !== null) { o.head = elevOf(e) + num(sysData().backp_m); assume.push(`${e.id}: discharge back pressure of ${num(sysData().backp_m)} m H2O from System information is used in place of the tank water level.`); } }
+    if (t === 'terminal') { o.head = elevOf(e); if (num(sysData().backp_m) !== null && !outs(e.id).length) { o.head += num(sysData().backp_m); assume.push(`${e.id}: discharge back pressure of ${num(sysData().backp_m)} m H2O from System information applied at this point.`); } }
     elems[e.id] = o;
   });
   // nodes
@@ -170,10 +171,11 @@ function hydSteady(net, o = {}) {
   links.forEach(l => l.Q = l.k === 'closed' ? 0 : .005);
   const FN = l => {                                              // loss F (head a minus head b) and slope N for link flow Q
     const Q = l.Q;
+    if (l.k === 'pipe' && sysData().method === 'hw') { const p = l.p, C = (REF.materials[lget(p.l, 'material')] || {}).hw || 130, r = 10.67 * p.L / (Math.pow(C, 1.852) * Math.pow(p.D, 4.871)); l.f = 0; l.Re = Math.abs(Q) / p.A * p.D / p.nu; return [r * Q * Math.pow(Math.abs(Q), .852), Math.max(1.852 * r * Math.pow(Math.abs(Q), .852), .05)]; }
     if (l.k === 'pipe') { const p = l.p, Re = Math.abs(Q) / p.A * p.D / p.nu, f = colebrook(Math.max(Re, 1), p.eps / p.D), r = f * p.L / (2 * G * p.D * p.A * p.A); l.f = f; l.Re = Re; return [r * Q * Math.abs(Q), Math.max(2 * r * Math.abs(Q), .5)]; }
     if (l.k === 'minor') return l.closedV ? [RB * Q, RB] : [l.kk * Q * Math.abs(Q), Math.max(2 * l.kk * Math.abs(Q), .05)];
     if (l.k === 'cv') return Q >= 0 ? [l.kk * Q * Q, Math.max(2 * l.kk * Q, .05)] : [RB * Q, RB];
-    if (l.k === 'pump') { const e = l.el; return Q >= 0 ? [-e.Hs + e.kp * Q * Q, Math.max(2 * e.kp * Q, 1)] : [-e.Hs + RB * Q, RB]; }
+    if (l.k === 'pump') { const e = l.el, hs = e.Hs + (o.dH || 0); return Q >= 0 ? [-hs + e.kp * Q * Q, Math.max(2 * e.kp * Q, 1)] : [-hs + RB * Q, RB]; }
     return [RB * Q, RB];
   };
   let it = 0, conv = false;
@@ -443,6 +445,9 @@ function judgeSteady(net, res) {
     if (maxP > p.ratingKPa) F('ERROR', 'PRESSURE-RATING', [r.id], `${r.id}: steady pressure ${maxP.toFixed(0)} kPa exceeds the pipe rating ${p.ratingKPa.toFixed(0)} kPa (PN${p.pn}${p.derate < 1 ? ` derated for ${p.T} °C` : ''}).`);
     if (Math.min(r.pS, r.pT) < -5 && qn > 0.5) F('WARN', 'NEG-PRESSURE', [r.id], `${r.id}: steady pressure below atmospheric (${Math.min(r.pS, r.pT).toFixed(0)} kPa): check suction conditions / vacuum rating.`);
   });
+  const avMin = num(sysData().av_min_m) ?? 5;
+  net.avs.forEach(a => { const H = res.steady.H[a.node]; if (H === undefined) return; const m = H - a.z; if (m < avMin) F('WARN', 'AV-LOW-PRESSURE', [a.id], `${a.id}: steady pressure at the air valve is only ${m.toFixed(1)} m H2O, below the ${avMin} m an air valve needs to seat and release air (it may not open or close properly). Check the profile, the back pressure and the pump head, or move the valve.`); });
+  { const low = res.steady.pipes.filter(r => Math.abs(r.Q) > .5 && Math.min(r.pS, r.pT) / (r.p.rho * G / 1000) < avMin && Math.min(r.pS, r.pT) >= -5).map(r => ({ id: r.id, m: Math.min(r.pS, r.pT) / (r.p.rho * G / 1000) })); if (low.length) F('WARN', 'P-LOW-5M', low.map(x => x.id), `${low.length} line(s) run below ${avMin} m H2O steady pressure: ${low.slice(0, 8).map(x => x.id + ' ' + x.m.toFixed(1) + ' m').join(', ')}${low.length > 8 ? ' and more' : ''}. Air valves on these lines will not work reliably.`); }
   const list = a => a.slice(0, 10).map(x => `${x.id} ${x.V.toFixed(2)}`).join(', ') + (a.length > 10 ? ` and ${a.length - 10} more` : '');
   if (hi.length) F('WARN', 'VELOCITY-HIGH', hi.map(x => x.id), `${hi.length} line(s) above ${vmax} m/s: ${list(hi)} (m/s). Check DN, flow, or the pump duty.`);
   if (lo.length) F('WARN', 'VELOCITY-LOW', lo.map(x => x.id), `${lo.length} line(s) below ${vmin} m/s: ${list(lo)} (m/s).`);
@@ -483,4 +488,39 @@ function hydMainPath(net) {
   const path = []; let cur = start.id, guard = 0;
   while (guard++ < 200) { const o = outs(cur).find(l => toDest(l.to) || (E(l.to) && E(l.to).type === 'tank' && ins(l.to).length)); if (!o) break; path.push(o.id); cur = o.to; if (E(cur) && E(cur).type === 'tank') break; }
   return path;
+}
+
+/* ---------------- design pump head from the discharge back pressure ----------------
+   Works from the discharge end: the back pressure (m H2O) is fixed at the tank / discharge point, the pump curve is shifted until the
+   system passes the design flow, and the head the pump has to add at that flow is the required duty head. */
+function hydDesign() {
+  const sy = sysData(), Qd = num(sy.flow_ls);
+  if (!Qd || Qd <= 0) return { err: 'Enter the design flow (L/s) in System information first.' };
+  const keep = HYD.steadyQ; let out;
+  try {
+    const net = hydBuild();
+    if (!net.pumps.length) return { err: 'There is no pump in the model.' };
+    if (!net.pumps.some(p => p.run)) return { err: 'All pumps are switched off in the Hydraulics tab.' };
+    const run = dH => { const r = hydSteady(net, { dH }); return { r, Q: r.elems.filter(e => e.el.run).reduce((s, e) => s + Math.max(0, e.Q), 0) }; };
+    let lo = -300, hi = 800, a = run(hi);
+    if (a.Q < Qd) return { err: `The system cannot pass ${Qd} L/s even with +800 m of extra head: check pipe sizes, closed valves and levels.` };
+    let m = null;
+    for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; m = run(mid); if (m.Q > Qd) hi = mid; else lo = mid; if (Math.abs(m.Q - Qd) < .002) break; }
+    const r = m.r, Hn = r.H, mOf = (kpa, rho) => kpa / (rho * G / 1000);
+    const pumps = r.elems.filter(e => e.el.run).map(e => ({ id: e.id, Q: e.Q, H: e.H, kW: e.P }));
+    const path = hydMainPath(net).slice().reverse();
+    const rows = path.map(id => { const q = r.pipes.find(x => x.id === id); return q ? { id, Q: q.Q, V: Math.abs(q.V), hf: q.hf, pS: mOf(q.pS, q.p.rho), pT: mOf(q.pT, q.p.rho), z1: q.p.z1, z2: q.p.z2, L: q.p.L } : null; }).filter(Boolean);
+    const fit = Object.values(net.elems).filter(o => o.u && o.type !== 'pump' && o.mode === 'inline').map(o => ({ id: o.id, type: o.type, dH: Hn[o.u] - Hn[o.d] })).filter(x => Math.abs(x.dH) > .005);
+    const avs = net.avs.map(a2 => ({ id: a2.id, z: a2.z, m: Hn[a2.node] - a2.z }));
+    const dest = Object.values(net.elems).find(o => o.type === 'tank' && o.role === 'dst') || Object.values(net.elems).find(o => o.type === 'terminal');
+    const src = pumps.length ? net.pumps[0] : null;
+    const suct = src ? (src.u && Hn[src.u] !== undefined ? Hn[src.u] : null) : null;
+    out = { Qd, pumps, rows, fit, avs, nRun: pumps.length, Hreq: pumps.length ? pumps.reduce((s, p) => s + p.H, 0) / pumps.length : 0, backHead: dest ? dest.head : null, backM: dest ? dest.head - elevOf(dest.e) : null, suctionHead: suct, minM: Math.min(...r.pipes.filter(x => Math.abs(x.Q) > .1).map(x => mOf(Math.min(x.pS, x.pT), x.p.rho))), net, r };
+  } finally { HYD.steadyQ = keep; }
+  return out;
+}
+function hydApplyDesign(d) {
+  if (!d || d.err) return 0; let n = 0;
+  d.pumps.forEach(p => { const e = E(p.id); if (!e) return; e.duty_flow_ls = +p.Q.toFixed(1); e.duty_head_m = +p.H.toFixed(1); const hs = num(e.shutoff_head_m); if (hs === null || hs < 1.1 * p.H) e.shutoff_head_m = +(1.25 * p.H).toFixed(1); n++; });
+  return n;
 }

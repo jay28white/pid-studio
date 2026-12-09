@@ -51,9 +51,9 @@ function pmData() { if (!S.pumpSel) S.pumpSel = pmDefault(); return S.pumpSel; }
 
 /* ---------------- calculation ---------------- */
 function pmFluid(d) {
-  const T = num(d.temp) ?? 25, sg = num(d.sg) ?? 1, rw = 999.97 * (1 - ((T - 3.98) ** 2 * (T + 288.9414)) / (508929.2 * (T + 68.12963))), rho = rw * sg;
+  const si = sysFluidInfo(), T = si.T, sg = si.sg, rw = 999.97 * (1 - ((T - 3.98) ** 2 * (T + 288.9414)) / (508929.2 * (T + 68.12963))), rho = rw * sg;
   const mu = 2.414e-5 * Math.pow(10, 247.8 / (T + 273.15 - 140)) * (1 + 3 * Math.max(0, sg - 1));
-  let nu = mu / rho; const ov = num(d.visc_cst); if (ov > 0) nu = ov * 1e-6;
+  let nu = mu / rho; const ov = num(sysData().nu_mm2s); if (ov > 0) nu = ov * 1e-6;
   return { T, sg, rho, nu, mu: nu * rho };
 }
 function pmSecs(d) {
@@ -305,7 +305,7 @@ function pumpRender() {
     <div class="sec"><h3>Pump selection / performance <span class="hint">identical pumps in parallel, 1 to 6</span></h3>
     <p class="muted small">System curve = static head + pipe friction (Darcy-Weisbach, Colebrook-White, viscosity from the fluid temperature) + fittings. Pump curves are fitted to the table below and combined in parallel (same head, flows add). Draft values: enter the supplier's curve and your real pipework.</p>
     <div class="pmgrid">
-      <fieldset class="inl"><legend>Fluid</legend><div class="hform" style="flex-wrap:wrap;gap:8px"><label>Temperature (&deg;C) ${I('temp', d.temp, 70)}</label><label>Specific gravity ${I('sg', d.sg, 70)}</label><label>Viscosity override (cSt, blank = from temperature) ${I('visc_cst', d.visc_cst, 90)}</label></div><div class="muted small">Density ${c.fl.rho.toFixed(1)} kg/m3 &middot; kinematic viscosity ${(c.fl.nu * 1e6).toFixed(3)} cSt &middot; dynamic ${(c.fl.mu * 1000).toFixed(3)} mPa.s</div></fieldset>
+      <fieldset class="inl"><legend>Fluid</legend><div class="small">${esc(sysFluidInfo().preset.name || "")}, ${sysFluidInfo().T} &deg;C, ${Math.round(sysFluidInfo().sg * 1000)} kg/m&sup3;, viscosity ${(num(sysData().nu_mm2s) ?? sysNuCalc(sysFluidInfo().T, sysFluidInfo().sg)).toFixed(3)} mm&sup2;/s <span class="hint">from the System information tab</span></div></fieldset>
       <fieldset class="inl"><legend>Static head and pumps</legend><div class="hform" style="flex-wrap:wrap;gap:8px"><label>Static head, low (m) ${I('static_lo', d.static_lo, 70)}</label><label>Static head, high (m) ${I('static_hi', d.static_hi, 70)}</label><label>Residual head at delivery (m) ${I('resid', d.resid, 70)}</label><label>Pipe roughness factor ${I('rough', d.rough, 60)}</label><label>Pump speed (%) ${I('speed', d.speed, 60)}</label><label>Pumps installed <select class="in" style="width:auto" data-pm="nInst">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === d.nInst ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="hform" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="chk"><input type="checkbox" data-pmlink ${d.link ? 'checked' : ''}> <b>Link to the Hydraulics tab</b>: the pump curve below, the speed and the number of pumps running feed the steady-state results (${S.elements.filter(e => e.type === 'pump').length} pump(s) in the P&amp;ID)</label><button class="btn sm" style="width:auto" data-pma="push">Apply to the P&amp;ID pumps now</button></div><div class="muted small">Different low / high static heads (tank levels) draw a band of system curves. Roughness factor 1 = design roughness; use about 2 for aged pipe.</div></fieldset>
     </div>
     <div class="pmgrid">
@@ -325,8 +325,8 @@ function pumpRender() {
 function npshRender() {
   const el = $('#npshPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
   const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); let c; try { c = pmCalc(d); } catch (e) { el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c;
-  el.innerHTML = `<div class="pmpane"><p class="muted small">Uses the pump curve, fluid and pipework from the Pump selection tab.</p>${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
-  pumpBind(c, '#npshPane');
+  el.innerHTML = `<div class="pmpane"><p class="muted small">Uses the pump curve, fluid and pipework from the Pump selection tab.</p>${nbHTML()}${pmSuctHTML(c, d)}${pmReviewHTML(c, d)}</div>`;
+  nbBind(); pumpBind(c, '#npshPane');
 }
 function pmSpecHTML(d) {
   const lib = pmLib(), pu = d.pump || {}, opt = x => `<option value="${esc(x.id)}" ${x.id === pu.libId ? 'selected' : ''}>${esc(x.vendor)} ${esc(x.model)}${x.rpm ? ' (' + x.rpm + ' rpm)' : ''}</option>`;

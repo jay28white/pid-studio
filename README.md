@@ -123,3 +123,17 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 
 ## Build 2026-12-08o
 - Symbols tab: symbol key showing each symbol next to its description; symbols also shown in the low-confidence list.
+
+## Build 2026-12-08p
+- Pump data with a shut-off head below the duty head is corrected (125% of duty head) with a CHECK note in the assumptions, so parallel pumps no longer split flow arbitrarily.
+
+## 2026-12-09a
+- New first tabs: **General instructions** (workflow, tab guide, units, symbols) and **System information** (fluid type, fluid and outside temperature, density, viscosity, head-loss method, design flow, discharge back pressure, minimum air-valve pressure, each with a source/reference). Read by hydraulics, pump selection, NPSH, mitigation, the rule checks and the AI review.
+- Pump head is now calculated from the discharge back pressure (System information, "Calculate pump head") and can be written to the pump duty points.
+- Alerts when steady pressure at an air valve (or on a line) is below 5 m H2O.
+- Mitigation devices are no longer drawn: **Add mitigation** (P&ID and isometric tabs) places, sizes and checks the spring-loaded relief valve, anti-surge air valve and bladder vessel after the surge analysis. New symbols from the sketches. **Remove mitigation** takes them out.
+- Hazen-Williams option for the steady state; pressure KPIs in m H2O.
+
+## 2026-12-09b
+- NPSH tab: basis calculation imported from NPSH_Power_Wavespeed_calc_A.xlsx (NPSHa for max and min flow, pump absorbed power, HDPE wave speed), with an import button for the same workbook layout and a side-by-side comparison with the tool's own method. Review notes list where the two differ.
+- Surge wave speed now includes the Poisson term (1 - v^2), as in the workbook.
