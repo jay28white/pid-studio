@@ -10,7 +10,7 @@
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-09f</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-10a</span></div>
     <ol class="steps" id="steps" aria-label="Workflow"></ol>
     <div class="actions">
       <button class="btn pri" id="btnRecognise" title="Read the sketch with Claude and build a draft P&amp;ID">Recognise sketch</button>
@@ -31,6 +31,8 @@
             <label class="btn sm" for="fileIn">Open image</label><input type="file" id="fileIn" accept="image/*" hidden>
             <button class="btn sm" id="tTrim" title="Cut away the white margin">Auto-trim</button>
             <button class="btn sm tog" id="tCrop" title="Drag a rectangle to crop">Crop</button>
+            <button class="btn sm" id="tBlank" title="Start a blank page and draw the sketch here, like a OneNote section">Blank page</button>
+            <button class="btn sm tog" id="tDraw" title="Draw the sketch with the pen or mouse on the page">Draw</button>
             <button class="btn sm tog" id="tPen" title="Draw corrections in red; they are sent to the AI">Pen</button>
             <button class="btn sm" id="tInk" title="Clear red pen marks">Clear ink</button>
             <button class="btn sm danger" id="tClear" title="Remove the sketch so you can load a revised one">Clear sketch</button>
@@ -38,10 +40,12 @@
             <span class="zoom"><button class="btn sm" id="skZm" aria-label="Zoom out">−</button><button class="btn sm" id="skFit">Fit</button><button class="btn sm" id="skZp" aria-label="Zoom in">+</button></span>
           </div>
         </div>
+        <div class="tools" id="spBar" hidden style="padding:4px 10px;border-top:1px solid var(--line);flex-wrap:wrap;gap:6px;align-items:center"></div>
         <div class="viewer" id="skViewer">
           <div class="empty" id="skEmpty">
             <strong>Paste or drop your OneNote sketch here</strong>
             <span>Snip the page in OneNote (Win+Shift+S), then press Ctrl+V on this page. Or use Open image.</span>
+            <span style="margin-top:6px">or draw the sketch right here:</span><button class="btn pri" id="btnBlank" style="margin-top:4px">Start a blank sketch page (OneNote-style)</button>
           </div>
           <div class="stage" id="skStage" hidden>
             <canvas id="skCanvas"></canvas>
@@ -107,7 +111,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-(function(){var v="20261209f",f=["legend", "data", "model", "npshbasis", "sysinfo", "layout", "render", "hydro", "hydui", "mitigation", "anim", "spool", "pump", "ai", "app"],b="";
+(function(){var v="20261210a",f=["legend", "data", "model", "npshbasis", "sysinfo", "layout", "render", "hydro", "hydui", "mitigation", "anim", "spool", "pump", "ai", "sketchpad", "app"],b="";
 try{var x=new XMLHttpRequest();x.open("GET","legend.js?v="+v,false);x.send();if(x.status!==200||/^\s*<!doctype|^\s*<html/i.test(x.responseText))b="js/";}catch(e){b="js/";}
 document.write('<link rel="stylesheet" href="'+(b?"css/":"")+'style.css?v='+v+'">');
 f.forEach(function(n){document.write('<script src="'+b+n+'.js?v='+v+'"><\/script>');});})();

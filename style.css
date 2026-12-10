@@ -235,3 +235,5 @@ tr.rowbad td { background: var(--err-bg); } table.t tr[data-hsel] { cursor: poin
 .info .small{line-height:1.5}.info ul{padding-left:18px;margin:6px 0}
 .dtab{white-space:nowrap}.dtabs{flex-wrap:wrap;row-gap:2px}
 .inserting,.inserting *{cursor:crosshair !important}
+
+#skInkC.pen{touch-action:none}.btn.sw.on{border-color:var(--accent);background:var(--info-bg)}#spBar{display:flex}#spBar[hidden]{display:none}

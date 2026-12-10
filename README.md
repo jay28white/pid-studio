@@ -157,3 +157,6 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Mitigation tab: the three device cards are replaced by one drop-down (None / Anti-surge air valves / Spring-loaded relief valve / Bladder vessel / All devices in the model).
 - The device animation now sits directly under the surge envelope on the same chainage scale, with every device drawn at its real chainage (click a device to select it). Pressing Play draws the live head along the pipe (the pressure wave forming and travelling) in the top graph, over the envelope.
 - Relief valves are marked on the envelope graph.
+
+## Build 2026-12-10a
+- Sketch panel: "Start a blank sketch page (OneNote-style)" in the empty box, plus Blank page and Draw buttons in the sketch toolbar. Draw the hand sketch directly on a plain, grid or dot page (landscape, large or portrait) with pen or mouse. Colours, thin/medium/thick, eraser, Undo stroke (Ctrl+Z), pen pressure and palm rejection. The drawing is the sketch image, so Auto-trim, Crop and Recognise sketch work as for a pasted OneNote snip. The red Pen is kept for corrections.

@@ -126,7 +126,7 @@ function setImageFrom(src) {
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
     view.base = c; view.imgW = c.width; view.imgH = c.height;
     view.ink = document.createElement('canvas'); view.ink.width = c.width; view.ink.height = c.height;
-    view.skAuto = true; layoutSketchStage(); refresh({ side: true });
+    view.blank = false; view.skAuto = true; layoutSketchStage(); refresh({ side: true }); if (typeof spRebase === 'function') spRebase();
     toast('Sketch loaded. Auto-trim and Crop remove OneNote margins; then press Recognise sketch.');
   };
   img.onerror = () => toast('That file could not be read as an image.');
@@ -157,7 +157,7 @@ function cropTo(r) {
   const mk = src => { const c = document.createElement('canvas'); c.width = r.w; c.height = r.h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, r.w, r.h); g.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return c; };
   view.base = mk(view.base); view.ink = mk(view.ink); view.imgW = r.w; view.imgH = r.h;
   S.elements.forEach(e => { if (has(e.x)) { e.x -= r.x; e.y -= r.y; } });
-  view.skAuto = true; layoutSketchStage(); refresh({ side: false });
+  view.skAuto = true; layoutSketchStage(); refresh({ side: false }); if (typeof spRebase === 'function') spRebase();
 }
 function autoTrim() {
   if (!view.base) return;
@@ -171,7 +171,7 @@ function imgPoint(ev) { const r = $('#skStage').getBoundingClientRect(); return 
 function bindSketch() {
   const stg = $('#skStage'), ink = $('#skInkC');
   let drawing = false, last = null, cstart = null;
-  ink.addEventListener('pointerdown', e => { if (!view.pen) return; drawing = true; last = imgPoint(e); ink.setPointerCapture(e.pointerId); });
+  ink.addEventListener('pointerdown', e => { if (!view.pen || view.draw) return; drawing = true; last = imgPoint(e); ink.setPointerCapture(e.pointerId); });
   ink.addEventListener('pointermove', e => {
     if (!drawing) return; const p = imgPoint(e);
     for (const c of [view.ink, $('#skInkC')]) { const g = c.getContext('2d'); g.strokeStyle = '#e11d1d'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); }
@@ -199,6 +199,7 @@ function bindSketch() {
   $('#tInk').onclick = () => { if (!view.ink) return; view.ink.getContext('2d').clearRect(0, 0, view.imgW, view.imgH); layoutSketchStage(); };
   $('#tClear').onclick = clearSketch;
   $('#tPen').onclick = () => setMode('pen'); $('#tCrop').onclick = () => setMode('crop'); $('#tConn').onclick = () => setMode('conn');
+  if (typeof spBind === 'function') spBind();
   $('#skZp').onclick = () => skZoom(1.25); $('#skZm').onclick = () => skZoom(.8); $('#skFit').onclick = () => { view.skAuto = true; layoutSketchStage(); };
 }
 async function clearSketch() {
@@ -209,17 +210,17 @@ async function clearSketch() {
     [{ label: 'Cancel', value: false }, { label: 'Clear', value: true, pri: true }]);
   if (!r.value) return;
   setMode('pen', false);
-  view.base = null; view.ink = null; view.imgW = view.imgH = 0;
+  view.base = null; view.ink = null; view.imgW = view.imgH = 0; view.blank = false;
   if (r.inputs.wipe) { const k = [S.project, S.fluids, S.defaults, S.custom, S.sys]; S = newState(); [S.project, S.fluids, S.defaults, S.custom, S.sys] = k; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; $('#selLayout').value = 'auto'; autosave(); }
   else if (S.elements.some(e => has(e.x))) toast('Sketch cleared. The P&ID keeps your sketch layout; choose Auto layout to rearrange it.');
   layoutSketchStage(); refresh({ side: true });
 }
 function setMode(m, on) {
   const cur = view[m]; const next = on === undefined ? !cur : on;
-  view.pen = view.crop = view.conn = false; view.connFrom = null; view[m] = next;
-  $('#tPen').classList.toggle('on', view.pen); $('#tCrop').classList.toggle('on', view.crop); $('#tConn').classList.toggle('on', view.conn);
-  $('#skInkC').classList.toggle('pen', view.pen); $('#skStage').classList.toggle('cropping', view.crop);
-  $('#skOverlay').classList.toggle('nopt', view.crop || view.pen);
+  view.pen = view.crop = view.conn = view.draw = false; view.connFrom = null; view[m] = next;
+  $('#tPen').classList.toggle('on', view.pen); $('#tCrop').classList.toggle('on', view.crop); $('#tConn').classList.toggle('on', view.conn); $('#tDraw').classList.toggle('on', view.draw);
+  $('#skInkC').classList.toggle('pen', view.pen || view.draw); $('#skStage').classList.toggle('cropping', view.crop);
+  $('#skOverlay').classList.toggle('nopt', view.crop || view.pen || view.draw); if (typeof spEnter === 'function') spEnter(!!view.draw);
   if (next && m === 'conn') toast('Connect: click the upstream item, then the downstream item.');
   renderSketchOverlay();
 }
