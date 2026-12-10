@@ -91,7 +91,7 @@ function hydBuild() {
     else if (t === 'check_valve') { o.K = num(e.k_open) ?? (KOPEN.check_valve[e.style] ?? 1.5); o.delay = num(e.closure_delay_s) ?? 0; }
     if (t === 'pump') {
       const Qd = (num(e.duty_flow_ls) || 25) / 1000, Hd = num(e.duty_head_m) || 50;
-      if (!has(e.duty_flow_ls) || !has(e.duty_head_m)) assume.push(`${e.id}: no duty point entered, assumed ${Qd * 1000} L/s at ${Hd} m.`);
+      if (!has(e.duty_flow_ls) || !has(e.duty_head_m)) assume.push(`${e.id}: no duty point entered, assumed ${fq(Qd * 1000, 1)} at ${Hd} m.`);
       let Hs = num(e.shutoff_head_m) ?? 1.25 * Hd; if (Hs < Hd * 1.02) { assume.push(`CHECK ${e.id}: shut-off head ${Hs} m is not above the duty head ${Hd} m, which gives a flat or impossible curve. The model used ${(1.25 * Hd).toFixed(0)} m (125% of duty head) instead. Correct the pump data, because parallel pumps split flow very unevenly on flat curves.`); Hs = 1.25 * Hd; }
       const eta = (num(e.efficiency_pct) ?? 75) / 100;
       const rpm = num(e.speed_rpm) ?? 1480, Pk = num(e.power_kw) ?? (1000 * G * Qd * Hd / eta / 1000) * 1.1;
@@ -457,7 +457,7 @@ function judgeSteady(net, res) {
     const el = r.el;
     if (el.run && r.Q > 0) {
       const dq = (r.Q - el.Qd * 1000) / (el.Qd * 1000);
-      if (Math.abs(dq) > .1) F('WARN', 'PUMP-DUTY', [r.id], `${r.id} operates at ${r.Q.toFixed(1)} L/s, ${(dq * 100).toFixed(0)}% from its ${(el.Qd * 1000).toFixed(0)} L/s duty flow: check system curve or pump curve.`);
+      if (Math.abs(dq) > .1) F('WARN', 'PUMP-DUTY', [r.id], `${r.id} operates at ${fq(r.Q, 1)}, ${(dq * 100).toFixed(0)}% from its ${fq(el.Qd * 1000, 0)} duty flow: check system curve or pump curve.`);
       if (r.Q < .3 * el.Qd * 1000) F('WARN', 'PUMP-LOW-FLOW', [r.id], `${r.id} operates at less than 30% of duty flow.`);
     } else if (el.run) F('WARN', 'PUMP-NOFLOW', [r.id], `${r.id} produces no flow: shut-off head ${el.Hs.toFixed(0)} m is below the static head or a valve/check valve blocks the path.`);
   });
@@ -497,7 +497,7 @@ function hydMainPath(net) {
    system passes the design flow, and the head the pump has to add at that flow is the required duty head. */
 function hydDesign() {
   const sy = sysData(), Qd = num(sy.flow_ls);
-  if (!Qd || Qd <= 0) return { err: 'Enter the design flow (L/s) in System information first.' };
+  if (!Qd || Qd <= 0) return { err: 'Enter the design flow (' + fL() + ') in System information first.' };
   const keep = HYD.steadyQ; let out;
   try {
     const net = hydBuild();
@@ -505,7 +505,7 @@ function hydDesign() {
     if (!net.pumps.some(p => p.run)) return { err: 'All pumps are switched off in the Hydraulics tab.' };
     const run = dH => { const r = hydSteady(net, { dH }); return { r, Q: r.elems.filter(e => e.el.run).reduce((s, e) => s + Math.max(0, e.Q), 0) }; };
     let lo = -300, hi = 800, a = run(hi);
-    if (a.Q < Qd) return { err: `The system cannot pass ${Qd} L/s even with +800 m of extra head: check pipe sizes, closed valves and levels.` };
+    if (a.Q < Qd) return { err: `The system cannot pass ${fq(Qd, 1)} even with +800 m of extra head: check pipe sizes, closed valves and levels.` };
     let m = null;
     for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; m = run(mid); if (m.Q > Qd) hi = mid; else lo = mid; if (Math.abs(m.Q - Qd) < .002) break; }
     const r = m.r, Hn = r.H, mOf = (kpa, rho) => kpa / (rho * G / 1000);

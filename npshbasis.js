@@ -32,7 +32,7 @@ function nbHTML() {
   const res = r => `<b style="color:${r.pass ? '#17794a' : '#b42318'}">${r.pass ? 'Pass' : 'Fail'}</b>`;
   const margin = num(S.pmData && S.pmData.suct && S.pmData.suct.margin) ?? 1;
   const inputs = `<div class="tw"><table class="t"><thead><tr><th>Input</th>${th}<th>Unit</th></tr></thead><tbody>
-  ${inRow('Flow', 'Q', 'm³/h')}${inRow('Density', 'rho', 'kg/m³')}${inRow('Suction pipe ID', 'ID', 'mm')}${inRow('Suction length', 'L', 'm')}${inRow('Source elevation', 'z', 'm RL')}${inRow('Fluid temperature', 'T', '°C')}${inRow('Suction head (static lift)', 'Hs', 'm')}${inRow('NPSHr (vendor curve)', 'nr', 'm')}
+  ${row('Flow', b.sc.map((s, i) => inp(`sc.${i}.Q`, +(flowUnit() === 'ls' ? s.Q / 3.6 : s.Q).toFixed(3))), fL())}${inRow('Density', 'rho', 'kg/m³')}${inRow('Suction pipe ID', 'ID', 'mm')}${inRow('Suction length', 'L', 'm')}${inRow('Source elevation', 'z', 'm RL')}${inRow('Fluid temperature', 'T', '°C')}${inRow('Suction head (static lift)', 'Hs', 'm')}${inRow('NPSHr (vendor curve)', 'nr', 'm')}
   ${row('Roughness', [inp('eps_mm', b.eps_mm), ''], 'mm')}${row('Viscosity used by the spreadsheet', [inp('nu_mm2s', b.nu_mm2s), ''], 'mm²/s (fixed)')}</tbody></table></div>`;
   const cmp = `<div class="tw"><table class="t"><thead><tr><th>Result</th>${b.sc.map(s => `<th>${esc(s.n)}: spreadsheet</th><th>Tool method</th>`).join('')}<th>Unit</th></tr></thead><tbody>
   <tr><td>Velocity</td>${C.map(c => `<td class="n">${f(c.v)}</td><td class="n">${f(c.v)}</td>`).join('')}<td class="muted">m/s</td></tr>
@@ -48,7 +48,7 @@ function nbHTML() {
   <tr><td>With ${margin} m margin (tool rule)</td>${C.map((c, i) => `<td>${res({ pass: c.sh.margin >= margin })}</td><td>${res({ pass: c.tl.margin >= margin })}</td>`).join('')}<td></td></tr></tbody></table></div>`;
   const P = b.sc.map((s, i) => { const H = b.tdh[i], hyd = s.rho * s.Q * 9.81 * H / (3600 * 1000); return { hyd, sh: hyd / b.eta, c: C[i] }; });
   const power = `<div class="tw"><table class="t"><thead><tr><th>Pump power</th>${th}<th>Unit</th></tr></thead><tbody>
-  ${row('Flow', b.sc.map(s => f(s.Q, 0)), 'm³/h')}${row('Total dynamic head (TDH)', b.tdh.map((v, i) => inp('tdh.' + i, v)), 'm')}${row('NPSHa (from the calculation above)', C.map(c => f(c.sh.na)), 'm')}${row('Pump efficiency', [inp('eta', b.eta), ''], 'fraction')}
+  ${row('Flow', b.sc.map(s => fr(s.Q / 3.6, 0)), fL())}${row('Total dynamic head (TDH)', b.tdh.map((v, i) => inp('tdh.' + i, v)), 'm')}${row('NPSHa (from the calculation above)', C.map(c => f(c.sh.na)), 'm')}${row('Pump efficiency', [inp('eta', b.eta), ''], 'fraction')}
   ${row('Hydraulic power (no efficiency)', P.map(p => f(p.hyd, 1)), 'kW')}${row('<b>Absorbed shaft power</b> = ρ Q g H / (3600 · 1000 · η)', P.map(p => `<b>${f(p.sh, 1)}</b>`), 'kW')}</tbody></table></div>`;
   const wv = b.wave.map((w, i) => ({ w, a: nbWave(w), a0: nbWave(w, false) }));
   const wave = `<div class="tw"><table class="t"><thead><tr><th>Wave speed</th>${b.wave.map(w => `<th>${esc(w.n)}</th>`).join('')}<th>Unit</th></tr></thead><tbody>
@@ -65,7 +65,7 @@ function nbHTML() {
   ];
   return `<div class="sec" id="nbBox"><h3>Basis calculation: NPSH, power and wave speed <span class="hint">imported from ${esc(b.src)}</span></h3>
   <p class="small muted">These are the spreadsheet's formulas, kept as the basis. The "Tool method" columns show what this tool's own method gives for the same inputs. The surge model now uses the same wave speed formula (with the Poisson term).</p>
-  <div class="row"><label class="btn sm" for="nbFile">Import a workbook…</label><input type="file" id="nbFile" accept=".xlsx,.xls" hidden><button class="btn sm" data-nbact="reset">Reload this workbook's values</button><button class="btn sm" data-nbact="sys" title="Copy the temperature, density and the maximum flow into System information">Send fluid and flow to System information</button></div>
+  <div class="row"><label class="btn sm" for="nbFile">Import a workbook…</label><input type="file" id="nbFile" accept=".xlsx,.xls" hidden><button class="btn sm" data-nbact="reset">Reload this workbook's values</button><button class="btn sm" data-nbact="pipe" title="Set the suction pipe inside diameter from the default pipe size, material and PN in System information">Use the System information pipe</button><button class="btn sm" data-nbact="sys" title="Copy the temperature, density and the maximum flow into System information">Send fluid and flow to System information</button></div>
   <h4 style="margin:10px 0 4px">NPSH available</h4>${inputs}${cmp}<h4 style="margin:10px 0 4px">Pump power</h4>${power}<h4 style="margin:10px 0 4px">Wave speed</h4>${wave}
   <h4 style="margin:10px 0 4px">Review notes</h4><ul class="small">${notes.map(n => `<li>${n}</li>`).join('')}</ul></div>`;
 }
@@ -74,9 +74,10 @@ function nbMount() {
 }
 function nbBind() {
   const box = $('#nbBox'); if (!box) return; const b = nbData();
-  box.onchange = e => { const t = e.target; if (!t.dataset.nb) return; const p = t.dataset.nb.split('.'); let o = b; for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = t.value === '' ? '' : +t.value; autosave(); nbMount(); };
+  box.onchange = e => { const t = e.target; if (!t.dataset.nb) return; const p = t.dataset.nb.split('.'); let o = b; for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = t.value === '' ? '' : (p[0] === 'sc' && p[2] === 'Q' && flowUnit() === 'ls' ? +t.value * 3.6 : +t.value); autosave(); nbMount(); };
   box.onclick = e => {
     const a = e.target.closest('[data-nbact]'); if (!a) return;
+    if (a.dataset.nbact === 'pipe') { const d = S.defaults || {}; if (!num(d.dn)) { toast('Set a default pipe size in System information first.'); return; } const g = pipeGeom({ dn: num(d.dn), material: d.material || 'PE100', pressure_class: num(d.pressure_class) || 16, id_mm: 0 }); b.sc.forEach(x => { x.ID = +(g.D * 1000).toFixed(1); x.dn = 'DN' + d.dn; x.pn = num(d.pressure_class) || 16; }); autosave(); nbMount(); toast(`Suction pipe set to DN${d.dn} (inside diameter ${(g.D * 1000).toFixed(1)} mm) from System information.`); return; }
     if (a.dataset.nbact === 'reset') { S.nb = nbDefault(); autosave(); nbMount(); }
     if (a.dataset.nbact === 'sys') { const s = b.sc[0], f = sysFluid(), y = sysData(); f.temp_c = s.T; f.sg = s.rho / 1000; y.flow_ls = +(Math.max(...b.sc.map(x => x.Q)) / 3.6).toFixed(1); y.ref = y.ref || {}; ['temp', 'density', 'flow'].forEach(k => y.ref[k] = `NPSH calculation workbook (${b.src}), project PDC document`); touch(); toast('Fluid temperature, density and the maximum flow were copied to System information.'); }
   };

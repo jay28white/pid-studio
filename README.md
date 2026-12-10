@@ -160,3 +160,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 
 ## Build 2026-12-10a
 - Sketch panel: "Start a blank sketch page (OneNote-style)" in the empty box, plus Blank page and Draw buttons in the sketch toolbar. Draw the hand sketch directly on a plain, grid or dot page (landscape, large or portrait) with pen or mouse. Colours, thin/medium/thick, eraser, Undo stroke (Ctrl+Z), pen pressure and palm rejection. The drawing is the sketch image, so Auto-trim, Crop and Recognise sketch work as for a pasted OneNote snip. The red Pen is kept for corrections.
+
+## Build 2026-12-10b
+- System information: new **Flow unit** (L/s or m³/h, also a selector in the header). Flows are stored in L/s; every tab, chart, table, P&ID label, Excel list and message shows and accepts the chosen unit (item fields, pump curve entry and the NPSH basis included).
+- System information: **pipe and valve defaults**: default DN, material and PN (the same defaults as the Data tab; every line without its own value uses them in Hydraulics, Pump selection, NPSH, Spools and Mitigation), valve sizing rules (isolation, check, control: same as the line or one standard size smaller; flowmeters line size), air valve connection DN and scour valve DN. Sizes typed on an item are never overwritten. Velocity and a suggested DN are shown for the design flow, with checks SYS-DN, SYS-DN-V, SYS-MAT.
+- NPSH basis: button "Use the System information pipe" sets the suction pipe ID from the default DN, material and PN. New pump-selection sections start from the defaults.
+- Blank sketch page no longer shows the old P&ID: it asks whether to start a new P&ID (default) or keep the current one (symbols hidden until Recognise sketch).
+- NPSH start-up: a "Why the pump cavitates at start-up" panel gives the acceleration head, the lowest NPSHa, the minimum run-up time, the suction pipe ID and the lift change that remove the problem.

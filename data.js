@@ -41,7 +41,7 @@ const ATTRS = {
   dn:                   { label: 'DN (mm)', prompt: 'Nominal size DN (mm)?', type: 'num', choices: [50, 80, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 750, 900] },
   pressure_class:       { label: 'PN (bar)', prompt: 'Pressure class PN (bar)?', type: 'num', choices: [6.3, 10, 12.5, 16, 21, 25, 35] },
   length_m:             { label: 'Length (m)', prompt: 'Pipe length (m)?', type: 'num' },
-  flow_ls:              { label: 'Flow (L/s)', prompt: 'Design flow (L/s)?', type: 'num' },
+  flow_ls:              { get label() { return 'Flow (' + fL() + ')'; }, get prompt() { return 'Design flow (' + fL() + ')?'; }, type: 'num', unit: 'flow' },
   op_pressure_kpag:     { label: 'Op. pressure (kPa g)', prompt: 'Maximum operating pressure (kPa g)?', type: 'num' },
   design_pressure_kpag: { label: 'Design pressure (kPa g)', prompt: 'Design pressure (kPa g), including pump shut-off and surge allowance?', type: 'num' },
   design_temp_c:        { label: 'Design temp (°C)', prompt: 'Design temperature (°C)? Above-ground in WA: consider solar gain.', type: 'num' },
@@ -49,7 +49,7 @@ const ATTRS = {
   subtype:              { label: 'Sub-type', prompt: 'Sub-type?', choices: 'subtypes' },
   style:                { label: 'Style', prompt: 'Valve style?', choices: 'styles' },
   pump_type:            { label: 'Pump type', prompt: 'Pump type?', choices: ['submersible', 'vertical_turbine', 'end_suction', 'split_case', 'multistage', 'slurry', 'other'] },
-  duty_flow_ls:         { label: 'Duty flow (L/s)', prompt: 'Pump duty flow (L/s)?', type: 'num' },
+  duty_flow_ls:         { get label() { return 'Duty flow (' + fL() + ')'; }, get prompt() { return 'Pump duty flow (' + fL() + ')?'; }, type: 'num', unit: 'flow' },
   duty_head_m:          { label: 'Duty head (m)', prompt: 'Pump duty head (m TDH)?', type: 'num' },
   drive:                { label: 'Drive', prompt: 'Drive?', choices: ['electric_dol', 'electric_vsd', 'diesel', 'solar_vsd', 'other'] },
   standby:              { label: 'Standby', prompt: 'Duty / standby arrangement?', choices: ['none', '1+1', '2+1', 'other'] },
@@ -178,3 +178,13 @@ function exampleModel() {
     ],
   };
 }
+
+
+/* ---- Flow unit (L/s or m3/h). Everything is stored and calculated in L/s; only what is shown or typed is converted. ---- */
+function flowUnit() { return (typeof S !== 'undefined' && S && S.sys && S.sys.flow_unit === 'm3h') ? 'm3h' : 'ls'; }
+function fL() { return flowUnit() === 'm3h' ? 'm³/h' : 'L/s'; }
+function fv(q) { const x = +q; return (q === null || q === undefined || q === '' || !isFinite(x)) ? q : (flowUnit() === 'm3h' ? x * 3.6 : x); }   // L/s -> shown unit
+function fin(x) { const v = +x; return (x === '' || x === null || x === undefined || !isFinite(v)) ? x : (flowUnit() === 'm3h' ? v / 3.6 : v); }   // typed unit -> L/s
+function fr(q, d = 1) { const v = fv(q); return (v === null || v === undefined || v === '' || !isFinite(+v)) ? '' : (+v).toFixed(d); }   // shown number, fixed decimals
+function fe(q) { const v = fv(q); return (v === '' || v === null || v === undefined || !isFinite(+v)) ? '' : +(+v).toFixed(4); }   // shown number for an input box
+function fq(q, d = 1) { const t = fr(q, d); return t === '' ? '' : `${t} ${fL()}`; }

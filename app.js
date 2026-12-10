@@ -73,6 +73,7 @@ async function doSave() {
   HIST.dirty = false; HIST.saved = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); updateHistUI();
 }
 function bindHistory() {
+  $('#selFlowU').onchange = e => setFlowUnit(e.target.value); syncFlowUnitSel();
   $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo; $('#btnSave').onclick = doSave; $('#mkRedo').onclick = redo;
   document.addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey)) return;
@@ -92,6 +93,8 @@ function addNode(lid) {
 }
 function touch() { if (S.issued) { S.issued = false; toast('Edited after issue: status is back to draft.'); } S.example = S.example && false; autosave(); refresh({ side: false }); }
 function refresh(o = {}) {
+  syncFlowUnitSel();
+  try { if (typeof sysApplySizing === 'function') sysApplySizing(); } catch (e) { /* sizing is a convenience */ }
   histPush();
   view.findings = runRules();
   $('#projName').textContent = S.project.name + (S.example ? '' : '');
@@ -126,7 +129,7 @@ function setImageFrom(src) {
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
     view.base = c; view.imgW = c.width; view.imgH = c.height;
     view.ink = document.createElement('canvas'); view.ink.width = c.width; view.ink.height = c.height;
-    view.blank = false; view.skAuto = true; layoutSketchStage(); refresh({ side: true }); if (typeof spRebase === 'function') spRebase();
+    view.blank = false; view.hideOv = false; view.skAuto = true; layoutSketchStage(); refresh({ side: true }); if (typeof spRebase === 'function') spRebase();
     toast('Sketch loaded. Auto-trim and Crop remove OneNote margins; then press Recognise sketch.');
   };
   img.onerror = () => toast('That file could not be read as an image.');
@@ -147,6 +150,7 @@ function layoutSketchStage() {
 }
 function renderSketchOverlay() {
   if (!view.base) return;
+  if (view.hideOv) { $('#skOverlay').innerHTML = ''; return; }
   $('#skOverlay').innerHTML = sketchOverlay({ selected: view.sel, connectFrom: view.connFrom, findings: view.findings });
 }
 function skZoom(f) { view.skAuto = false; view.zoom = Math.max(.1, Math.min(4, view.zoom * f)); layoutSketchStage(); }
@@ -347,9 +351,9 @@ function flowFrame() {
   R.reads.forEach(el => {
     const fm = E(el.dataset.ft), up = fm && ins(fm.id)[0], o = up && R.lines[up.id];
     const reached = o ? Math.max(0, Math.min(1, (front - (o.dist + o.len)) / 60)) : 0, qv = up ? (R.q[up.id] || 0) * reached : 0;
-    el.textContent = `${qv.toFixed(1)} L/s`;
+    el.textContent = fq(qv, 1);
   });
-  if (R.clock) { const secs = Math.max(0, t) * R.comp, hh = Math.floor(secs / 3600), mm = Math.floor((secs % 3600) / 60); R.clock.textContent = `Pumping ${hh} h ${String(mm).padStart(2, '0')} min  ·  ${R.Qs.toFixed(1)} L/s  ·  1 s = ${Math.round(R.comp / 60)} min${R.asm ? '  ·  draft flows' : ''}`; }
+  if (R.clock) { const secs = Math.max(0, t) * R.comp, hh = Math.floor(secs / 3600), mm = Math.floor((secs % 3600) / 60); R.clock.textContent = `Pumping ${hh} h ${String(mm).padStart(2, '0')} min  ·  ${fq(R.Qs, 1)}  ·  1 s = ${Math.round(R.comp / 60)} min${R.asm ? '  ·  draft flows' : ''}`; }
   const th = t * 11;                                      // rad/s: fast enough to read as spinning, slow enough not to strobe
   R.spins.forEach(el => { const sp = ISO_SPIN[+el.dataset.sp]; if (sp) el.setAttribute('d', spinPath(sp, th)); });
 }
@@ -710,7 +714,7 @@ function renderSide() {
 const optHTML = (list, cur, blank) => `<option value="">${esc(blank ?? '')}</option>` + [...new Set([...list, ...(has(cur) && !list.includes(cur) ? [cur] : [])])].map(o => `<option value="${esc(o)}" ${String(o) === String(cur) ? 'selected' : ''}>${esc(nice(o))}</option>`).join('');
 function fieldHTML(scope, owner, attr) {
   const d = ATTRS[attr] || { label: attr };
-  const isLine = scope === 'line', val = isLine ? owner[attr] : owner[attr];
+  const isLine = scope === 'line', fu = d.unit === 'flow', val = fu ? fe(owner[attr]) : owner[attr];
   const inh = isLine ? S.defaults[attr] : undefined;
   const missing = (isLine ? !has(lget(owner, attr)) : !has(val)) && ((isLine ? LINE_REQ : tdef(owner).req || []).includes(attr));
   const key = `data-sc="${scope}" data-id="${esc(owner.id)}" data-at="${esc(attr)}"`;
@@ -837,7 +841,7 @@ function tabData() {
     <div class="fld"><label>Temp (°C)</label><input type="number" step="any" data-sc="fluid" data-id="${esc(k)}" data-at="temp_c" value="${esc(f.temp_c ?? '')}"></div></div>`).join('')}
   <button class="btn sm" data-act="addFluid">Add fluid</button></div>
   <div class="sec"><h3>Defaults for all lines</h3><p class="hint">A line only needs a value when it differs from these.</p>
-  ${['fluid', 'material', 'pressure_class', 'installation', 'design_temp_c'].map(a => { const d = ATTRS[a], ch = choicesFor(a, null); return `<div class="fld"><label>${esc(d.label)}</label>${ch.length ? `<select data-sc="defaults" data-at="${a}">${optHTML(ch, S.defaults[a], '')}</select>` : `<input data-sc="defaults" data-at="${a}" type="${d.type === 'num' ? 'number' : 'text'}" step="any" value="${esc(S.defaults[a] ?? '')}">`}</div>`; }).join('')}</div>
+  ${['fluid', 'material', 'dn', 'pressure_class', 'installation', 'design_temp_c'].map(a => { const d = ATTRS[a], ch = choicesFor(a, null); return `<div class="fld"><label>${esc(d.label)}</label>${ch.length ? `<select data-sc="defaults" data-at="${a}">${optHTML(ch, S.defaults[a], '')}</select>` : `<input data-sc="defaults" data-at="${a}" type="${d.type === 'num' ? 'number' : 'text'}" step="any" value="${esc(S.defaults[a] ?? '')}">`}</div>`; }).join('')}</div>
   <div class="sec"><h3>Open data items <span class="hint">${items.length}</span></h3>`;
   if (!items.length) h += `<p class="hint">Nothing missing.</p>`;
   const by = {}; items.forEach(i => (by[i.target] = by[i.target] || []).push(i));
@@ -949,6 +953,7 @@ function parseLineText(t) {
   const o = {}; t = t || ''; let m;
   if ((m = t.match(/DN\s*(\d{2,4})/i) || t.match(/(\d{2,4})\s*(?:mm|NB)\b/i))) o.dn = +m[1];
   if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:L\/s|l\/s|lps)/i))) o.flow_ls = +m[1];
+  else if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:m3\/h|m³\/h|m3\/hr|m³\/hr|cmh)/i))) { o.flow_ls = +(+m[1] / 3.6).toFixed(3); t = t.replace(m[0], ' '); }
   if ((m = t.match(/PN\s*(\d+(?:\.\d+)?)/i))) o.pressure_class = +m[1];
   if ((m = t.match(/(\d+(?:\.\d+)?)\s*m(?![a-z])/i))) o.length_m = +m[1];
   Object.keys(REF.materials).forEach(k => { if (t.toLowerCase().includes(k.toLowerCase())) o.material = k; });
@@ -999,6 +1004,7 @@ function applyRecognition(j) {
 async function recognise() {
   if (!view.base) return toast('Load a sketch first: paste it with Ctrl+V or use Open image.');
   if (!AI.ready()) return toast('AI is not available here. Open this in the Claude app, or add an API key under Project → Settings.');
+  view.hideOv = false;
   if (S.elements.length && !S.example) {
     const r = await modal('Replace the current P&ID?', '<p>Recognising again rebuilds the elements and lines from the sketch. Project details, fluids and defaults are kept; data typed into items is replaced.</p>', [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, pri: true }]);
     if (!r.value) return;
@@ -1098,11 +1104,12 @@ function bindSide() {
     const id = t.dataset.id, at = t.dataset.at;
     let v = t.value; const d = ATTRS[at];
     if (t.type === 'number' || (d && d.type === 'num' && v !== '')) v = v === '' ? '' : +v;
+    if (d && d.unit === 'flow' && v !== '') v = +(+fin(v)).toFixed(6);   // typed in the chosen flow unit, stored in L/s
     const put = obj => { if (v === '' || v === undefined) delete obj[at]; else obj[at] = v; };
     if (sc === 'project') S.project[at] = v;
     else if (sc === 'defaults') put(S.defaults);
     else if (sc === 'fluid') { put(S.fluids[id]); if (at === 'preset' && v && !S.fluids[id].name) S.fluids[id].name = REF.fluidPresets[v].name; }
-    else if (sc === 'element') put(E(id));
+    else if (sc === 'element') { put(E(id)); if (at === 'dn') delete E(id).dn_auto; }
     else if (sc === 'line') put(S.lines.find(l => l.id === id));
     else if (sc === 'node') { const l = S.lines.find(x => x.id === id), n = l && lineNodes(l).find(q => q.id === t.dataset.nid), L = num(lget(l, 'length_m')); if (n) n.at_m = Math.max(0, L ? Math.min(L, +v || 0) : (+v || 0)); }
     else if (sc === 'lfrom') S.lines.find(l => l.id === id).from = v;
@@ -1115,6 +1122,11 @@ function bindSide() {
 }
 
 /* ================= init ================= */
+function syncFlowUnitSel() { const e = $('#selFlowU'); if (e) e.value = flowUnit(); }
+function setFlowUnit(u) {
+  if (!S.sys) S.sys = {}; S.sys.flow_unit = u === 'm3h' ? 'm3h' : 'ls'; touch(); syncFlowUnitSel();
+  renderDrawing(); renderSide();
+}
 async function init() {
   loadLib();
   let restored = false;

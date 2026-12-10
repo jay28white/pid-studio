@@ -132,7 +132,7 @@ function avAnimBind(r) {
       <tr><td>Downstream of the valve</td><td class="n">${sg(pd)} kPa &nbsp;${aF(pd / (rho * 9.81 / 1000), 1)} m</td></tr>
       <tr><td>Atmosphere minus line</td><td class="n">${sg(-p)} kPa</td></tr>
       <tr><td>Air in the valve / line</td><td class="n">${aF(v, 1)} L</td></tr>
-      <tr><td>Air flow</td><td class="n">${Math.abs(dv) < .02 ? '0' : (dv > 0 ? 'in ' : 'out ') + aF(Math.abs(dv), 1)} L/s</td></tr>
+      <tr><td>Air flow</td><td class="n">${Math.abs(dv) < .02 ? '0' : (dv > 0 ? 'in ' : 'out ') + aF(fv(Math.abs(dv)), 1)} ${fL()}</td></tr>
       <tr><td>Float</td><td>${open ? 'down, orifice open' : 'up, seated'}</td></tr></tbody></table>
       ${p < 49 && p > -5 ? `<div class="small" style="margin-top:6px;color:${AC.red}">Below about 5 m of pressure an air valve may not seat or vent properly.</div>` : ''}${vmax < .05 ? `<div class="small" style="margin-top:6px">In this run no air is drawn in at this valve: its pressure never falls to atmospheric. Try the pump shutdown or pump start case.</div>` : ''}`;
     aniCursor('aniAV', null, f);
@@ -146,7 +146,7 @@ function npAnimState() { const b = nbData(); const A = ANI.np || (ANI.np = { sc:
 function npshAnimHTML() {
   const b = nbData(), A = npAnimState();
   return `<div class="sec" id="aniNPsec"><h3>Suction diagram <span class="hint">water level, hydraulic grade line and NPSH as the pump starts to draw from the tank</span></h3>
-  <div class="chartbox" id="aniNP"><div class="hform" style="gap:10px;align-items:center;flex-wrap:wrap"><label>Case <select data-ani="npsc">${b.sc.map((s, i) => `<option value="${i}" ${A.sc === i ? 'selected' : ''}>${esc(s.n)} (${s.Q} m&sup3;/h)</option>`).join('')}</select></label>
+  <div class="chartbox" id="aniNP"><div class="hform" style="gap:10px;align-items:center;flex-wrap:wrap"><label>Case <select data-ani="npsc">${b.sc.map((s, i) => `<option value="${i}" ${A.sc === i ? 'selected' : ''}>${esc(s.n)} (${fq(s.Q / 3.6, 0)})</option>`).join('')}</select></label>
   <label>Show <select data-ani="npmode"><option value="start" ${A.mode === 'start' ? 'selected' : ''}>Pump start-up (seconds)</option><option value="draw" ${A.mode === 'draw' ? 'selected' : ''}>Tank drawdown (time compressed)</option></select></label>
   ${A.mode === 'start' ? `<label>Pump run-up time (s) <input class="in" type="number" step="any" min="0.5" style="width:60px" data-ani="nptr" value="${A.tr}"></label>` : `<label>Tank level range (m) <input class="in" type="number" step="any" min="0.1" style="width:60px" data-ani="nprange" value="${esc(A.range === '' ? npRange() : A.range)}"></label>`}</div>
   ${aniControls('aniNP')}<div id="aniNPbody"></div></div></div>`;
@@ -177,6 +177,23 @@ function npshAnimBind() {
     <text x="${xT0 + 6}" y="${H - 8}" fill="${AC.gray}">tank</text><text x="${xR + 6}" y="${Y(zb) - 14}" fill="${AC.gray}">suction pipe</text></svg></div>
     <div style="flex:1;min-width:250px"><div id="npCard" class="card" style="padding:10px"></div></div></div><div class="chartbox" id="npTrace">${tg.svg}</div>
     <div class="muted small">Black line = hydraulic grade line (HGL). At rest it is the flat tank level. When the pump draws water, friction lowers it along the pipe and, while the pump is still speeding up, the water in the pipe has to be accelerated, which pulls it lower again. NPSHa is the distance from the HGL at the pump down to the vapour pressure line. Spreadsheet basis: NPSHa = Ap &minus; Hs &minus; friction &minus; Vp. The acceleration term is a rigid-column estimate (L/gA &times; dQ/dt): the surge model gives the full start-up.</div>`;
+  if (start) {   // why does it fail at start-up, and what fixes it
+    const naMin = (tt, sc2) => { const c2 = nbCalc(sc2, b), h2 = c2.sh, A2 = c2.A, Q2 = sc2.Q / 3600; let m = 1e9, pk = 0; for (let i = 0; i <= 200; i++) { const x = i / 200, q = Q2 * (1 - Math.cos(Math.PI * x)) / 2, dq = Q2 * Math.PI / (2 * tt) * Math.sin(Math.PI * x), hf = h2.hf * (q / Q2) ** 2, ha = sc2.L / (g * A2) * dq; pk = Math.max(pk, ha); m = Math.min(m, h2.Ap - sc2.Hs - hf - ha - h2.Vp); } return { m, pk }; };
+    const now = naMin(tr, s), steadyNa = sh.na, fails = now.m < nr, mass = 1000 * (s.rho / 1000) * Af * L;
+    let tMin = null; if (steadyNa >= nr) { for (let t = .5; t <= 300; t += .5) if (naMin(t, s).m >= nr) { tMin = t; break; } }
+    let idNeed = null; for (let d = s.ID; d <= s.ID * 2.2; d += 5) { if (naMin(tr, { ...s, ID: d }).m >= nr) { idNeed = d; break; } }
+    const lowerBy = Math.max(0, nr - now.m), fx = [];
+    if (fails) {
+      if (tMin) fx.push(`<b>Run up slower.</b> Staying above NPSHr needs a flow ramp of about <b>${tMin.toFixed(1)} s</b> or longer (you have ${tr} s). Use a soft starter or VFD ramp, or start against a closed or slowly opening discharge valve.`);
+      else fx.push('<b>Run-up time cannot fix this case</b>: NPSHa is already below NPSHr at steady full flow, so the suction conditions themselves must change.');
+      if (idNeed) fx.push(`<b>Bigger suction pipe.</b> About <b>ID ${idNeed.toFixed(0)} mm</b> (now ${s.ID} mm) keeps NPSHa above NPSHr at this ${tr} s ramp: friction and acceleration both fall with area.`);
+      fx.push(`<b>Reduce the lift or the pipe length.</b> Lowering the pump centreline (or raising the minimum water level) by about <b>${lowerBy.toFixed(1)} m</b>, or shortening the suction pipe, restores the margin. A flooded suction removes the lift term altogether.`);
+    }
+    body.insertAdjacentHTML('beforeend', `<div class="banner ${fails ? 'err' : 'ok'}" style="margin-top:8px"><b>${fails ? 'Why the pump cavitates at start-up' : 'Start-up check'}</b>
+      <div class="small" style="margin-top:4px">${fails ? `At rest, the ${L} m suction pipe holds about <b>${Math.round(mass).toLocaleString()} kg</b> of water that must be accelerated to ${c.v.toFixed(2)} m/s in ${tr} s. The push comes from the pressure at the pump inlet falling below the tank level. That drop is the acceleration head <b>L/(g A) &middot; dQ/dt = ${now.pk.toFixed(2)} m</b> at the steepest part of the ramp, on top of the ${s.Hs} m lift and the friction head. NPSHa dips to <b>${now.m.toFixed(2)} m</b> against NPSHr ${nr} m. At steady full flow it is ${steadyNa.toFixed(2)} m, which is fine, so it is the <b>start-up transient</b>, not the running condition.` : `With a ${tr} s run-up the lowest NPSHa is <b>${now.m.toFixed(2)} m</b> (NPSHr ${nr} m): no cavitation risk during the start.`}</div>
+      ${fx.length ? `<ul class="small" style="margin:6px 0 0 18px">${fx.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
+      <div class="small muted" style="margin-top:6px">Honest limits: this is a rigid-column estimate with a smooth (cosine) flow ramp. A real pump only delivers flow once its head exceeds the static head and the check valve opens, so the flow ramp is usually longer than the speed ramp; the surge model gives the full transient. Treat the 5 s default as a severe case and enter your starter or VFD ramp time.</div></div>`);
+  }
   const draw = f => {
     const q = st(f), $$ = i => document.getElementById(i); if (!$$('npHGL')) return; const zs = -q.hs, loss = q.hf + q.ha, yS = Y(zs);
     $$('npSurf').setAttribute('d', `M${xT0 + 1.5} ${yS} L${xT1 - 1.5} ${yS} L${xT1 - 1.5} ${Y(zb - .3) - 1.5} L${xT0 + 1.5} ${Y(zb - .3) - 1.5} Z`);
@@ -187,7 +204,7 @@ function npshAnimBind() {
     $$('npMargT').setAttribute('x', x + 8); $$('npMargT').setAttribute('y', (yP + Y(zv)) / 2); $$('npMargT').textContent = `NPSHa ${aF(na, 2)} m`; $$('npMargT').setAttribute('fill', okc ? AC.grn : AC.red);
     $$('npCard').innerHTML = `<div style="font-weight:700;font-size:14px;color:${okc ? AC.grn : AC.red};margin-bottom:4px">${okc ? 'NPSHa above NPSHr' : 'NPSHa BELOW NPSHr: cavitation risk'}</div><table class="t" style="width:100%"><tbody>
       <tr><td>${start ? 'Time' : 'Tank level'}</td><td class="n">${start ? aF(q.t, 1) + ' s' + (q.t < t0 ? ' (pump not started)' : '') : aF(100 * f, 0) + '% of the way to low level'}</td></tr>
-      <tr><td>Flow</td><td class="n">${aF(q.q * 3600, 0)} m&sup3;/h</td></tr>
+      <tr><td>Flow</td><td class="n">${fq(q.q * 1000, 0)}</td></tr>
       <tr><td>Suction lift Hs (pump above water)</td><td class="n">${aF(q.hs, 2)} m</td></tr>
       <tr><td>Friction head loss</td><td class="n">${aF(q.hf, 2)} m</td></tr>
       <tr><td>Acceleration head (pump run-up)</td><td class="n">${aF(q.ha, 2)} m</td></tr>

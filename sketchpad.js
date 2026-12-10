@@ -8,12 +8,18 @@ function spBackground(c, kind) {   // white page with an optional light grid or 
   if (kind === 'dots') { g.fillStyle = '#d5dbe5'; for (let x = 40; x < c.width; x += 40) for (let y = 40; y < c.height; y += 40) g.fillRect(x - 1, y - 1, 2.5, 2.5); }
 }
 async function spNewPage() {
-  if (view.base && (S.elements.length || view.ink)) { const ok = await modal('Replace the sketch?', '<p>A blank page replaces the sketch image now showing. The P&amp;ID and data you entered are kept.</p>', [{ label: 'Cancel', value: false }, { label: 'Blank page', value: true, pri: true }]); if (!ok.value) return; }
+  const haveModel = S.elements.length > 0, replaceImg = !!view.base && (haveModel || view.ink);
   const r = await modal('New sketch page', `<p class="small">Draw the sketch here, like a OneNote page. Use the pen or a mouse; when you are done, press Recognise sketch.</p>
     <div class="fld"><label>Page</label><select data-mf="size"><option value="1600x1000">Landscape (1600 x 1000)</option><option value="2400x1500">Large landscape (2400 x 1500)</option><option value="1000x1600">Portrait (1000 x 1600)</option></select></div>
-    <div class="fld"><label>Background</label><select data-mf="bg"><option value="plain">Plain white</option><option value="grid">Light grid</option><option value="dots">Light dots</option></select></div>`, [{ label: 'Cancel', value: false }, { label: 'Start drawing', value: true, pri: true }]);
+    <div class="fld"><label>Background</label><select data-mf="bg"><option value="plain">Plain white</option><option value="grid">Light grid</option><option value="dots">Light dots</option></select></div>
+    ${haveModel ? `<p class="small" style="margin-top:10px"><b>The tool already holds a P&amp;ID</b> (${S.elements.length} items, ${S.lines.length} lines)${S.example ? ', the built-in example' : ''}. What should happen to it?</p>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="np" data-mf="fresh" checked> <span><b>Start a new P&amp;ID (recommended).</b> Clears the items, lines and AI review. Project details, fluids, System information and defaults are kept.</span></label><br>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="np" data-mf="keep"> <span><b>Keep the current P&amp;ID.</b> The blank page stays empty (no old symbols drawn on it) until you press Recognise sketch, which then replaces the P&amp;ID.</span></label>` : ''}`,
+    [{ label: 'Cancel', value: false }, { label: 'Start drawing', value: true, pri: true }]);
   if (!r.value) return;
   const [w, h] = r.inputs.size.split('x').map(Number), c = document.createElement('canvas'); c.width = w; c.height = h; SKP.grid = r.inputs.bg; spBackground(c, SKP.grid);
+  if (haveModel && !r.inputs.keep) { setMode('pen', false); const k = [S.project, S.fluids, S.defaults, S.custom, S.sys]; S = newState(); [S.project, S.fluids, S.defaults, S.custom, S.sys] = k; S.sys = S.sys || {}; view.aiReview = null; view.sel = null; view.layoutMode = 'auto'; const sl = $('#selLayout'); if (sl) sl.value = 'auto'; autosave(); }
+  view.hideOv = haveModel && !!r.inputs.keep;
   view.base = c; view.imgW = w; view.imgH = h; view.ink = document.createElement('canvas'); view.ink.width = w; view.ink.height = h; view.blank = true; view.skAuto = true;
   layoutSketchStage(); refresh({ side: true }); setMode('draw', true);
   toast('Blank page ready. Draw your sketch, then press Recognise sketch.');

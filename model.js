@@ -20,7 +20,7 @@ function autoDesc(e) {
   const tail = [has(e.pressure_class) ? `PN${e.pressure_class}` : '', has(e.body_material) ? n(e.body_material) : '', has(e.actuation) ? n(e.actuation) : ''].filter(Boolean);
   let core;
   switch (e.type) {
-    case 'pump': core = `${has(e.subtype) ? n(e.subtype) + ' ' : ''}${has(e.pump_type) ? n(e.pump_type) + ' ' : ''}pump`; a.push(...[has(e.duty_flow_ls) ? `${e.duty_flow_ls} L/s` : '', has(e.duty_head_m) ? `${e.duty_head_m} m head` : '', has(e.drive) ? n(e.drive) : '', has(e.casing_material) ? n(e.casing_material) : ''].filter(Boolean)); break;
+    case 'pump': core = `${has(e.subtype) ? n(e.subtype) + ' ' : ''}${has(e.pump_type) ? n(e.pump_type) + ' ' : ''}pump`; a.push(...[has(e.duty_flow_ls) ? fq(e.duty_flow_ls, 1) : '', has(e.duty_head_m) ? `${e.duty_head_m} m head` : '', has(e.drive) ? n(e.drive) : '', has(e.casing_material) ? n(e.casing_material) : ''].filter(Boolean)); break;
     case 'check_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}non-return (check) valve`; a.push(...tail); break;
     case 'isolation_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}isolation valve`; a.push(...tail); break;
     case 'control_valve': core = `${dn}${has(e.cv_function) ? n(e.cv_function) + ' ' : ''}control valve`; a.push(...tail, ...(has(e.fail_position) ? [n(e.fail_position)] : [])); break;
@@ -94,7 +94,7 @@ function choicesFor(attr, el) {
   return c || [];
 }
 function hint(scope, owner, attr) {
-  if (attr === 'dn' && scope === 'line') { const q = num(lget(owner, 'flow_ls')); if (q) { const s = suggestDN(q, ...REF.criteria.vTarget); if (s.length) return ` Suggest DN${s.join(' / ')} for ${q} L/s.`; } }
+  if (attr === 'dn' && scope === 'line') { const q = num(lget(owner, 'flow_ls')); if (q) { const s = suggestDN(q, ...REF.criteria.vTarget); if (s.length) return ` Suggest DN${s.join(' / ')} for ${fq(q)}.`; } }
   if (attr === 'dn' && scope === 'element') { const i = ins(owner.id)[0]; if (i && has(lget(i, 'dn'))) return ` Connected line is DN${lget(i, 'dn')}.`; }
   return '';
 }
@@ -157,7 +157,7 @@ function runRules() {
       const fl = fluidOf(o) || {}, head = num(p.duty_head_m), dp = num(lget(o, 'design_pressure_kpag'));
       if (head && dp !== null) { const kpa = head * (fl.sg || 1) * 9.81; if (dp < kpa) out.push(F('ERROR', 'PUMP-PRESSURE', p.id, `${p.id} duty head ${head} m ≈ ${kpa.toFixed(0)} kPa but discharge line ${o.id} design pressure is ${dp} kPa. Shut-off head and suction pressure are higher still.`)); }
       const q = num(p.duty_flow_ls), lf = num(lget(o, 'flow_ls'));
-      if (q && lf !== null && Math.abs(q - lf) > 0.02 * q) out.push(F('WARN', 'PUMP-FLOW', p.id, `${p.id} duty flow ${q} L/s differs from line ${o.id} flow ${lf} L/s.`));
+      if (q && lf !== null && Math.abs(q - lf) > 0.02 * q) out.push(F('WARN', 'PUMP-FLOW', p.id, `${p.id} duty flow ${fq(q)} differs from line ${o.id} flow ${fq(lf)}.`));
     }
     out.push(F('QUESTION', 'PUMP-SURGE', p.id, `${p.id}: has pump-trip surge / water hammer been assessed? Long WA conveyance lines with NRVs often need surge vessels, slow-closing NRVs or anti-slam air valves.`));
     out.push(F('QUESTION', 'PUMP-STBY', p.id, `${p.id}: is a standby unit required? Consider the consequence of losing the water supply (dust suppression, process, camp).`));
@@ -216,7 +216,7 @@ function runRules() {
     const fi = i.map(l => num(lget(l, 'flow_ls'))), fo = o.map(l => num(lget(l, 'flow_ls')));
     if ([...fi, ...fo].some(v => v === null)) return;
     const si = fi.reduce((a, b) => a + b, 0), so = fo.reduce((a, b) => a + b, 0);
-    if (Math.abs(si - so) > crit.flowTol * Math.max(si, 1e-9)) out.push(F('WARN', 'FLOW-BAL', e.id, `Flow does not balance at ${e.id}: in ${si} L/s vs out ${so} L/s.`));
+    if (Math.abs(si - so) > crit.flowTol * Math.max(si, 1e-9)) out.push(F('WARN', 'FLOW-BAL', e.id, `Flow does not balance at ${e.id}: in ${fq(si)} vs out ${fq(so)}.`));
   });
   // ---- lines
   const above = [], buried = [], uv = [], temp = [];
@@ -276,10 +276,10 @@ function buildLists() {
   const oc = openCounts();
   const L = {};
   const firstLine = id => (outs(id)[0] || ins(id)[0] || null);
-  L.equipment = { head: ['Tag', 'Description', 'Equipment', 'Sub-type', 'Type', 'Fluid', 'Duty flow (L/s)', 'Duty head (m)', 'Drive', 'Power (kW)', 'Standby', 'Material', 'Volume (kL)', 'Vendor', 'Model', 'Open items'], rows: [] };
+  L.equipment = { head: ['Tag', 'Description', 'Equipment', 'Sub-type', 'Type', 'Fluid', 'Duty flow (' + fL() + ')', 'Duty head (m)', 'Drive', 'Power (kW)', 'Standby', 'Material', 'Volume (kL)', 'Vendor', 'Model', 'Open items'], rows: [] };
   S.elements.filter(e => tdef(e).cat === 'equipment' || tdef(e).cat === 'custom').forEach(e => {
     const ln = firstLine(e.id), fl = ln && fluidOf(ln);
-    L.equipment.rows.push([e.id, descOf(e), tdef(e).name, e.subtype ?? '', e.pump_type ?? '', fl ? fl.name : '', e.duty_flow_ls ?? '', e.duty_head_m ?? '', e.drive ?? '', e.power_kw ?? '', e.standby ?? '', e.casing_material ?? e.tank_material ?? '', e.volume_kl ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
+    L.equipment.rows.push([e.id, descOf(e), tdef(e).name, e.subtype ?? '', e.pump_type ?? '', fl ? fl.name : '', (has(e.duty_flow_ls) ? +fr(e.duty_flow_ls, 3) : ''), e.duty_head_m ?? '', e.drive ?? '', e.power_kw ?? '', e.standby ?? '', e.casing_material ?? e.tank_material ?? '', e.volume_kl ?? '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]);
   });
   L.valves = { head: ['Tag', 'Description', 'Valve type', 'Style / function', 'DN', 'PN', 'Body material', 'Actuation', 'Fail position', 'Line', 'Fluid', 'Location (from > to)', 'Discharge to', 'Vendor', 'Model', 'Open items'], rows: [] };
   S.elements.filter(e => VALVES.has(e.type)).forEach(e => {
@@ -289,10 +289,10 @@ function buildLists() {
   L.valves.rows.sort((a, b) => String(a[2]).localeCompare(b[2]) || String(a[0]).localeCompare(b[0]));
   L.instruments = { head: ['Tag', 'Description', 'Instrument', 'Type', 'DN', 'Signal', 'Line', 'Fluid', 'Vendor', 'Model', 'Open items'], rows: [] };
   ofType('flowmeter').forEach(e => { const i = ins(e.id)[0], fl = i && fluidOf(i); L.instruments.rows.push([e.id, descOf(e), 'Flowmeter', e.meter_type ?? '', e.dn ?? '', e.signal ?? '', i ? i.id : '', fl ? fl.name : '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]); });
-  L.lines = { head: ['Line', 'From', 'To', 'Fluid', 'DN', 'Material', 'PN', 'Installation', 'Length (m)', 'Flow (L/s)', 'Velocity (m/s)', 'HW loss (m/km, indicative)', 'Op P (kPa g)', 'Design P (kPa g)', 'Design T (°C)', 'Open items'], rows: [] };
+  L.lines = { head: ['Line', 'From', 'To', 'Fluid', 'DN', 'Material', 'PN', 'Installation', 'Length (m)', 'Flow (' + fL() + ')', 'Velocity (m/s)', 'HW loss (m/km, indicative)', 'Op P (kPa g)', 'Design P (kPa g)', 'Design T (°C)', 'Open items'], rows: [] };
   S.lines.forEach(l => {
     const fl = fluidOf(l), mat = matOf(l), dn = num(l.id_mm) || num(lget(l, 'dn')), q = num(lget(l, 'flow_ls')), v = velocity(q, dn), hl = hwLoss(q, dn, mat && mat.hw);
-    L.lines.rows.push([l.id, l.from, l.to, fl ? fl.name : '', lget(l, 'dn') ?? '', lget(l, 'material') ?? '', lget(l, 'pressure_class') ?? '', lget(l, 'installation') ?? '', lget(l, 'length_m') ?? '', q ?? '', v ? +v.toFixed(2) : '', hl ? +hl.toFixed(1) : '', lget(l, 'op_pressure_kpag') ?? '', lget(l, 'design_pressure_kpag') ?? '', lget(l, 'design_temp_c') ?? '', oc[l.id] || 0]);
+    L.lines.rows.push([l.id, l.from, l.to, fl ? fl.name : '', lget(l, 'dn') ?? '', lget(l, 'material') ?? '', lget(l, 'pressure_class') ?? '', lget(l, 'installation') ?? '', lget(l, 'length_m') ?? '', (q !== null && q !== undefined ? +fr(q, 3) : ''), v ? +v.toFixed(2) : '', hl ? +hl.toFixed(1) : '', lget(l, 'op_pressure_kpag') ?? '', lget(l, 'design_pressure_kpag') ?? '', lget(l, 'design_temp_c') ?? '', oc[l.id] || 0]);
   });
   // ---- MTO
   const pipe = {};

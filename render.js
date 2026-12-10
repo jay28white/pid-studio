@@ -220,7 +220,7 @@ function renderPID(opts = {}) {
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
     const dnS = has(dn) ? 'DN' + dn : 'DN?', pnS = has(pn) ? ' PN' + pn : '', lc = sx ? SEV_COL.WARN : INK;
-    const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? lget(l, 'flow_ls') + ' L/s' : ''].filter(Boolean).join(' · ');
+    const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? +fr(lget(l, 'flow_ls'), 2) + ' ' + fL() : ''].filter(Boolean).join(' · ');
     const R1 = (t, fs = 9.5) => ({ t, fs, b: true, col: lc }), R2 = { t: t2, fs: 8.5, b: false, col: GREY };
     const tiers = [[R1(`${l.id}  ${dnS} ${has(mat) ? nice(mat) : 'material?'}${pnS}`), ...(t2 ? [R2] : [])],
       [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${pnS}`), ...(t2 ? [R2] : [])],
@@ -258,7 +258,7 @@ function renderPID(opts = {}) {
     }
     if (e.type === 'pump' || e.type === 'tank') {
       const rows = e.type === 'pump'
-        ? [has(e.duty_flow_ls) ? `Q ${e.duty_flow_ls} L/s` : 'Q ?', has(e.duty_head_m) ? `H ${e.duty_head_m} m` : 'H ?', has(e.drive) ? nice(e.drive) : '', has(e.casing_material) ? nice(e.casing_material) : '', has(e.vendor) ? e.vendor : '']
+        ? [has(e.duty_flow_ls) ? `Q ${+fr(e.duty_flow_ls, 2)} ${fL()}` : 'Q ?', has(e.duty_head_m) ? `H ${e.duty_head_m} m` : 'H ?', has(e.drive) ? nice(e.drive) : '', has(e.casing_material) ? nice(e.casing_material) : '', has(e.vendor) ? e.vendor : '']
         : [has(e.volume_kl) ? `${e.volume_kl} kL` : 'volume ?', has(e.tank_material) ? nice(e.tank_material) : ''];
       const rr = rows.filter(Boolean), bx = p[0] - 46, by = p[1] + (e.type === 'tank' ? 58 : 50);
       s.push(`<rect x="${bx}" y="${by}" width="92" height="${rr.length * 11 + 6}" fill="${PAPER}" stroke="${GREY}" stroke-width=".8"/>`);
@@ -546,7 +546,7 @@ function renderIso(opts = {}) {
       s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(t === 'air_valve' && e.style === 'anti_surge' ? 'antisurge_av' : TYPES[t] ? t : 'custom', 1.8)}</g>`);
       if (t === 'flowmeter') {
         s.push(`<text x="${p[0]}" y="${p[1] - 26}" font-size="8" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">FT</text>`);
-        if (flow) s.push(`<rect x="${p[0] - 42}" y="${p[1] - 60}" width="84" height="24" rx="4" fill="#0b2a55" stroke="#fff" stroke-width="1.2"/><text class="ft-read" data-ft="${esc(id)}" x="${p[0]}" y="${p[1] - 42}" font-size="15" font-weight="bold" text-anchor="middle" fill="#7dd3fc">0.0 L/s</text>`);
+        if (flow) s.push(`<rect x="${p[0] - 42}" y="${p[1] - 60}" width="84" height="24" rx="4" fill="#0b2a55" stroke="#fff" stroke-width="1.2"/><text class="ft-read" data-ft="${esc(id)}" x="${p[0]}" y="${p[1] - 42}" font-size="15" font-weight="bold" text-anchor="middle" fill="#7dd3fc">0.0 ${fL()}</text>`);
       }
     }
     const info = elInfo(e)[0];

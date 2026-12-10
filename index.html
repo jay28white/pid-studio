@@ -6,16 +6,18 @@
 <title>Sketch to P&ID Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-10a</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="bname">Sketch to P&amp;ID</span><span class="bsub" id="projName"></span><span class="bsub" id="build" title="If this does not match the latest version you were given, press Ctrl+Shift+R">build 2026-12-10b</span></div>
     <ol class="steps" id="steps" aria-label="Workflow"></ol>
     <div class="actions">
       <button class="btn pri" id="btnRecognise" title="Read the sketch with Claude and build a draft P&amp;ID">Recognise sketch</button>
       <button class="btn" id="btnCheck" title="Run the rule checks and the AI review">Check</button>
       <button class="btn" id="btnExcel" title="Download equipment, valve, line lists and MTO as .xlsx">Excel</button>
+      <span class="hgrp"><label class="small muted" for="selFlowU" style="display:flex;align-items:center;gap:4px">Flow <select class="in" id="selFlowU" style="width:auto;padding:4px 6px" title="Flow unit used everywhere in the tool"><option value="ls">L/s</option><option value="m3h">m³/h</option></select></label></span>
       <span class="hgrp"><button class="btn" id="btnUndo" title="Undo the last change or pen mark (Ctrl+Z)" disabled>&#8630; Undo</button><button class="btn" id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo &#8631;</button></span>
       <button class="btn" id="btnSave" title="Save the project as a file you can reopen later (Ctrl+S). It is also kept in this browser automatically.">&#128190; Save</button><span class="savestat" id="saveStat" aria-live="polite"></span>
       <button class="btn ghost" id="btnProject" aria-haspopup="true">Project</button>
@@ -111,7 +113,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-(function(){var v="20261210a",f=["legend", "data", "model", "npshbasis", "sysinfo", "layout", "render", "hydro", "hydui", "mitigation", "anim", "spool", "pump", "ai", "sketchpad", "app"],b="";
+(function(){var v="20261210b",f=["legend", "data", "model", "npshbasis", "sysinfo", "layout", "render", "hydro", "hydui", "mitigation", "anim", "spool", "pump", "ai", "sketchpad", "app"],b="";
 try{var x=new XMLHttpRequest();x.open("GET","legend.js?v="+v,false);x.send();if(x.status!==200||/^\s*<!doctype|^\s*<html/i.test(x.responseText))b="js/";}catch(e){b="js/";}
 document.write('<link rel="stylesheet" href="'+(b?"css/":"")+'style.css?v='+v+'">');
 f.forEach(function(n){document.write('<script src="'+b+n+'.js?v='+v+'"><\/script>');});})();
