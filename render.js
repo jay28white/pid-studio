@@ -219,12 +219,12 @@ function renderPID(opts = {}) {
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${INK}" stroke-width="${2 + Math.min(2, (num(dn) || 100) / 150)}" stroke-linejoin="round" ${lget(l, 'installation') === 'buried' ? 'stroke-dasharray="10 4"' : ''}/>`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
-    const dnS = has(dn) ? 'DN' + dn : 'DN?', pnS = has(pn) ? ' PN' + pn : '', lc = sx ? SEV_COL.WARN : INK;
+    const ov = typeof lineOvr === 'function' ? lineOvr(l) : [], dnS = (has(dn) ? 'DN' + dn : 'DN?') + (ov.includes('dn') ? '*' : ''), pnS = (has(pn) ? ' PN' + pn : '') + (ov.includes('pressure_class') ? '*' : ''), lc = sx ? SEV_COL.WARN : ov.length ? '#c2410c' : INK, mk = ov.includes('material') ? '*' : '';
     const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? +fr(lget(l, 'flow_ls'), 2) + ' ' + fL() : ''].filter(Boolean).join(' · ');
     const R1 = (t, fs = 9.5) => ({ t, fs, b: true, col: lc }), R2 = { t: t2, fs: 8.5, b: false, col: GREY };
-    const tiers = [[R1(`${l.id}  ${dnS} ${has(mat) ? nice(mat) : 'material?'}${pnS}`), ...(t2 ? [R2] : [])],
-      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${pnS}`), ...(t2 ? [R2] : [])],
-      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${pnS}`)], [R1(`${l.id}  ${dnS}`)], [R1(l.id)]];
+    const tiers = [[R1(`${l.id}  ${dnS} ${has(mat) ? nice(mat) : 'material?'}${mk}${pnS}`), ...(t2 ? [R2] : [])],
+      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${mk}${pnS}`), ...(t2 ? [R2] : [])],
+      [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${mk}${pnS}`)], [R1(`${l.id}  ${dnS}`)], [R1(l.id)]];
     const lab = placeLineLabel(PL, pts, tiers, l.id, 2 + Math.min(2, (num(dn) || 100) / 150));
     if (lab) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
@@ -293,7 +293,7 @@ function renderPID(opts = {}) {
     s.push(`${g}<text x="${x + 24}" y="${y + 4}" font-size="9">${esc(t === '__node' ? 'Hydraulic node' : t === '__spool' ? 'Spool drawing section' : t === 'air_valve' ? 'Air valve (with isolating valve)' : t === 'relief_valve' ? 'Pressure relief valve (spring loaded)' : t === 'tee' ? 'T-piece' : tdef(t).name)}</text>`);
   });
   const P = S.project, fluids = Object.values(S.fluids).map(f => { const r = { ...(REF.fluidPresets[f.preset] || {}), ...f }; return `${r.name || f.preset}${r.salinity ? ' (' + r.salinity + ')' : ''}${has(f.temp_c) ? ', ' + f.temp_c + ' °C' : ''}`; });
-  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Corners = 90° bends. Rings = hydraulic nodes.`, `${fluids.length + 3}. Dots on symbols = open review findings.`, `${fluids.length + 4}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Items sit on straight pipe;`, `    the pipe turns after the item, never at it.`];
+  const notes = ['NOTES', ...(fluids.length ? fluids.map((f, i) => `${i + 1}. Fluid: ${f}`) : ['1. Fluid not defined']), `${fluids.length + 1}. Design ambient ${REF.climate.ambientMin}–${REF.climate.ambientMax} °C (WA). Sizes in DN (mm).`, `${fluids.length + 2}. Dashed pipe = buried. Corners = 90° bends. Rings = hydraulic nodes.`, `${fluids.length + 3}. Dots on symbols = open review findings.`, `${fluids.length + 4}. Bends: ${lay.stats.total}${lay.stats.sketch !== null ? ' (hand sketch: ' + lay.stats.sketch + ')' : ''}. Items sit on straight pipe;`, `    the pipe turns after the item, never at it.`, ...(S.lines.some(l => lineOvr(l).length) ? ['* Line value differs from the System information default.'] : [])];
   if (abbrNote) notes.push(abbrNote.length > 62 ? abbrNote.slice(0, 62).replace(/,[^,]*$/, ',') : abbrNote, ...(abbrNote.length > 62 ? [abbrNote.slice(abbrNote.slice(0, 62).replace(/,[^,]*$/, ',').length).trim()] : []));
   const nx = minx + W - 420, ny = maxy - 110;
   s.push(`<rect x="${nx}" y="${ny}" width="400" height="${notes.length * 12 + 10}" fill="none" stroke="${GREY}" stroke-width=".8"/>`);

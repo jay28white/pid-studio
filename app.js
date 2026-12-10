@@ -724,7 +724,9 @@ function fieldHTML(scope, owner, attr) {
   else if (ch.length || ['fluid', 'material', 'vendor', 'subtype', 'style'].includes(attr) && d.choices) input = `<select ${key} class="${missing ? 'miss' : ''}">${optHTML(ch, val, inh !== undefined ? `(default: ${nice(inh)})` : '')}</select>`;
   else input = `<input ${key} class="${missing ? 'miss' : ''}" type="${d.type === 'num' ? 'number' : 'text'}" step="any" value="${esc(val ?? '')}" placeholder="${inh !== undefined ? 'default ' + esc(inh) : ''}">`;
   const h = hint(scope, owner, attr);
-  return `<div class="fld"><label>${esc(d.label || attr)}</label>${input}${h ? `<span class="inh">${esc(h.trim())}</span>` : ''}</div>`;
+  let badge = '';
+  if (isLine && DEF_ATTRS.includes(attr) && has(S.defaults[attr])) badge = has(owner[attr]) && String(owner[attr]) !== String(S.defaults[attr]) ? `<span class="inh" style="color:#c2410c"><b>Differs from the System information default (${esc(attr === 'dn' ? 'DN' + S.defaults[attr] : nice(S.defaults[attr]))}).</b> <a href="#" data-resetdef="${esc(owner.id)}.${esc(attr)}">Use the default</a></span>` : `<span class="inh">Follows the System information default.</span>`;
+  return `<div class="fld"><label>${esc(d.label || attr)}</label>${input}${badge}${h ? `<span class="inh">${esc(h.trim())}</span>` : ''}</div>`;
 }
 const typeOptions = cur => `${Object.keys(TYPES).map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(TYPES[k].name)}</option>`).join('')}${Object.entries(S.custom).map(([k, v]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(v.name)} (custom)</option>`).join('')}${cur === 'unknown' ? '<option value="unknown" selected>Unconfirmed</option>' : ''}`;
 
@@ -1065,6 +1067,7 @@ function bindSide() {
   const b = $('#sideBody');
   $('#sideTabs').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; view.tab = t.dataset.t; renderSide(); });
   b.addEventListener('click', async e => {
+    const rd = e.target.closest('[data-resetdef]'); if (rd) { e.preventDefault(); const [lid, at] = rd.dataset.resetdef.split('.'); sysResetOvr(lid, at); renderSide(); return; }
     const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
     if (a === 'sel') select(id, true);
     if (a === 'locate') select(id, true);
@@ -1107,10 +1110,10 @@ function bindSide() {
     if (d && d.unit === 'flow' && v !== '') v = +(+fin(v)).toFixed(6);   // typed in the chosen flow unit, stored in L/s
     const put = obj => { if (v === '' || v === undefined) delete obj[at]; else obj[at] = v; };
     if (sc === 'project') S.project[at] = v;
-    else if (sc === 'defaults') put(S.defaults);
+    else if (sc === 'defaults') { if (DEF_ATTRS.includes(at)) { sysChangeDefault(at, v).then(() => renderSide()); return; } put(S.defaults); }
     else if (sc === 'fluid') { put(S.fluids[id]); if (at === 'preset' && v && !S.fluids[id].name) S.fluids[id].name = REF.fluidPresets[v].name; }
     else if (sc === 'element') { put(E(id)); if (at === 'dn') delete E(id).dn_auto; }
-    else if (sc === 'line') put(S.lines.find(l => l.id === id));
+    else if (sc === 'line') { const ln = S.lines.find(l => l.id === id); put(ln); if (DEF_ATTRS.includes(at) && has(ln[at]) && String(ln[at]) === String(S.defaults[at])) delete ln[at]; }   // typing the default value means: follow the default
     else if (sc === 'node') { const l = S.lines.find(x => x.id === id), n = l && lineNodes(l).find(q => q.id === t.dataset.nid), L = num(lget(l, 'length_m')); if (n) n.at_m = Math.max(0, L ? Math.min(L, +v || 0) : (+v || 0)); }
     else if (sc === 'lfrom') S.lines.find(l => l.id === id).from = v;
     else if (sc === 'lto') S.lines.find(l => l.id === id).to = v;

@@ -61,10 +61,36 @@ function sysChecks(out, F) {
   if (!pi) add('WARN', 'SYS-DN', 'System information: no default pipe size is set. Lines with no DN of their own have no size, so friction, pump selection and NPSH cannot use them.');
   else if (pi.V !== null && pi.V > REF.criteria.vMax) add('WARN', 'SYS-DN-V', `System information: the default pipe DN${pi.dn} carries ${pi.V.toFixed(2)} m/s at the design flow of ${fq(pi.Q)}, above the ${REF.criteria.vMax} m/s limit.${pi.sug.length ? ' Suggested DN' + pi.sug.join(' / ') + '.' : ''}`);
   if (pi && !has(S.defaults.material)) add('WARN', 'SYS-MAT', 'System information: no default pipe material is set.');
-  const own = S.lines.filter(l => has(l.dn) && pi && num(l.dn) !== pi.dn); if (pi && own.length) add('INFO', 'SYS-DN-OWN', `${own.length} line(s) have their own DN that differs from the default DN${pi.dn} (${own.slice(0, 6).map(l => l.id + ' DN' + l.dn).join(', ')}${own.length > 6 ? ', ...' : ''}). That is fine where the sketch says so.`);
+  const ov = sysOvrList(); if (ov.length) add('INFO', 'SYS-DN-OWN', `${new Set(ov.map(x => x.id)).size} line(s) hold their own value that differs from the System information defaults (${ov.slice(0, 5).map(x => x.id + ' ' + x.a + ' ' + x.own).join(', ')}${ov.length > 5 ? ', ...' : ''}). They are marked * on the P&ID. Fine where the sketch says so; reset them on the System information tab to follow the default.`);
   if (y.method === 'hw') add('INFO', 'SYS-METHOD', 'Hazen-Williams is selected: steady-state friction uses it, but the transient (surge) solver always uses Darcy-Weisbach with Colebrook-White.');
 }
 
+/* ---- Link between System information defaults and the P&ID. A line holds a value of its own only where it differs from the default;
+   changing a default makes every line follow it (after asking), and every line that holds its own different value is flagged. ---- */
+const DEF_ATTRS = ['dn', 'material', 'pressure_class', 'installation', 'design_temp_c'];
+function lineOvr(l) { return DEF_ATTRS.filter(a => has(l[a]) && has(S.defaults[a]) && String(l[a]) !== String(S.defaults[a])); }   // attributes where this line departs from the default
+function sysOvrList() { const o = []; S.lines.forEach(l => lineOvr(l).forEach(a => o.push({ id: l.id, a, own: l[a], def: S.defaults[a] }))); return o; }
+function sysElOvr() { return S.elements.filter(e => e.dn_auto === undefined && has(e.dn) && e.type in SYS_VALVE_TYPES).map(e => e.id); }
+async function sysChangeDefault(a, v) {
+  const had = S.lines.filter(l => has(l[a]) && String(l[a]) !== String(v));
+  const lab = (ATTRS[a] || {}).label || a, nm = x => a === 'dn' ? 'DN' + x : nice(x);
+  if (v === '' || v === undefined) delete S.defaults[a]; else S.defaults[a] = v;
+  if (had.length && has(v)) {
+    const ex = had.slice(0, 5).map(l => `${l.id} ${nm(l[a])}`).join(', ') + (had.length > 5 ? ', ...' : '');
+    const r = await modal('Update the P&ID to the new default?', `<p class="small"><b>${had.length} line(s)</b> hold their own ${esc(lab)} that differs from the new default <b>${esc(nm(v))}</b> (${esc(ex)}).</p>
+      <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="dd" data-mf="all" checked> <span><b>Make every line follow the default (recommended).</b> The values on those lines are cleared, so the P&amp;ID, hydraulics, pumps, NPSH and spools all use ${esc(nm(v))}.</span></label><br>
+      <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="dd" data-mf="keep"> <span><b>Keep those lines as they are.</b> They stay as overrides and are flagged (*) on the P&amp;ID and listed under System information.</span></label>`,
+      [{ label: 'Apply', value: true, pri: true }]);
+    if (r.inputs.all) { had.forEach(l => delete l[a]); if (a === 'dn') S.elements.forEach(e => { if (e.type in SYS_VALVE_TYPES && has(e.dn) && !e.dn_auto) delete e.dn; }); }
+  }
+  sysApplySizing(); SYS.design = null; touch();
+}
+function sysResetOvr(id, a) { const l = S.lines.find(x => x.id === id); if (l) { if (a) delete l[a]; else DEF_ATTRS.forEach(k => delete l[k]); } sysApplySizing(); touch(); }
+function sysOvrHTML() {
+  const o = sysOvrList(), ev = sysElOvr(), nm = (a, x) => a === 'dn' ? 'DN' + x : nice(x), lb = a => (ATTRS[a] || {}).label || a;
+  if (!o.length && !ev.length) return '<div class="card ok"><span>Every line follows the System information defaults. Nothing is overridden.</span></div>';
+  return `<div class="tw"><table class="t"><thead><tr><th>Line</th><th>Setting</th><th>On the line</th><th>System information default</th><th></th></tr></thead><tbody>${o.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(lb(x.a))}</td><td class="n"><b style="color:#c2410c">${esc(nm(x.a, x.own))}</b></td><td class="n">${esc(nm(x.a, x.def))}</td><td><button class="btn sm" data-sact="reset" data-l="${esc(x.id)}" data-a="${x.a}">Use the default</button></td></tr>`).join('')}${ev.length ? `<tr><td colspan="5" class="muted small">${ev.length} valve(s) have a size typed on the item, so the sizing rules do not change them: ${esc(ev.join(', '))}</td></tr>` : ''}</tbody></table></div>${o.length ? '<div class="row"><button class="btn" data-sact="resetall">Reset every line to the defaults</button></div>' : ''}`;
+}
 const SYS = { design: null };
 function sysRender() {
   const el = $('#sysPane'); if (!el) return;
@@ -116,6 +142,7 @@ function sysRender() {
   ${row('', 'Scour valve size', `<select class="in" data-sys="scour_dn">${optHTML([50, 80, 100, 150, 200], y.scour_dn, 'Same as the sketch / line')}</select>`, 'DN mm')}
   </tbody></table></div>
   ${pinfo}
+  <h3 style="margin-top:14px">Lines that differ from the defaults <span class="hint">marked * on the P&amp;ID</span></h3>${sysOvrHTML()}
   <p class="hint">The default size, material and PN fill every line that has none of its own (the Data tab shows them as "default"). A line only needs a value where the sketch gives a different one. Flowmeters are always the line size. "One size smaller" steps down the standard DN list from the line the valve sits in; the check then reports the reducers needed. Air valves, relief valves and bladder vessels added from the Mitigation tools use the main line's material and PN, and an air valve takes the connection size above unless you enter another in the insert dialog.</p>
   <div class="row"><button class="btn" data-sact="sizing">Apply the valve sizes to the P&amp;ID now</button><span class="hint">Sizes typed on an item in the Item tab are never overwritten. This also runs automatically when you change a rule.</span></div></div>
   <p class="hint">Leave the viscosity blank to calculate it from the fluid temperature. Leave the back pressure blank to use the discharge tank level. The back pressure is the pressure at the discharge point (for a tank, the water depth above its inlet): it sets the pump head the system needs.</p>
@@ -127,7 +154,7 @@ function sysRender() {
     if (rk) { y.ref = y.ref || {}; y.ref[rk] = t.value; autosave(); sysRender(); return; }
     if (!k) return; const v = t.value, f = sysFluid();
     if (k === 'flow_unit') { y.flow_unit = v === 'm3h' ? 'm3h' : 'ls'; SYS.design = null; touch(); if (typeof syncFlowUnitSel === 'function') syncFlowUnitSel(); return; }
-    if (k.startsWith('d_')) { const a = k.slice(2); if (v === '') delete S.defaults[a]; else S.defaults[a] = a === 'material' ? v : +v; sysApplySizing(); SYS.design = null; touch(); return; }
+    if (k.startsWith('d_')) { const a = k.slice(2); sysChangeDefault(a, v === '' ? '' : (a === 'material' ? v : +v)); return; }
     if (k === 'v_iso' || k === 'v_chk' || k === 'v_ctl') { y[k] = v; sysApplySizing(); touch(); return; }
     if (k === 'av_dn' || k === 'scour_dn') { if (v === '') delete y[k]; else y[k] = +v; sysApplySizing(); touch(); return; }
     if (k === 'flow_ls') { if (v === '') delete y.flow_ls; else y.flow_ls = +(+fin(v)).toFixed(6); SYS.design = null; touch(); return; }
@@ -143,6 +170,8 @@ function sysRender() {
     if (a === 'calc') { SYS.design = hydDesign(); sysRender(); }
     else if (a === 'apply') { const n = hydApplyDesign(SYS.design); if (n) { SYS.design = null; touch(); toast(`Pump duty set on ${n} pump(s) from the design calculation.`); } }
     else if (a === 'sizing') { const n = sysApplySizing(); touch(); toast(n ? `Sized ${n} valve(s) from the rules.` : 'Every valve already has a size or no rule applies.'); }
+    else if (a === 'reset') { sysResetOvr(b.dataset.l, b.dataset.a); toast('Line set back to the default.'); }
+    else if (a === 'resetall') { S.lines.forEach(l => lineOvr(l).forEach(k => delete l[k])); sysApplySizing(); touch(); toast('Every line now follows the System information defaults.'); }
     else if (a === 'hyd') { document.querySelector('.dtab[data-d="hyd"]').click(); }
   };
 }

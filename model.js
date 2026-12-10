@@ -289,10 +289,10 @@ function buildLists() {
   L.valves.rows.sort((a, b) => String(a[2]).localeCompare(b[2]) || String(a[0]).localeCompare(b[0]));
   L.instruments = { head: ['Tag', 'Description', 'Instrument', 'Type', 'DN', 'Signal', 'Line', 'Fluid', 'Vendor', 'Model', 'Open items'], rows: [] };
   ofType('flowmeter').forEach(e => { const i = ins(e.id)[0], fl = i && fluidOf(i); L.instruments.rows.push([e.id, descOf(e), 'Flowmeter', e.meter_type ?? '', e.dn ?? '', e.signal ?? '', i ? i.id : '', fl ? fl.name : '', e.vendor ?? '', e.model ?? '', oc[e.id] || 0]); });
-  L.lines = { head: ['Line', 'From', 'To', 'Fluid', 'DN', 'Material', 'PN', 'Installation', 'Length (m)', 'Flow (' + fL() + ')', 'Velocity (m/s)', 'HW loss (m/km, indicative)', 'Op P (kPa g)', 'Design P (kPa g)', 'Design T (°C)', 'Open items'], rows: [] };
+  L.lines = { head: ['Line', 'From', 'To', 'Fluid', 'DN', 'Material', 'PN', 'Installation', 'Length (m)', 'Flow (' + fL() + ')', 'Velocity (m/s)', 'HW loss (m/km, indicative)', 'Op P (kPa g)', 'Design P (kPa g)', 'Design T (°C)', 'Differs from System information default', 'Open items'], rows: [] };
   S.lines.forEach(l => {
     const fl = fluidOf(l), mat = matOf(l), dn = num(l.id_mm) || num(lget(l, 'dn')), q = num(lget(l, 'flow_ls')), v = velocity(q, dn), hl = hwLoss(q, dn, mat && mat.hw);
-    L.lines.rows.push([l.id, l.from, l.to, fl ? fl.name : '', lget(l, 'dn') ?? '', lget(l, 'material') ?? '', lget(l, 'pressure_class') ?? '', lget(l, 'installation') ?? '', lget(l, 'length_m') ?? '', (q !== null && q !== undefined ? +fr(q, 3) : ''), v ? +v.toFixed(2) : '', hl ? +hl.toFixed(1) : '', lget(l, 'op_pressure_kpag') ?? '', lget(l, 'design_pressure_kpag') ?? '', lget(l, 'design_temp_c') ?? '', oc[l.id] || 0]);
+    L.lines.rows.push([l.id, l.from, l.to, fl ? fl.name : '', lget(l, 'dn') ?? '', lget(l, 'material') ?? '', lget(l, 'pressure_class') ?? '', lget(l, 'installation') ?? '', lget(l, 'length_m') ?? '', (q !== null && q !== undefined ? +fr(q, 3) : ''), v ? +v.toFixed(2) : '', hl ? +hl.toFixed(1) : '', lget(l, 'op_pressure_kpag') ?? '', lget(l, 'design_pressure_kpag') ?? '', lget(l, 'design_temp_c') ?? '', (typeof lineOvr === 'function' ? lineOvr(l).map(a => a + ' = ' + l[a] + ' (default ' + S.defaults[a] + ')').join('; ') : ''), oc[l.id] || 0]);
   });
   // ---- MTO
   const pipe = {};
