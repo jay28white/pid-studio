@@ -171,3 +171,6 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-10c
 - System information defaults now drive the P&ID. Changing the default DN, material, PN, installation or design temperature (on System information or the Data tab) asks whether every line should follow it (recommended) or keep its own value. Lines follow by holding no value of their own.
 - A line that holds a value different from the default is flagged: `*` and an orange label on the P&ID (with a note), a "Differs from the System information default" message and "Use the default" link on the Item tab fields, a list with reset buttons on System information, an Excel column, and an info check. Typing the default value on a line makes it follow the default again.
+
+## Build 2026-12-10d
+- Valves now follow the System information sizing rules (same as the line, or one size smaller) unless a size was typed on the item (flagged as an override, with "Use the rule" on the Item tab and "Make them follow the rules" on System information). Valves that previously held a size of their own now follow the rule.

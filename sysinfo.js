@@ -21,7 +21,7 @@ const SYS_VALVE_TYPES = { isolation_valve: 'v_iso', check_valve: 'v_chk', contro
 function sysApplySizing() {
   const y = sysData(); let n = 0;
   S.elements.forEach(e => {
-    if (has(e.dn) && !e.dn_auto) return;
+    if (e.dn_own || e.manual) return;   // a size typed on the item is an override; every other valve follows the rule
     let dn = null;
     if (e.type in SYS_VALVE_TYPES) { const l = ins(e.id)[0] || outs(e.id)[0], ld = l ? num(lget(l, 'dn')) : null; if (!ld) return; const rule = SYS_VALVE_TYPES[e.type] ? y[SYS_VALVE_TYPES[e.type]] : 'line'; dn = rule === 'down1' ? stdDnDown(ld) : ld; }
     else if (e.type === 'air_valve' && num(y.av_dn) > 0 && e.style !== 'anti_surge' && !e.manual) dn = +y.av_dn;
@@ -70,7 +70,7 @@ function sysChecks(out, F) {
 const DEF_ATTRS = ['dn', 'material', 'pressure_class', 'installation', 'design_temp_c'];
 function lineOvr(l) { return DEF_ATTRS.filter(a => has(l[a]) && has(S.defaults[a]) && String(l[a]) !== String(S.defaults[a])); }   // attributes where this line departs from the default
 function sysOvrList() { const o = []; S.lines.forEach(l => lineOvr(l).forEach(a => o.push({ id: l.id, a, own: l[a], def: S.defaults[a] }))); return o; }
-function sysElOvr() { return S.elements.filter(e => e.dn_auto === undefined && has(e.dn) && e.type in SYS_VALVE_TYPES).map(e => e.id); }
+function sysElOvr() { return S.elements.filter(e => e.dn_own && has(e.dn) && e.type in SYS_VALVE_TYPES).map(e => e.id); }
 async function sysChangeDefault(a, v) {
   const had = S.lines.filter(l => has(l[a]) && String(l[a]) !== String(v));
   const lab = (ATTRS[a] || {}).label || a, nm = x => a === 'dn' ? 'DN' + x : nice(x);
@@ -81,7 +81,7 @@ async function sysChangeDefault(a, v) {
       <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="dd" data-mf="all" checked> <span><b>Make every line follow the default (recommended).</b> The values on those lines are cleared, so the P&amp;ID, hydraulics, pumps, NPSH and spools all use ${esc(nm(v))}.</span></label><br>
       <label class="chk" style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="dd" data-mf="keep"> <span><b>Keep those lines as they are.</b> They stay as overrides and are flagged (*) on the P&amp;ID and listed under System information.</span></label>`,
       [{ label: 'Apply', value: true, pri: true }]);
-    if (r.inputs.all) { had.forEach(l => delete l[a]); if (a === 'dn') S.elements.forEach(e => { if (e.type in SYS_VALVE_TYPES && has(e.dn) && !e.dn_auto) delete e.dn; }); }
+    if (r.inputs.all) had.forEach(l => delete l[a]);
   }
   sysApplySizing(); SYS.design = null; touch();
 }
@@ -89,7 +89,7 @@ function sysResetOvr(id, a) { const l = S.lines.find(x => x.id === id); if (l) {
 function sysOvrHTML() {
   const o = sysOvrList(), ev = sysElOvr(), nm = (a, x) => a === 'dn' ? 'DN' + x : nice(x), lb = a => (ATTRS[a] || {}).label || a;
   if (!o.length && !ev.length) return '<div class="card ok"><span>Every line follows the System information defaults. Nothing is overridden.</span></div>';
-  return `<div class="tw"><table class="t"><thead><tr><th>Line</th><th>Setting</th><th>On the line</th><th>System information default</th><th></th></tr></thead><tbody>${o.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(lb(x.a))}</td><td class="n"><b style="color:#c2410c">${esc(nm(x.a, x.own))}</b></td><td class="n">${esc(nm(x.a, x.def))}</td><td><button class="btn sm" data-sact="reset" data-l="${esc(x.id)}" data-a="${x.a}">Use the default</button></td></tr>`).join('')}${ev.length ? `<tr><td colspan="5" class="muted small">${ev.length} valve(s) have a size typed on the item, so the sizing rules do not change them: ${esc(ev.join(', '))}</td></tr>` : ''}</tbody></table></div>${o.length ? '<div class="row"><button class="btn" data-sact="resetall">Reset every line to the defaults</button></div>' : ''}`;
+  return `<div class="tw"><table class="t"><thead><tr><th>Line</th><th>Setting</th><th>On the line</th><th>System information default</th><th></th></tr></thead><tbody>${o.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(lb(x.a))}</td><td class="n"><b style="color:#c2410c">${esc(nm(x.a, x.own))}</b></td><td class="n">${esc(nm(x.a, x.def))}</td><td><button class="btn sm" data-sact="reset" data-l="${esc(x.id)}" data-a="${x.a}">Use the default</button></td></tr>`).join('')}${ev.length ? `<tr><td colspan="5" class="muted small">${ev.length} valve(s) have a size typed on the item (override), so the sizing rules do not change them: ${esc(ev.join(', '))}. <a href="#" data-sact="resetvalves">Make them follow the rules</a></td></tr>` : ''}</tbody></table></div>${o.length ? '<div class="row"><button class="btn" data-sact="resetall">Reset every line to the defaults</button></div>' : ''}`;
 }
 const SYS = { design: null };
 function sysRender() {
@@ -171,6 +171,7 @@ function sysRender() {
     else if (a === 'apply') { const n = hydApplyDesign(SYS.design); if (n) { SYS.design = null; touch(); toast(`Pump duty set on ${n} pump(s) from the design calculation.`); } }
     else if (a === 'sizing') { const n = sysApplySizing(); touch(); toast(n ? `Sized ${n} valve(s) from the rules.` : 'Every valve already has a size or no rule applies.'); }
     else if (a === 'reset') { sysResetOvr(b.dataset.l, b.dataset.a); toast('Line set back to the default.'); }
+    else if (a === 'resetvalves') { e.preventDefault(); S.elements.forEach(x => { delete x.dn_own; }); sysApplySizing(); touch(); toast('Valves now follow the sizing rules.'); }
     else if (a === 'resetall') { S.lines.forEach(l => lineOvr(l).forEach(k => delete l[k])); sysApplySizing(); touch(); toast('Every line now follows the System information defaults.'); }
     else if (a === 'hyd') { document.querySelector('.dtab[data-d="hyd"]').click(); }
   };
