@@ -61,6 +61,7 @@ const ATTRS = {
   cv_series:            { label: 'Valve make / series', prompt: 'Valve make and series?', choices: ['bermad_720', 'bermad_720pd', 'bermad_723', 'bermad_730', 'bermad_727', 'bermad_770', 'actuated_ball_vee', 'actuated_butterfly', 'actuated_globe', 'generic_globe'] },
   cv_set:               { label: 'Pressure set point (m H2O)', prompt: 'Pressure set point (m H2O)?', type: 'num' },
   cv_set_flow:          { get label() { return 'Flow set point (' + fL() + ')'; }, get prompt() { return 'Flow set point (' + fL() + ')?'; }, type: 'num', unit: 'flow' },
+  fail_time_s:          { label: 'Fail stroke time (s)', prompt: 'Seconds to reach the fail position?', type: 'num' },
   cv_kv:                { label: 'Kv override (m3/h per bar^0.5)', prompt: 'Kv from the catalogue?', type: 'num' },
   meter_type:           { label: 'Meter type', prompt: 'Flowmeter type?', choices: ['electromagnetic', 'ultrasonic_inline', 'ultrasonic_clamp_on', 'insertion', 'mechanical_woltman', 'other'] },
   signal:               { label: 'Signal', prompt: 'Output signal?', choices: ['4-20mA', 'pulse', 'modbus', 'hart', 'none'] },
@@ -102,7 +103,7 @@ Object.assign(ATTRS, { set_kpa: { label: 'Set (opening) pressure (kPa g)', type:
 OPTIONAL.relief_valve.push('set_kpa', 'relief_dn_mm');
 Object.assign(ATTRS, { vessel_vol_m3: { label: 'Vessel total volume (m3)', type: 'num' }, precharge_kpa: { label: 'Gas pre-charge (kPa g)', type: 'num' } });
 OPTIONAL.bladder_vessel = ['model', 'elev_m', 'vessel_vol_m3', 'precharge_kpa'];
-OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('cv_series', 'cv_set', 'cv_set_flow', 'cv_kv', 'k_open'); OPTIONAL.flowmeter.push('k_open');
+OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('fail_time_s', 'cv_series', 'cv_set', 'cv_set_flow', 'cv_kv', 'k_open'); OPTIONAL.flowmeter.push('k_open');
 OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 
 const REF = {

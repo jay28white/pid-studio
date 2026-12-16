@@ -196,9 +196,9 @@ async function vcvInsDlg(type, l, f) {
   const fn = { cv_prv: 'pressure_reducing', cv_psv: 'pressure_sustaining', cv_fcv: 'flow_control' }[type], mainDn = num(lget(l, 'dn')) || 100;
   const opts = Object.keys(VSER).filter(k => VSER[k].fns.includes(fn)).map(k => `<option value="${k}">${esc(VSER[k].label)}</option>`).join('');
   const setf = fn === 'flow_control' ? `<div class="fld"><label>Flow set point (${fL()})</label><input data-mf="set" value="${fe(num(lget(l, 'flow_ls')) || 20)}"></div>` : `<div class="fld"><label>${fn === 'pressure_reducing' ? 'Downstream pressure set point' : 'Upstream pressure to sustain'} (m H2O)</label><input data-mf="set" value="${fn === 'pressure_reducing' ? 40 : 30}"><span class="hint">10 m = about 98 kPa = 0.98 bar</span></div>`;
-  const body = `<p class="small">On <b class="mono">${esc(l.id)}</b>, about ${Math.round(f * 100)}% along the pipe. The valve goes in line (never on a bend) and shows on the P&amp;ID and the isometric. Size it afterwards in the Valve sizing tab.</p><div class="fld"><label>Make / series</label><select data-mf="ser">${opts}</select></div><div class="fld"><label>Valve DN (mm)</label><input data-mf="dn" value="${mainDn}"><span class="hint">Pipe is DN${mainDn}. A smaller valve than the pipe is normal for control valves.</span></div>${setf}`;
+  const body = `<p class="small">On <b class="mono">${esc(l.id)}</b>, about ${Math.round(f * 100)}% along the pipe. The valve goes in line (never on a bend) and shows on the P&amp;ID and the isometric. Size it afterwards in the Valve sizing tab.</p><div class="fld"><label>Make / series</label><select data-mf="ser">${opts}</select></div><div class="fld"><label>Valve DN (mm)</label><input data-mf="dn" value="${mainDn}"><span class="hint">Pipe is DN${mainDn}. A smaller valve than the pipe is normal for control valves.</span></div>${setf}<div class="fld"><label>If the valve fails (loss of power or signal)</label><select data-mf="fail"><option value="fail_closed">Fail closed (holds the line full, stops drain-back)</option><option value="fail_open">Fail open (lets the surge pass)</option><option value="fail_last">Stay in last position</option></select></div>`;
   const r = await modal('Insert ' + VFN[fn].toLowerCase() + ' valve', body, [{ label: 'OK, insert', value: 'ok', pri: true }, { label: 'Cancel', value: 'no' }]); if (r.value !== 'ok') return;
-  const I = r.inputs, props = { cv_function: fn, cv_series: I.ser, dn: +I.dn || mainDn, dn_own: true, manual: true, actuation: VSER[I.ser].self ? 'hydraulic_pilot' : 'electric' };
+  const I = r.inputs, props = { fail_position: I.fail, cv_function: fn, cv_series: I.ser, dn: +I.dn || mainDn, dn_own: true, manual: true, actuation: VSER[I.ser].self ? 'hydraulic_pilot' : 'electric' };
   if (fn === 'flow_control') props.cv_set_flow = +(+fin(I.set)).toFixed(6); else props.cv_set = +I.set;
   const e = addInlineOnLine(l.id, 'control_valve', f, props); if (!e) { toast('Could not insert on this line.'); return; }
   view.ins = null; touch(); select(e.id); updateInsBar(); toast(`${e.id} inserted on ${l.id}. Open the Valve sizing tab to size it, swap the make, and test the logic.`);
@@ -363,6 +363,7 @@ function vlvRender() {
   <label>Make / series to try <select data-vsel="ser"><option value="">choose</option>${Object.keys(VSER).filter(k => !fn || VSER[k].fns.includes(fn)).map(k => `<option value="${k}"${ser === k ? ' selected' : ''}>${esc(VSER[k].label)}</option>`).join('')}</select></label>
   <label>Valve DN <select data-vsel="dn">${VK.std.map(d => `<option value="${d}"${d === dn ? ' selected' : ''}>${d}</option>`).join('')}${VK.std.includes(dn) ? '' : `<option value="${dn}" selected>${dn}</option>`}</select></label>
   ${fn === 'flow_control' ? `<label>Flow set point (${fL()}) <input style="width:90px" data-vset="cv_set_flow" value="${has(e.cv_set_flow) ? fe(e.cv_set_flow) : ''}"></label>` : fn ? `<label>${fn === 'pressure_reducing' ? 'Downstream' : 'Upstream'} set point (m) <input style="width:90px" data-vset="cv_set" value="${has(e.cv_set) ? e.cv_set : ''}"></label>` : ''}
+  <label>On failure <select data-vset="fail_position"><option value="">not set</option>${Object.keys(VFAILN).map(k => `<option value="${k}"${e.fail_position === k ? ' selected' : ''}>${VFAILN[k]}</option>`).join('')}</select></label><label>Fail stroke (s) <input style="width:70px" data-vset="fail_time_s" value="${has(e.fail_time_s) ? e.fail_time_s : ''}" placeholder="10"></label>
   <button class="btn pri sm" data-vact="apply"${s ? '' : ' disabled'} title="Write this make, series and DN into the P&amp;ID item">Use this on the P&amp;ID</button></div>
   <div class="muted small">On the P&amp;ID: ${esc(e.id)} is ${s ? 'a ' + esc(VSER[e.cv_series] ? VSER[e.cv_series].label : 'valve with no make chosen') : 'not given a make yet'}, DN${num(e.dn) || '?'}. What you choose above is a trial until you press Use this on the P&amp;ID.</div>`;
   if (!s) { host.innerHTML = head + `<div class="hmsg">Choose a function and a make / series to size this valve.</div></div>`; bindV(host); return; }
@@ -398,7 +399,7 @@ function vlvRender() {
     pts.some(p => p.pumpH !== null) ? vlvChart(330, 200, 'Pump head (m) and shaft power (kW)', 'valve opening %', [{ n: 'Pump head', c: '#e67e22', p: pts.map(p => [p.th, p.pumpH]) }, { n: 'Power', c: '#6b7280', dash: true, p: pts.map(p => [p.th, p.pumpP]) }], { id: 'vm4', op: th0 }) : vlvChart(330, 200, 'Cavitation index (capped at 6)', 'valve opening %', [{ n: 'sigma', c: '#e67e22', p: pts.map(p => [p.th, Math.min(6, p.sg)]) }], { id: 'vm4', op: th0 }),
   ].join('');
   const xs = `<h4>3. Cross-section and what it does to the system</h4><div class="muted small">Play closes the valve from 100% down to 10% and back. The cross-section, gauges and the red marker on the charts follow the real model: every point is a full system solution with the valve held at that opening.</div>
-  <div id="aniVC">${aniControls('aniVC')}<div id="vxsHost" style="margin-top:6px"></div><div class="muted small" style="margin-top:8px">3D model (drag to turn, wheel to zoom, tick See-through to look inside):</div><div id="v3a" style="margin-top:4px"></div><div id="vlvLive" class="small" style="margin:6px 0"></div><div class="vcharts" style="display:flex;flex-wrap:wrap;gap:8px">${charts}</div></div>
+  <div id="aniVC">${aniControls('aniVC')}<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:6px"><div style="flex:2;min-width:520px"><div id="vxsHost"></div><div id="vlvLive" class="small" style="margin:6px 0"></div><div class="vcharts" style="display:flex;flex-wrap:wrap;gap:8px">${charts}</div></div><div style="flex:1;min-width:360px;position:sticky;top:8px"><div class="muted small">3D model (drag to turn through 360 degrees, wheel to zoom, See-through to look inside):</div><div id="v3a" style="margin-top:4px"></div></div></div></div>
   <div class="small" id="vlvImpact"></div>`;
   /* logic tests and suitability */
   const T = VLV.tests && VLV.tests.id === e.id ? VLV.tests.rows : null;
@@ -428,11 +429,12 @@ function bindV(host) {
   host.onchange = ev => {
     const t = ev.target, e = E(VLV.id); if (!t || !e) return;
     if (t.dataset.vsel) { const k = t.dataset.vsel; if (k === 'id') { VLV.id = t.value; VLV.ser = null; VLV.dn = null; VLV.tests = null; } else if (k === 'ser') VLV.ser = t.value || null; else if (k === 'dn') VLV.dn = +t.value; vlvRender(); return; }
-    if (t.dataset.vset) { const k = t.dataset.vset; let v = t.value.trim(); if (k === 'cv_function') { if (v) e[k] = v; else delete e[k]; } else if (v === '') delete e[k]; else if (k === 'cv_set_flow') e[k] = +(+fin(v)).toFixed(6); else e[k] = +v; VLV.tests = null; touch(); }
+    if (t.dataset.vset) { const k = t.dataset.vset; let v = t.value.trim(); if (k === 'cv_function' || k === 'fail_position') { if (v) e[k] = v; else delete e[k]; } else if (v === '') delete e[k]; else if (k === 'cv_set_flow') e[k] = +(+fin(v)).toFixed(6); else e[k] = +v; VLV.tests = null; touch(); }
   };
   host.onclick = ev => {
     const b = ev.target.closest('[data-vact]'); if (!b) return; const e = E(VLV.id); if (!e) return; const a = b.dataset.vact;
     if (a === 'apply' || a === 'swap') { const k = a === 'swap' ? b.dataset.key : (VLV.ser || e.cv_series); if (!VSER[k]) return; const dn = VLV.dn || num(e.dn); e.cv_series = k; if (dn) { e.dn = dn; e.dn_own = true; } delete e.cv_kv; e.actuation = VSER[k].self ? 'hydraulic_pilot' : (e.actuation && e.actuation !== 'hydraulic_pilot' ? e.actuation : 'electric'); e.manual = true; VLV.ser = null; VLV.dn = null; VLV.tests = null; touch(); toast(`${e.id} is now ${VSER[k].label}, DN${e.dn}. The P&ID, isometric, hydraulics and spool lengths follow.`); }
+    if (a === 'failcmp') { vlvFailCompare(e); return; }
     if (a === 'skind') { VLV.skind = b.dataset.k; vlvRender(); return; }
     if (a === 'surge') { vlvSurgeRun(e); return; }
     if (a === 'tests') withBusy('Running the valve logic tests…', async () => { try { VLV.tests = { id: e.id, rows: await vlvRunTests(e) }; } catch (x) { console.error(x); VLV.tests = { id: e.id, rows: [{ t: 'Tests', lvl: 'bad', d: x.message }] }; } vlvRender(); });
@@ -444,10 +446,10 @@ const VSURGE = [['trip', 'Pump shutdown'], ['valve', 'Isolation valve closure'],
 function vlvSurgeHTML(e) {
   const sg = VLV.surge && VLV.surge.id === e.id ? VLV.surge : null, kind = VLV.skind || 'trip';
   let o = `<h4>4. Surge event: what the wave does to the pipeline and this valve</h4><div class="muted small">Runs the same surge model as the Hydraulics and Mitigation tabs (times and closing settings come from the Hydraulics tab), then plays the pressure wave along the pipeline with ${esc(e.id)} marked. The cross-section shows the valve's pressures, flow direction and alarms at each moment. A regulating valve is held at its steady opening in the surge model.</div>
-  <div class="hform" style="gap:6px;flex-wrap:wrap;align-items:center">${VSURGE.map(([k, n]) => `<button class="chip ${kind === k ? 'on' : ''}" data-vact="skind" data-k="${k}">${n}</button>`).join('')}<button class="btn pri" data-vact="surge">Run ${esc((VSURGE.find(x => x[0] === kind) || [])[1] || '')} and animate</button></div>`;
+  <div class="hform" style="gap:6px;flex-wrap:wrap;align-items:center">${VSURGE.map(([k, n]) => `<button class="chip ${kind === k ? 'on' : ''}" data-vact="skind" data-k="${k}">${n}</button>`).join('')}<button class="btn pri" data-vact="surge">Run ${esc((VSURGE.find(x => x[0] === kind) || [])[1] || '')} and animate</button><button class="btn" data-vact="failcmp" title="Run the same event with the valve failing open, closed and staying put">Compare fail open / closed / last</button></div>${vFailHTML(e)}`;
   if (!sg) return o + `<div class="hmsg">Choose an event and press Run.</div>`;
   if (sg.err) return o + `<div class="hmsg" style="color:#c0392b">${esc(sg.err)}</div>`;
-  return o + `<div class="small" id="vsSummary"></div><div id="aniVS">${aniControls('aniVS')}<div id="vsProf" style="margin-top:6px"></div><div id="vsRow" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px"><div style="flex:1.1;min-width:360px" id="vsX"></div><div style="flex:1.1;min-width:360px"><div class="muted small">3D view of the same event:</div><div id="v3s"></div></div><div style="flex:1;min-width:320px"><div id="vsLive" class="small" style="margin-bottom:6px"></div><div id="vsT1"></div><div id="vsT2" style="margin-top:6px"></div></div></div></div>`;
+  return o + `<div class="small" id="vsSummary"></div><div id="aniVS">${aniControls('aniVS')}<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:6px"><div style="flex:2;min-width:520px"><div id="vsProf"></div><div id="vsRow" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px"><div style="flex:1;min-width:340px" id="vsX"></div><div style="flex:1;min-width:300px"><div id="vsLive" class="small" style="margin-bottom:6px"></div><div id="vsT1"></div><div id="vsT2" style="margin-top:6px"></div></div></div></div><div style="flex:1;min-width:360px;position:sticky;top:8px"><div class="muted small">3D view of the same event (drag to turn through 360 degrees):</div><div id="v3s"></div></div></div></div>`;
 }
 async function vlvSurgeRun(e) {
   VLV.surge = { id: e.id, kind: VLV.skind || 'trip' };
@@ -478,13 +480,13 @@ function vlvSurgeBind(e, th0) {
     <clipPath id="vsClip"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="#999"/><g clip-path="url(#vsClip)"><polygon points="${X(0)},${m.t + ph} ${zp} ${X(total)},${m.t + ph}" fill="#d9c7a8" opacity=".55"/>
     <polyline points="${ratePts}" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="6 4"/><polyline points="${envPts('Hmax')}" fill="none" stroke="#7b8497" stroke-width="1.3"/><polyline points="${envPts('Hmin')}" fill="none" stroke="#b98a4a" stroke-width="1.3"/>
     <polyline id="vsLiveP" points="" fill="none" stroke="#1f5fbf" stroke-width="3"/><polyline id="vsSteadyP" points="" fill="none" stroke="#6aa6e8" stroke-width="1.4" stroke-dasharray="4 3"/></g>
-    ${vx !== null ? `<line x1="${X(vx)}" x2="${X(vx)}" y1="${m.t}" y2="${m.t + ph}" stroke="#7b3fb8" stroke-width="2" stroke-dasharray="3 3"/><circle id="vsDot" cx="${X(vx)}" cy="${m.t + 14}" r="9" fill="#f3eaff" stroke="#7b3fb8" stroke-width="2"/><text x="${X(vx) + 12}" y="${m.t + 18}" font-weight="700" fill="#7b3fb8">${esc(e.id)}</text>` : ''}
+    ${vx !== null ? vMarker(X(vx), m.t, ph, e.id + ' (ch ' + Math.round(vx) + ' m)') + `<circle id="vsDot" cx="${X(vx)}" cy="${m.t + ph - 8}" r="5" fill="#f3eaff" stroke="#7b3fb8" stroke-width="2"/>` : `<text x="${m.l + 8}" y="${m.t + 34}" fill="#7b3fb8" font-weight="700">${esc(e.id)} is on a branch off this main path</text>`}
     <text id="vsClock" x="${W - m.r - 6}" y="${m.t + 16}" text-anchor="end" font-weight="700" fill="#14213d"></text><g transform="translate(${m.l + 6},${m.t + ph - 8})"><text fill="#6b7280">dashed red: pipe rating | grey / brown: highest and lowest head reached | blue: head now | pale blue dashed: before the event</text></g></svg>`;
   const headPts = (k0, k1, w) => segs.map(g => { const F = fr.pipes[g.p.id]; if (!F) return ''; let a = []; for (let j = 0; j < F.M; j++) { const h = F.H[k0 * F.M + j] * (1 - w) + F.H[k1 * F.M + j] * w; a.push(`${X(g.x0 + g.p.L * F.idx[j] / g.p.N).toFixed(1)},${Y(h).toFixed(1)}`); } return a.join(' '); }).join(' ');
   const steady = headPts(0, 0, 0), t1 = aniTrace(520, 150, T, [{ a: Hu, col: '#c0392b', w: 2 }, { a: Hd, col: '#17794a', w: 2 }], { id: 'vsT1', title: 'Pressure at the valve (kPa g): red upstream, green downstream' }), t2 = aniTrace(520, 130, T, [{ a: Qs, col: '#2f80ed', w: 2 }], { id: 'vsT2', title: 'Flow through the valve (' + 'L/s' + '): below zero means reversed' });
   $('#vsT1').innerHTML = t1.svg; $('#vsT2').innerHTML = t2.svg;
   const mx = Math.max(...Hu, ...Hd), mn = Math.min(...Hu, ...Hd), qrev = Math.min(0, ...Qs), over = mx > rating, vac = mn < -50;
-  $('#vsSummary').innerHTML = `<b>${esc(r.label)}:</b> pressure next to ${esc(e.id)} reaches <b style="color:${over ? '#c0392b' : '#17794a'}">${vF(mx, 0)} kPa</b> (rating ${vF(rating, 0)} kPa) and falls to <b style="color:${mn <= -95 ? '#c0392b' : vac ? '#c26a10' : '#17794a'}">${vF(mn, 0)} kPa</b>${qrev < -.2 ? `; flow <b style="color:#c0392b">reverses</b> through the valve (peak ${fq(-qrev, 1)})` : '; no reverse flow'}. ${over ? 'The valve and pipe are overpressured by the surge: add mitigation (Mitigation tab) or a surge-anticipating valve.' : ''} ${qrev < -.2 && s.fns ? 'This valve type does not stop backflow by itself: use a check feature or a check valve in series.' : ''}`;
+  $('#vsSummary').innerHTML = `<b>${esc(r.label)}:</b> pressure next to ${esc(e.id)} reaches <b style="color:${over ? '#c0392b' : '#17794a'}">${vF(mx, 0)} kPa</b> (rating ${vF(rating, 0)} kPa) and falls to <b style="color:${mn <= -95 ? '#c0392b' : vac ? '#c26a10' : '#17794a'}">${vF(mn, 0)} kPa</b>${qrev < -.2 ? `; flow <b style="color:#c0392b">reverses</b> through the valve (peak ${fq(-qrev, 1)})` : '; no reverse flow'}. ${over ? 'The valve and pipe are overpressured by the surge: add mitigation (Mitigation tab) or a surge-anticipating valve.' : ''} ${qrev < -.2 && s.fns ? 'This valve type does not stop backflow by itself: use a check feature or a check valve in series.' : ''}${qrev < -.2 ? '<br><b>Where the reverse water goes:</b> ' + esc(vBackflowPath(e).txt) : ''}${mn < -50 ? `<br><b>Negative pressure:</b> yes, the pipe next to the valve falls to ${vF(mn, 0)} kPa gauge${mn <= -95 ? ', which is vapour pressure, so the water column separates and a vapour cavity forms; it collapses when the water returns and gives the second pressure peak' : ''}. The downstream water keeps moving after the pump stops, so it pulls the pressure down behind it.` : ''}`;
   let a3s = null; if (v3Supported()) { try { a3s = v3Make($('#v3s'), s, 'v3s'); } catch (x) { console.error(x); } } else $('#v3s').innerHTML = '<div class="hint">3D view needs WebGL.</div>';
   const draw = f => {
     const k = aClamp(f * (nF - 1), 0, nF - 1), k0 = Math.floor(k), k1 = Math.min(nF - 1, k0 + 1), w = k - k0, t = f * T, pu = aniAt(Hu, f), pd = aniAt(Hd, f), q = aniAt(Qs, f);
@@ -498,4 +500,43 @@ function vlvSurgeBind(e, th0) {
     const dot = document.getElementById('vsDot'); if (dot) dot.setAttribute('fill', alarm ? '#f7c6c0' : '#f3eaff');
   };
   aniBind('aniVS', draw, 24);
+}
+
+const VFAIL = { force: null };
+const VFAILN = { fail_open: 'Fail open', fail_closed: 'Fail closed', fail_last: 'Fail last position' };
+function vMarker(x, top, ph, id) {   // valve location on a long section
+  return `<g><line x1="${x}" y1="${top}" x2="${x}" y2="${top + ph}" stroke="#7b3fb8" stroke-width="2" stroke-dasharray="4 3"/><g transform="translate(${x},${top + 20})"><path d="M-11 -8 L11 8 L11 -8 L-11 8 Z" fill="#f3eaff" stroke="#7b3fb8" stroke-width="2"/><line x1="0" y1="0" x2="0" y2="-13" stroke="#7b3fb8" stroke-width="2"/><rect x="-7" y="-19" width="14" height="6" fill="#7b3fb8"/></g><rect x="${x + 14}" y="${top + 8}" width="${String(id).length * 7 + 10}" height="16" rx="3" fill="#7b3fb8"/><text x="${x + 19}" y="${top + 20}" font-size="11" font-weight="700" fill="#fff">${esc(id)}</text></g>`;
+}
+function vBackflowPath(e) {   // where reverse water goes: walk upstream from the valve
+  const names = []; let cur = e.id, guard = 0;
+  while (guard++ < 40) { const l = ins(cur)[0]; if (!l) break; const u = E(l.from); if (!u) break; cur = u.id;
+    if (u.type === 'check_valve') return { txt: `Reverse water is stopped by the check valve ${u.id}${names.length ? ' after passing ' + names.join(', ') : ''}. Only the short pipe between ${u.id} and ${e.id} can drain back.`, stop: u.id };
+    if (u.type === 'pump') return { txt: `Reverse water runs back up the line${names.length ? ' past ' + names.join(', ') : ''} to pump ${u.id}. With no check valve in between it passes backwards through the stopped pump (or spins it in reverse) toward the suction.`, stop: null };
+    if (u.type === 'tank') return { txt: `Reverse water runs back up the line${names.length ? ' past ' + names.join(', ') : ''} into ${u.id}: the downstream pipe drains back to the tank.`, stop: null };
+    if (['isolation_valve', 'control_valve', 'tee', 'reducer'].includes(u.type)) names.push(u.id);
+  }
+  return { txt: 'Reverse water runs back up the line toward the source.', stop: null };
+}
+function vSurgeStats(res, e) {
+  const el = res.net.elems[e.id], ids = [ins(e.id)[0], outs(e.id)[0]].filter(Boolean).map(x => x.id), pr = res.tr.pipes.filter(p => ids.includes(p.id));
+  const hu = aniRecS(res.tr, e.id + ' upstream (kPa)', res.tr.tsim), hd = aniRecS(res.tr, e.id + ' downstream (kPa)', res.tr.tsim);
+  return { rev: el ? el.revMax * 1000 : 0, revT: el ? el.revT : 0, pmax: pr.length ? Math.max(...pr.map(p => p.pmax)) : null, pmin: pr.length ? Math.min(...pr.map(p => p.pmin)) : null, rating: Math.min(...pr.map(p => p.p ? p.p.ratingKPa : (res.net.pipes.find(q => q.id === p.id) || { ratingKPa: 1e9 }).ratingKPa)), };
+}
+async function vlvFailCompare(e) {
+  VLV.fc = { id: e.id, rows: [] };
+  await withBusy('Running the surge event for each fail position…', async () => {
+    for (const [k, n] of [['fail_open', 'Fail open'], ['fail_closed', 'Fail closed'], ['fail_last', 'Fail last position']]) {
+      await new Promise(q => setTimeout(q, 20)); VFAIL.force = k;
+      try { const r = hydRun(VLV.skind === 'slam' ? 'slam' : 'trip', { noKeep: true, noBase: true }); VLV.fc.rows.push({ k, n, ...vSurgeStats(r, e) }); } catch (x) { VLV.fc.rows.push({ k, n, err: x.message }); }
+    }
+    VFAIL.force = null;
+  });
+  vlvRender();
+}
+function vFailHTML(e) {
+  const fc = VLV.fc && VLV.fc.id === e.id ? VLV.fc : null; if (!fc) return '';
+  const ok = fc.rows.filter(r => !r.err), score = r => (r.pmax > r.rating ? 1000 : 0) + (r.pmin < -95 ? 300 : r.pmin < -50 ? 100 : 0) + r.rev * 5 + r.revT;
+  const best = ok.length ? ok.slice().sort((a, b) => score(a) - score(b))[0] : null, cl = ok.find(r => r.k === 'fail_closed'), op = ok.find(r => r.k === 'fail_open');
+  return `<div class="muted small" style="margin-top:6px">Same event, three different fail positions (the valve moves over its fail stroke time, starting when the event starts):</div><div class="grid-scroll"><table class="tbl"><thead><tr><th>Fail position</th><th>Highest pressure (kPa)</th><th>Lowest pressure (kPa)</th><th>Peak reverse flow</th><th>Time reversed (s)</th></tr></thead><tbody>${fc.rows.map(r => r.err ? `<tr><td>${r.n}</td><td colspan="4">${esc(r.err)}</td></tr>` : `<tr${best && best.k === r.k ? ' class="vsel"' : ''}><td>${r.n}${best && best.k === r.k ? '<span class="vrec">Best for this event</span>' : ''}</td><td class="n" style="color:${r.pmax > r.rating ? '#c0392b' : ''}">${vF(r.pmax, 0)}</td><td class="n" style="color:${r.pmin <= -95 ? '#c0392b' : r.pmin < -50 ? '#c26a10' : ''}">${vF(r.pmin, 0)}</td><td class="n">${fq(r.rev, 1)}</td><td class="n">${vF(r.revT, 1)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="small">${best ? `For this event ${esc(best.n.toLowerCase())} gives the gentlest result. ` : ''}${cl && op ? `Closing stops the reverse flow (${fq(cl.rev, 1)} against ${fq(op.rev, 1)} open) and keeps the pipeline full for the refill, but a valve that shuts quickly adds its own surge; opening lets the wave pass and gives the lowest pressures when the pump trips, but the line can drain back. A common compromise is fail closed with a long, slow stroke, or fail open with a check valve in series.` : ''} The result also depends on the stroke time set on the valve.</div>`;
 }

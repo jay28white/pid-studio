@@ -195,3 +195,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 * Valve cross-section redrawn with the real flow pathway: inlet chamber, seat, outlet chamber, and the pilot circuit (strainer, needle valves, pilot, control chamber, sense/drain lines) numbered as in the Bermad drawing, with moving water in every path. Rotork-type drawing shows converging streamlines through the V-notch, the pressure transmitter, PID controller and the 4-20 mA signal.
 * New 3D model (three.js, vendored as three.min.js) under the animation and under the surge event: see-through body, moving plug / ball / disc, pilot or actuator and control loop, animated water, pressure-coloured pipes and a travelling pressure wave, red body on alarm. Drag for a full 360 degree turn in both directions, wheel to zoom, Spin 360, Top view, Reset.
 * Isometric check view: Spin 360 button, and the tilt can now go below horizontal (-90 to 90 degrees) as well as to plan view.
+
+## Build 10h (2026-12-10h)
+
+* Control valves: On failure (fail open, fail closed, stay in last position) and Fail stroke time, set in the Item panel, the insert dialog and the Valve sizing tab. The surge model moves the valve to its fail position when a pump trip or check slam starts. "Compare fail open / closed / last" runs the same event three times and recommends the gentlest.
+* Surge summary says where reverse water goes (back to the pump, a check valve or the tank) and explains negative pressure.
+* The 3D model now sits on the right of the page beside the long section and the cross-section. The pipe wave is shown as pressure-coloured pipe segments instead of rings.
+* The control valve location is marked on the surge long section, the Hydraulics animated profile and the Mitigation envelope.

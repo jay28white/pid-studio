@@ -21,9 +21,8 @@ function v3Make(host, s, id) {
   const pipes = [], rings = [], waters = [];
   const mkPipe = (x0) => { const g = new T.Group(); const m = bodyM(0x9aa6bd); const c = new T.Mesh(new T.CylinderGeometry(PR, PR, L, 40, 1, true), m); c.rotation.z = Math.PI / 2; c.position.x = x0 + (x0 < 0 ? -L / 2 : L / 2); g.add(c);
     const fl = new T.Mesh(new T.CylinderGeometry(PR * 1.45, PR * 1.45, .16, 40), mat(0x7e8aa3)); fl.rotation.z = Math.PI / 2; fl.position.x = x0 + (x0 < 0 ? -.1 : .1); g.add(fl);
-    const wm = new T.MeshStandardMaterial({ color: 0x2f80ed, transparent: true, opacity: .45, emissive: 0x0b2a5c }), w = new T.Mesh(new T.CylinderGeometry(PR * .92, PR * .92, L, 32), wm); w.rotation.z = Math.PI / 2; w.position.copy(c.position); g.add(w); waters.push({ m: wm, side: x0 < 0 ? 'u' : 'd' }); G.add(g); return c; };
+    const NS = 10; for (let i = 0; i < NS; i++) { const wm = new T.MeshStandardMaterial({ color: 0x2f80ed, transparent: true, opacity: .5, emissive: 0x0b2a5c }), w = new T.Mesh(new T.CylinderGeometry(PR * .92, PR * .92, L / NS * .98, 28), wm); w.rotation.z = Math.PI / 2; const sd = x0 < 0 ? -1 : 1; w.position.x = x0 + sd * (i + .5) * L / NS; g.add(w); waters.push({ m: wm, mesh: w, sd, d: (i + .5) * L / NS }); } G.add(g); return c; };
   const xv = s.body === 'globe' ? 1.25 : .9; pipes.push(mkPipe(-xv), mkPipe(xv));
-  for (let i = 0; i < 9; i++) [-1, 1].forEach(sd => { const x = sd * (xv + .5 + i * .38), r = new T.Mesh(new T.TorusGeometry(PR * 1.12, .03, 8, 36), new T.MeshBasicMaterial({ color: 0x2f80ed, transparent: true, opacity: .8 })); r.rotation.y = Math.PI / 2; r.position.x = x; r.userData = { sd, d: Math.abs(x) - xv }; G.add(r); rings.push(r); });
   // valve parts
   const mov = {}; const blue = 0x1f5fbf, grey = 0xaab4c8;
   const tube = (pts, col, rad) => { const cv = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))); const m = new T.Mesh(new T.TubeGeometry(cv, 24, rad || .035, 8, false), new T.MeshStandardMaterial({ color: col, metalness: .2, roughness: .4 })); G.add(m); return m; };
@@ -67,7 +66,7 @@ function v3Make(host, s, id) {
   const NP = 220, pc = pipePath.length < 3 ? new T.LineCurve3(new T.Vector3(...pipePath[0]), new T.Vector3(...pipePath[1])) : new T.CatmullRomCurve3(pipePath.map(p => new T.Vector3(...p))), geo = new T.BufferGeometry(), pos = new Float32Array(NP * 3), seed = []; for (let i = 0; i < NP; i++) seed.push([Math.random(), (Math.random() - .5) * 2, (Math.random() - .5) * 2]);
   geo.setAttribute('position', new T.BufferAttribute(pos, 3)); const pm = new T.PointsMaterial({ color: 0x9fd0ff, size: .09, transparent: true, opacity: .95 }), pts = new T.Points(geo, pm); G.add(pts);
   const grid = new T.GridHelper(14, 14, 0x294069, 0x1b2c4d); grid.position.y = -1.6; sc.add(grid);
-  function apply() { grid.visible = st.rx > -.05; bodyMats.forEach(m => { m.opacity = opt.glass ? .28 : .92; m.depthWrite = !opt.glass; }); pts.visible = opt.flow; waters.forEach(w => w.m.opacity = opt.flow ? .45 : .12); }
+  function apply() { grid.visible = st.rx > -.05; bodyMats.forEach(m => { m.opacity = opt.glass ? .28 : .92; m.depthWrite = !opt.glass; }); pts.visible = opt.flow; waters.forEach(w => w.m.opacity = opt.flow ? .5 : .12); }
   apply();
   let down = null; canvas.onpointerdown = e => { down = [e.clientX, e.clientY, st.ry, st.rx]; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }; canvas.onpointerup = () => { down = null; canvas.style.cursor = 'grab'; };
   canvas.onpointermove = e => { if (!down) return; st.ry = down[2] + (e.clientX - down[0]) * .008; st.rx = Math.max(-1.5, Math.min(1.5, down[3] + (e.clientY - down[1]) * .006)); };
@@ -82,8 +81,7 @@ function v3Make(host, s, id) {
     if (mov.needle) { const a = Math.PI - th * Math.PI; mov.needle.position.set(Math.cos(a) * .12, 2.2 + Math.sin(a) * .12, .47); mov.needle.rotation.z = a - Math.PI / 2; }
     if (mov.pulse) { mov.pulse.position.copy(mov.pulsePath.getPointAt(Math.min(.9999, Math.max(.0001, (clock * .4) % 1)))); }
     const alarm = !!d.alarm, bc = alarm ? 0xc0392b : (s.body === 'globe' ? blue : 0x8a95ab); bodyMats.forEach((m, i) => { if (i > 1) m.color.setHex(bc); else if (i === 0) { m.color.setHex(0x9aa6bd); } });
-    waters.forEach(w => { w.m.color.copy(v3Color(w.side === 'u' ? d.pu : d.pd, d.rating)); });
-    rings.forEach(r => { const p = d.wave ? d.wave(r.userData.sd, r.userData.d) : (r.userData.sd < 0 ? d.pu : d.pd); r.material.color.copy(v3Color(p, d.rating)); const k = 1 + Math.max(0, Math.min(.35, p / Math.max(100, d.rating) * .3)); r.scale.set(1, k, k); });
+    waters.forEach(w => { const p = d.wave ? d.wave(w.sd, w.d) : (w.sd < 0 ? d.pu : d.pd); w.m.color.copy(v3Color(p, d.rating)); const k = 1 + Math.max(0, Math.min(.12, p / Math.max(100, d.rating) * .1)); w.mesh.scale.set(1, k, k); });
     if (mov.tubes) mov.tubes.forEach((t, i) => t.material.color.copy(v3Color(i === 0 ? d.pu : d.pd, d.rating)));
     const speed = Math.min(1.5, Math.abs(d.q) / Math.max(1, d.qmax)) * .35 * (d.rev ? -1 : 1), open = th > .04;
     for (let i = 0; i < NP; i++) { let u = (seed[i][0] + clock * speed) % 1; if (!isFinite(u)) u = 0; if (u < 0) u += 1; const p = pc.getPointAt(Math.min(.9999, Math.max(.0001, u))), rad = s.body === 'globe' ? .3 : .42 * Math.max(.2, Math.abs(Math.sin(th * Math.PI / 2)) * (Math.abs(p.x) < .7 ? 1 : 1) + (Math.abs(p.x) > .8 ? 1 : 0)); const f = Math.abs(p.x) < .7 ? (s.body === 'globe' ? 1 : Math.max(.25, th)) : 1; pos[i * 3] = p.x; pos[i * 3 + 1] = p.y + seed[i][1] * rad * f * .9; pos[i * 3 + 2] = p.z + seed[i][2] * rad * f * .9; }

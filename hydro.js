@@ -85,7 +85,7 @@ function hydBuild() {
     else if (t === 'scour_valve') o.mode = 'dead';
     const A = Math.PI * gD * gD / 4;
     if (t === 'isolation_valve') { o.K = num(e.k_open) ?? (KOPEN.isolation_valve[e.style] ?? .4); o.closeT = num(e.closing_time_s); }
-    else if (t === 'control_valve') { o.K = num(e.k_open) ?? (typeof vcvKopen === 'function' ? vcvKopen(e, gD) : null) ?? KOPEN.control_valve; o.reg = typeof vcvRegSpec === 'function' ? vcvRegSpec(e) : null; }
+    else if (t === 'control_valve') { o.K = num(e.k_open) ?? (typeof vcvKopen === 'function' ? vcvKopen(e, gD) : null) ?? KOPEN.control_valve; o.reg = typeof vcvRegSpec === 'function' ? vcvRegSpec(e) : null; o.failMode = e.fail_position; o.failT = num(e.fail_time_s) ?? 10; }
     else if (t === 'flowmeter') o.K = num(e.k_open) ?? KOPEN.flowmeter;
     else if (t === 'bend') o.K = .3;
     else if (t === 'check_valve') { o.K = num(e.k_open) ?? (KOPEN.check_valve[e.style] ?? 1.5); o.delay = num(e.closure_delay_s) ?? 0; }
@@ -343,6 +343,7 @@ function hydTransient(net, sc) {
       else {
         let K = (el.Kreg ?? el.K) || 0, tau = 1;
         if (el === valveEl) { tau = tauFn(t); el.tau = tau; }
+        else if (el.type === 'control_valve' && sc.failOn) { const fm = (typeof VFAIL !== 'undefined' && VFAIL.force) || el.failMode; if (fm === 'fail_closed' || fm === 'fail_open') { const ff = Math.max(0, Math.min(1, (t - tEv) / Math.max(1, el.failT || 10))); if (fm === 'fail_closed') { tau = 1 - ff; el.tau = tau; } else if (ff > 0 && el.Kreg !== undefined) { K = el.Kreg + (el.K - el.Kreg) * ff; el.tau = 1; } } }
         if (tau <= .002) Q = 0; else { const eff = tau >= .999 ? 1 : Math.pow(tau, 1.5); K = K / (eff * eff); const k = K / (2 * G * A * A); Q = Cd >= 0 ? quad(k, Bs, Cd) : -quad(k, Bs, -Cd); }
       }
       el.Q = Q; if (Q < -1e-4) { el.revMax = Math.max(el.revMax || 0, -Q); el.revT = (el.revT || 0) + dt; }
@@ -389,7 +390,7 @@ function hydTransient(net, sc) {
         if (el.u && el.Hu !== undefined) {
           const pu = nodes[el.u].pipes[0] && nodes[el.u].pipes[0].p, pd = nodes[el.d].pipes[0] && nodes[el.d].pipes[0].p;
           if (el.type === 'pump' || el.type === 'check_valve' || el.type === 'control_valve' || el === valveEl) { ser(el.id + ' upstream (kPa)', 'kPa').v.push(+((el.Hu - (pu ? pu.z2 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); ser(el.id + ' downstream (kPa)', 'kPa').v.push(+((el.Hd - (pd ? pd.z1 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); }
-          if (el === valveEl) ser(el.id + ' opening (%)', '%').v.push(+((el.tau ?? 1) * 100).toFixed(1));
+          if (el === valveEl || (el.type === 'control_valve' && sc.failOn)) ser(el.id + ' opening (%)', '%').v.push(+((el.tau ?? 1) * 100).toFixed(1));
           if (el.type === 'flowmeter') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
         }
       });
@@ -427,7 +428,7 @@ function hydRun(kind, opt = {}) {
   let initial;
   if (kind === 'start') { net.pumps.forEach(el => el.run = false); const st = hydSteady(net); net.pumps.forEach(el => el.run = saveRun[el.id]); res.initialNote = 'Initial condition: pumps stopped, check valves closed.'; HYD.steadyQ = res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}); initial = { H: st.H, Q: st.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) }; res.static = st; }
   else initial = { H: res.steady.H, Q: res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) };
-  const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0), regK: res.regK };
+  const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0), regK: res.regK, failOn: kind === 'trip' || kind === 'slam' };
   res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
   sc.rv = opt.noRv ? false : p.rv !== false; sc.av = opt.avBig ? true : p.av !== false; sc.vessel = opt.vesselVt ? mitVesselCfg(net, res.steady.H, opt.vesselVt) : opt.vessel !== undefined ? opt.vessel : mitVesselCfg(net, res.steady.H); res.mitVessel = sc.vessel ? { node: sc.vessel.node, Vt: sc.vessel.Vt, preKPa: sc.vessel.preKPa } : null; res.tr = hydTransient(net, sc);
   res.base = opt.noBase ? res.tr : (sc.vessel || (sc.av && net.avs.length) || (sc.rv && net.rvs.length)) ? hydTransient(net, { ...sc, av: false, vessel: null, rv: false }) : res.tr;   // the same event with no mitigation
