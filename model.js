@@ -23,7 +23,7 @@ function autoDesc(e) {
     case 'pump': core = `${has(e.subtype) ? n(e.subtype) + ' ' : ''}${has(e.pump_type) ? n(e.pump_type) + ' ' : ''}pump`; a.push(...[has(e.duty_flow_ls) ? fq(e.duty_flow_ls, 1) : '', has(e.duty_head_m) ? `${e.duty_head_m} m head` : '', has(e.drive) ? n(e.drive) : '', has(e.casing_material) ? n(e.casing_material) : ''].filter(Boolean)); break;
     case 'check_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}non-return (check) valve`; a.push(...tail); break;
     case 'isolation_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}isolation valve`; a.push(...tail); break;
-    case 'control_valve': core = `${dn}${has(e.cv_function) ? n(e.cv_function) + ' ' : ''}control valve`; a.push(...tail, ...(has(e.fail_position) ? [n(e.fail_position)] : [])); break;
+    case 'control_valve': core = `${dn}${has(e.cv_function) ? n(e.cv_function) + ' ' : ''}control valve${typeof vcvLabel === 'function' && vcvLabel(e) ? ' (' + vcvLabel(e) + ')' : ''}`; a.push(...tail, ...(has(e.fail_position) ? [n(e.fail_position)] : [])); break;
     case 'air_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}air valve`; a.push(...tail); break;
     case 'bladder_vessel': core = `${has(e.vessel_vol_m3) ? e.vessel_vol_m3 + ' m3 ' : ''}bladder surge vessel`; a.push(...(has(e.precharge_kpa) ? ['pre-charge ' + e.precharge_kpa + ' kPa'] : [])); break;
     case 'relief_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}pressure relief valve`; a.push(...tail, ...(has(e.set_kpa) ? ['set ' + e.set_kpa + ' kPa'] : [])); break;

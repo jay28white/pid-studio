@@ -339,7 +339,7 @@ function mitDlg() {
 }
 
 /* ================= manual insertion of the mitigation devices + Delete key ================= */
-const INS_NAMES = { relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel' };
+const INS_NAMES = { relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel', cv_prv: 'Pressure reducing valve', cv_psv: 'Pressure sustaining valve', cv_fcv: 'Flow control valve' };
 function updateInsBar() {
   const bar = $('#insBar'); if (!bar) return;
   if (view.dtab !== 'pid') view.ins = null;
@@ -369,6 +369,7 @@ function insClick(ev) {
   insDlg(view.ins, l, f); return true;
 }
 async function insDlg(type, l, f) {
+  if (/^cv_/.test(type)) return vcvInsDlg(type, l, f);
   const mainDn = num(lget(l, 'dn')) || 100, pn = num(lget(l, 'pressure_class')) || 16, nm = INS_NAMES[type];
   const fld = (k, lab, v, unit, hint) => `<div class="fld"><label>${lab}${unit ? ' (' + unit + ')' : ''}</label><input data-mf="${k}" value="${esc(v)}">${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
   let body = `<p class="small">On <b class="mono">${esc(l.id)}</b> (${esc(l.from)} → ${esc(l.to)}), about ${Math.round(f * 100)}% along the pipe. A tee is added and the device is installed vertically above the pipe, like an air valve.</p>`;

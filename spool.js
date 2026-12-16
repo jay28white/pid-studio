@@ -25,6 +25,7 @@ function catMatch(item, dn, pn, style) {
 function ftfOf(e, dn, pn) {
   const t = e.type, style = e.style;
   if (!['isolation_valve', 'control_valve', 'check_valve', 'flowmeter', 'scour_valve'].includes(t)) return { ftf: 0, src: 'n/a' };
+  if (t === 'control_valve' && typeof vcvFtf === 'function') { const v = vcvFtf(e, dn); if (v && !(catMatch(t, dn, pn, style) || {}).ftf_mm) return v; }
   const r = catMatch(t, dn, pn, style); if (r && num(r.ftf_mm)) return { ftf: +r.ftf_mm, src: 'catalogue', ref: [r.supplier, r.part_no].filter(Boolean).join(' '), mass: num(r.mass_kg) };
   let tab = t === 'check_valve' ? FTF.check : t === 'control_valve' ? FTF.control : t === 'flowmeter' ? FTF.meter : (style === 'butterfly' || style === 'knife_gate') ? FTF.butterfly : FTF.gate;
   return { ftf: tab[nearestDN(tab, dn)], src: 'starter' };

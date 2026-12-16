@@ -377,9 +377,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit'].includes(view.dtab);
-  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve'].includes(view.dtab);
+  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }

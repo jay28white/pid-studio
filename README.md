@@ -174,3 +174,11 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 
 ## Build 2026-12-10d
 - Valves now follow the System information sizing rules (same as the line, or one size smaller) unless a size was typed on the item (flagged as an override, with "Use the rule" on the Item tab and "Make them follow the rules" on System information). Valves that previously held a size of their own now follow the rule.
+
+
+## Build 10e (2026-12-10e): control valves, Valve sizing tab
+
+* P&ID: Insert on a pipe now has Pressure reducing, Pressure sustaining and Flow control valves (in line, with make/series, DN and set point). Distinct R, S, F marks on the symbol; same symbol on the isometric.
+* New Valve sizing tab: sizing at the model duty (IEC 60534 liquid equation, equal-percentage curve), DN table, swap/interchange comparison (Bermad series against Rotork-type actuated bodies, face-to-face change, rating, minimum drop, fail-safe, power), cross-section animation with gauges and cavitation bubbles, system-impact charts (flow, pressures, drop, pump head and power), logic tests (fails open, closes, pump trip backflow, vacuum, surge) and a suitability review of every isolation, check and control valve.
+* Hydraulics: control valves with a set point now regulate in the steady solver (reducing holds downstream, sustaining holds upstream, flow control limits flow). In the surge model a regulating valve is held at its steady setting.
+* Catalogue values are indicative (Bermad 730 body data from a distributor submittal used for the 700 series; actuated bodies Kv = c x DN^2). Confirm with the manufacturer. Rotork makes actuators and control loops, not self-acting hydraulic valves.

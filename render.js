@@ -22,6 +22,7 @@ function watermark(cx, cy, W, H) {
 }
 
 /* ---------- symbols (flow along +x, centred at 0,0) ---------- */
+function symKey(e) { const t = e.type; if (t === 'air_valve' && e.style === 'anti_surge') return 'antisurge_av'; if (t === 'control_valve' && ['pressure_reducing', 'pressure_sustaining', 'flow_control'].includes(e.cv_function)) return 'cv_' + e.cv_function; return TYPES[t] ? t : 'custom'; }
 function symbolSVG(t, sw = 2) {
   const k = `stroke="${INK}" stroke-width="${sw}" fill="${PAPER}"`, ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${k}/>`;
   switch (t) {
@@ -29,6 +30,7 @@ function symbolSVG(t, sw = 2) {
     case 'check_valve': return ln(-12, -10, -12, 10) + `<polygon points="-8,-9 10,0 -8,9" ${k}/>`;
     case 'isolation_valve': return ln(-14, -10, -14, 10) + ln(14, -10, 14, 10) + `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>`;
     case 'control_valve': return `<polygon points="-14,-9 0,0 -14,9" ${k}/><polygon points="14,-9 0,0 14,9" ${k}/>` + ln(0, 0, 0, -12) + `<path d="M-9 -12 A9 9 0 0 1 9 -12 Z" ${k}/>`;
+    case 'cv_pressure_reducing': case 'cv_pressure_sustaining': case 'cv_flow_control': { const L = { cv_pressure_reducing: 'R', cv_pressure_sustaining: 'S', cv_flow_control: 'F' }[t]; return symbolSVG('control_valve', sw) + `<text x="0" y="-13.6" text-anchor="middle" font-size="8.5" font-weight="700" fill="${INK}" stroke="none" font-family="IBM Plex Sans, Arial">${L}</text>`; }
     case 'flowmeter': return `<rect x="-16" y="-11" width="32" height="22" ${k}/><path d="M-9 0 q4 -8 9 0 t9 0" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
     // air valve (engineer's sketch): isolating valve (bow-tie between flange bars) under a hatched triangle vent, apex away from the pipe.
     // Drawn along +x from the pipe port (x = -9); the T-piece it hangs on is drawn at the pipe junction.
@@ -66,6 +68,7 @@ function elInfo(e) {
   if (has(e.dn)) a.push('DN' + e.dn);
   for (const k of ['subtype', 'style', 'cv_function', 'meter_type', 'kind']) if (has(e[k])) { a.push(nice(e[k])); break; }
   if (has(e.volume_kl)) a.push(e.volume_kl + ' kL');
+  if (e.type === 'control_valve' && typeof vcvLabel === 'function') { const t = vcvLabel(e); if (t) a.push(t); }
   const b = [];
   if (has(e.body_material)) b.push(nice(e.body_material));
   if (has(e.pressure_class)) b.push('PN' + e.pressure_class);
@@ -242,7 +245,7 @@ function renderPID(opts = {}) {
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
       const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });
       const seen = new Set(); pd.forEach(q => { const k = q.join(','); if (seen.has(k)) return; seen.add(k); const c = [p[0] + q[0] * 10, p[1] + q[1] * 10], nn = [-q[1], q[0]]; s.push(`<line x1="${c[0] + nn[0] * 5.5}" y1="${c[1] + nn[1] * 5.5}" x2="${c[0] - nn[0] * 5.5}" y2="${c[1] - nn[1] * 5.5}" stroke="${INK}" stroke-width="2"/>`); });
-    } else if (e.type !== 'bend') s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? (['air_valve', 'relief_valve', 'bladder_vessel'].includes(e.type) ? ` rotate(${ang})` : symRot(e.type, ang)) : ''}">${symbolSVG(e.type === 'air_valve' && e.style === 'anti_surge' ? 'antisurge_av' : TYPES[e.type] ? e.type : 'custom')}</g>`);
+    } else if (e.type !== 'bend') s.push(`<g transform="translate(${p[0]},${p[1]})${rot ? (['air_valve', 'relief_valve', 'bladder_vessel'].includes(e.type) ? ` rotate(${ang})` : symRot(e.type, ang)) : ''}">${symbolSVG(symKey(e))}</g>`);
     const [i1, i2] = elInfo(e);
     {
       const rows = [{ t: e.id, fs: 11, b: true, col: INK }]; if (i1) rows.push({ t: i1, fs: 9, b: false, col: '#333' }); if (i2) rows.push({ t: i2, fs: 9, b: false, col: GREY });
@@ -543,7 +546,7 @@ function renderIso(opts = {}) {
         if (t === 'control_valve') s.push(`<path d="M${p[0] + stem[0] - 10} ${p[1] + stem[1]} A10 10 0 0 1 ${p[0] + stem[0] + 10} ${p[1] + stem[1]} Z" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
         else if (t !== 'check_valve') s.push(`<ellipse cx="${p[0] + stem[0]}" cy="${p[1] + stem[1] - (vertical ? 0 : 2)}" rx="${vertical ? 3 : 10}" ry="${vertical ? 10 : 3.5}" fill="#fff" stroke="${INK}" stroke-width="1.5"/>`);
       }
-      s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(t === 'air_valve' && e.style === 'anti_surge' ? 'antisurge_av' : TYPES[t] ? t : 'custom', 1.8)}</g>`);
+      s.push(`<g transform="translate(${p[0]},${p[1]}) ${symRot(t, ang)} scale(1.15)">${symbolSVG(symKey(e), 1.8)}</g>`);
       if (t === 'flowmeter') {
         s.push(`<text x="${p[0]}" y="${p[1] - 26}" font-size="8" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">FT</text>`);
         if (flow) s.push(`<rect x="${p[0] - 42}" y="${p[1] - 60}" width="84" height="24" rx="4" fill="#0b2a55" stroke="#fff" stroke-width="1.2"/><text class="ft-read" data-ft="${esc(id)}" x="${p[0]}" y="${p[1] - 42}" font-size="15" font-weight="bold" text-anchor="middle" fill="#7dd3fc">0.0 ${fL()}</text>`);

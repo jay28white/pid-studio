@@ -85,7 +85,7 @@ function hydBuild() {
     else if (t === 'scour_valve') o.mode = 'dead';
     const A = Math.PI * gD * gD / 4;
     if (t === 'isolation_valve') { o.K = num(e.k_open) ?? (KOPEN.isolation_valve[e.style] ?? .4); o.closeT = num(e.closing_time_s); }
-    else if (t === 'control_valve') o.K = num(e.k_open) ?? KOPEN.control_valve;
+    else if (t === 'control_valve') { o.K = num(e.k_open) ?? (typeof vcvKopen === 'function' ? vcvKopen(e, gD) : null) ?? KOPEN.control_valve; o.reg = typeof vcvRegSpec === 'function' ? vcvRegSpec(e) : null; }
     else if (t === 'flowmeter') o.K = num(e.k_open) ?? KOPEN.flowmeter;
     else if (t === 'bend') o.K = .3;
     else if (t === 'check_valve') { o.K = num(e.k_open) ?? (KOPEN.check_valve[e.style] ?? 1.5); o.delay = num(e.closure_delay_s) ?? 0; }
@@ -152,7 +152,7 @@ function hydBuild() {
 }
 
 /* ---------------- steady state: global gradient algorithm ---------------- */
-function hydSteady(net, o = {}) {
+function hydSteadyCore(net, o = {}) {
   const RB = 1e7, links = [];
   net.pipes.forEach(p => links.push({ k: 'pipe', id: p.id, a: p.s, b: p.t, p, r: 0 }));
   Object.values(net.elems).forEach(el => {
@@ -162,7 +162,7 @@ function hydSteady(net, o = {}) {
     if (el.type === 'pump') links.push(el.run ? { ...base, k: 'pump' } : { ...base, k: 'minor', kk: 10 / (2 * G * A * A) });   // stopped pump = open passage, K=10
     else if (el.type === 'check_valve') links.push({ ...base, k: 'cv', kk: el.K / (2 * G * A * A) });
     else if (el.mode === 'closed') links.push({ ...base, k: 'closed' });
-    else links.push({ ...base, k: 'minor', kk: (el.K || 0) / (2 * G * A * A), closedV: o.closedValve === el.id });
+    else links.push({ ...base, k: 'minor', kk: ((el.Kreg ?? el.K) || 0) / (2 * G * A * A), closedV: o.closedValve === el.id });
   });
   const ids = Object.keys(net.node), unk = ids.filter(i => net.node[i].kind !== 'fixed'), ix = {}; unk.forEach((i, n) => ix[i] = n);
   const Hn = {}; ids.forEach(i => Hn[i] = net.node[i].kind === 'fixed' ? net.node[i].head : (o.H0 ?? 0));
@@ -220,7 +220,7 @@ function HYD_P(el, q, H) { return 1000 * G * q * H / el.eta / 1000; }       // k
 /* ---------------- transient: method of characteristics ---------------- */
 function hydTransient(net, sc) {
   const t0 = performance.now(), sol = sc.initial, tsim = sc.tsim, tEv = sc.tEvent;
-  const pipes = net.pipes, nodes = net.node, els = Object.values(net.elems);
+  const pipes = net.pipes, nodes = net.node, els = Object.values(net.elems); els.forEach(el => { el.revMax = 0; el.revT = 0; }); els.forEach(el => { if (el.type === 'control_valve') el.Kreg = sc.regK && sc.regK[el.id] !== undefined ? sc.regK[el.id] : undefined; });
   // time step: shortest "real" pipe sets it; very short pipes use one reach with adjusted wave speed
   const Lmax = Math.max(...pipes.map(p => p.L)), Lref = 2;
   let dt = Math.min(...pipes.filter(p => p.L >= Lref).map(p => p.L / p.a)); if (!isFinite(dt)) dt = Math.min(...pipes.map(p => p.L / p.a));
@@ -341,11 +341,11 @@ function hydTransient(net, sc) {
         }
       } else if (el.mode === 'closed') Q = 0;
       else {
-        let K = el.K || 0, tau = 1;
+        let K = (el.Kreg ?? el.K) || 0, tau = 1;
         if (el === valveEl) { tau = tauFn(t); el.tau = tau; }
         if (tau <= .002) Q = 0; else { const eff = tau >= .999 ? 1 : Math.pow(tau, 1.5); K = K / (eff * eff); const k = K / (2 * G * A * A); Q = Cd >= 0 ? quad(k, Bs, Cd) : -quad(k, Bs, -Cd); }
       }
-      el.Q = Q;
+      el.Q = Q; if (Q < -1e-4) { el.revMax = Math.max(el.revMax || 0, -Q); el.revT = (el.revT || 0) + dt; }
       const Hu = uFixed ? nodes[el.u].head : cu - Bu * Q, Hd = cd + Bd * Q;
       if (pu && !uFixed) setEnd(pu, 't', Hu, Q); else if (pu) setEnd(pu, 't', Hu, Q);
       setEnd(pd, 's', Hd, Q);
@@ -419,13 +419,14 @@ function hydRun(kind, opt = {}) {
   // pumps may be stopped for the initial condition of the start-up case
   const saveRun = {}; net.pumps.forEach(el => { saveRun[el.id] = el.run; });
   res.steady = hydSteady(net, { closedValve: null });
+  res.regK = {}; Object.values(net.elems).forEach(el => { if (el.Kreg !== undefined) res.regK[el.id] = el.Kreg; });
   if (!res.steady.conv) res.warn.push('Steady-state solver did not fully converge.');
   res.steadyRunning = res.steady;
   if (kind === 'steady') { judgeSteady(net, res); HYD.last = res; return res; }
   let initial;
   if (kind === 'start') { net.pumps.forEach(el => el.run = false); const st = hydSteady(net); net.pumps.forEach(el => el.run = saveRun[el.id]); res.initialNote = 'Initial condition: pumps stopped, check valves closed.'; HYD.steadyQ = res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}); initial = { H: st.H, Q: st.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) }; res.static = st; }
   else initial = { H: res.steady.H, Q: res.steady.links.reduce((o, l) => (o[l.id] = l.Q, o), {}) };
-  const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0) };
+  const sc = { kind, initial, tsim: Math.max(5, +p.tsim || 60), tEvent: Math.max(0, +p.tEvent || 0), valve: vlv, closeT: Math.max(.05, +p.closeT || 3), cvDelay: Math.max(0, +p.cvDelay || 0), regK: res.regK };
   res.params = { tsim: sc.tsim, tEvent: sc.tEvent, valve: vlv, closeT: sc.closeT, cvDelay: sc.cvDelay };
   sc.rv = opt.noRv ? false : p.rv !== false; sc.av = opt.avBig ? true : p.av !== false; sc.vessel = opt.vesselVt ? mitVesselCfg(net, res.steady.H, opt.vesselVt) : opt.vessel !== undefined ? opt.vessel : mitVesselCfg(net, res.steady.H); res.mitVessel = sc.vessel ? { node: sc.vessel.node, Vt: sc.vessel.Vt, preKPa: sc.vessel.preKPa } : null; res.tr = hydTransient(net, sc);
   res.base = opt.noBase ? res.tr : (sc.vessel || (sc.av && net.avs.length) || (sc.rv && net.rvs.length)) ? hydTransient(net, { ...sc, av: false, vessel: null, rv: false }) : res.tr;   // the same event with no mitigation
