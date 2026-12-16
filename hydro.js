@@ -385,9 +385,10 @@ function hydTransient(net, sc) {
       els.forEach(el => {
         if (el.type === 'pump') { ser(el.id + ' speed (%)', '%').v.push(+(el.w * 100).toFixed(2)); ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3)); }
         if (el.type === 'check_valve') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
+        if (el.type === 'control_valve') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
         if (el.u && el.Hu !== undefined) {
           const pu = nodes[el.u].pipes[0] && nodes[el.u].pipes[0].p, pd = nodes[el.d].pipes[0] && nodes[el.d].pipes[0].p;
-          if (el.type === 'pump' || el.type === 'check_valve' || el === valveEl) { ser(el.id + ' upstream (kPa)', 'kPa').v.push(+((el.Hu - (pu ? pu.z2 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); ser(el.id + ' downstream (kPa)', 'kPa').v.push(+((el.Hd - (pd ? pd.z1 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); }
+          if (el.type === 'pump' || el.type === 'check_valve' || el.type === 'control_valve' || el === valveEl) { ser(el.id + ' upstream (kPa)', 'kPa').v.push(+((el.Hu - (pu ? pu.z2 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); ser(el.id + ' downstream (kPa)', 'kPa').v.push(+((el.Hd - (pd ? pd.z1 : elevOf(el.e))) * (pd || pu).rho * G / 1000).toFixed(2)); }
           if (el === valveEl) ser(el.id + ' opening (%)', '%').v.push(+((el.tau ?? 1) * 100).toFixed(1));
           if (el.type === 'flowmeter') ser(el.id + ' flow (L/s)', 'L/s').v.push(+((el.Q || 0) * 1000).toFixed(3));
         }

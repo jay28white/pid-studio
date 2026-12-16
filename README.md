@@ -182,3 +182,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 * New Valve sizing tab: sizing at the model duty (IEC 60534 liquid equation, equal-percentage curve), DN table, swap/interchange comparison (Bermad series against Rotork-type actuated bodies, face-to-face change, rating, minimum drop, fail-safe, power), cross-section animation with gauges and cavitation bubbles, system-impact charts (flow, pressures, drop, pump head and power), logic tests (fails open, closes, pump trip backflow, vacuum, surge) and a suitability review of every isolation, check and control valve.
 * Hydraulics: control valves with a set point now regulate in the steady solver (reducing holds downstream, sustaining holds upstream, flow control limits flow). In the surge model a regulating valve is held at its steady setting.
 * Catalogue values are indicative (Bermad 730 body data from a distributor submittal used for the 700 series; actuated bodies Kv = c x DN^2). Confirm with the manufacturer. Rotork makes actuators and control loops, not self-acting hydraulic valves.
+
+## Build 10f (2026-12-10f)
+
+* Valve sizing tab: surge event section (pump shutdown, valve closure, check slam, start-up) with the pressure wave along the pipeline, the valve cross-section reacting to live pressures, flow reversal, overpressure and vacuum alarms, and pressure and flow traces.
+* Redrawn Bermad (pilot, strainer, needle valve, diaphragm, spring, plug, seat) and Rotork-type (handwheel, gearbox, position dial, motor, terminals, PID controller and pressure transmitter loop) cross-sections with pressure-coloured water.
+* Recommended make and DN for the duty, with reasons and a fit score; the user still chooses.
+* The active valve row is outlined in blue instead of filled white.
