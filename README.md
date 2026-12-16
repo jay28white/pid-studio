@@ -189,3 +189,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 * Redrawn Bermad (pilot, strainer, needle valve, diaphragm, spring, plug, seat) and Rotork-type (handwheel, gearbox, position dial, motor, terminals, PID controller and pressure transmitter loop) cross-sections with pressure-coloured water.
 * Recommended make and DN for the duty, with reasons and a fit score; the user still chooses.
 * The active valve row is outlined in blue instead of filled white.
+
+## Build 10g (2026-12-10g)
+
+* Valve cross-section redrawn with the real flow pathway: inlet chamber, seat, outlet chamber, and the pilot circuit (strainer, needle valves, pilot, control chamber, sense/drain lines) numbered as in the Bermad drawing, with moving water in every path. Rotork-type drawing shows converging streamlines through the V-notch, the pressure transmitter, PID controller and the 4-20 mA signal.
+* New 3D model (three.js, vendored as three.min.js) under the animation and under the surge event: see-through body, moving plug / ball / disc, pilot or actuator and control loop, animated water, pressure-coloured pipes and a travelling pressure wave, red body on alarm. Drag for a full 360 degree turn in both directions, wheel to zoom, Spin 360, Top view, Reset.
+* Isometric check view: Spin 360 button, and the tilt can now go below horizontal (-90 to 90 degrees) as well as to plan view.

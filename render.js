@@ -470,7 +470,7 @@ function renderIso(opts = {}) {
   const pr = {}; ids.forEach(i => pr[i] = proj(pos[i]));
   const Rxy = Math.max(...ids.map(i => Math.hypot(pos[i][0], pos[i][1]))), Zr = Math.max(...ids.map(i => Math.abs(pos[i][2]))) + 100;
   const tr = ISO.pitch * Math.PI / 180;
-  const halfW = Math.max(340, ISO_K * Rxy + 130), halfH = Math.max(200, ISO_K * (Rxy * Math.sin(tr) + Zr * Math.cos(tr)) + 150);
+  const halfW = Math.max(340, ISO_K * Rxy + 130), halfH = Math.max(200, ISO_K * (Rxy * Math.abs(Math.sin(tr)) + Zr * Math.abs(Math.cos(tr))) + 150);
   const minx = -halfW, maxx = halfW, miny = -halfH, maxy = halfH;
   const W = maxx - minx, H = maxy - miny;
   const s = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minx} ${miny} ${W} ${H}" width="${W}" height="${H}" font-family="Arial, Helvetica, sans-serif">`,

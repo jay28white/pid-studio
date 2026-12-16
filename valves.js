@@ -229,38 +229,44 @@ function vlvChart(w, h, title, xlab, series, mark, ylab) {
 function vXsec(s, th, d, f) {
   const INK = '#14213d', BODY = '#c9ced6', open = th > .04, bub = d.sg < 1.5 && open && d.dH > 1, rev = !!d.rev, alarm = !!d.alarm;
   const hm = Math.max(d.Hu, d.Hd, 10), wc = h => `hsl(210,78%,${Math.round(90 - 32 * Math.max(0, Math.min(1, h / hm)))}%)`, cU = wc(d.Hu), cD = wc(d.Hd), WD = '#1f5fbf', ol = alarm ? '#c0392b' : INK, ow = alarm ? 3.4 : 2;
-  let o = `<svg viewBox="0 0 680 372" style="width:100%;max-width:700px;background:#fff;border:1px solid #e3e8ef;border-radius:6px" id="vxs" font-family="IBM Plex Sans, Arial, sans-serif"><defs><marker id="vxa" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${INK}"/></marker></defs>`;
+  let o = `<svg viewBox="0 0 680 396" style="width:100%;max-width:720px;background:#fff;border:1px solid #e3e8ef;border-radius:6px" id="vxs" font-family="IBM Plex Sans, Arial, sans-serif"><defs><marker id="vxa" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${INK}"/></marker></defs>`;
   const gauge = (x, y, lab, val, c) => `<g><line x1="${x}" y1="${y + 20}" x2="${x}" y2="${y + 40}" stroke="${INK}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="21" fill="#fff" stroke="${INK}" stroke-width="2"/><path d="M${x - 14} ${y + 8} A16 16 0 1 1 ${x + 14} ${y + 8}" fill="none" stroke="#dde3ee" stroke-width="4"/><path d="M${x - 14} ${y + 8} A16 16 0 ${val / hm > .67 ? 1 : 0} 1 ${(x - 14 * Math.cos(Math.PI * 2 * Math.max(.02, val / hm) * .75 - .5)).toFixed(1)} ${y}" fill="none" stroke="${c}" stroke-width="4" opacity="0"/><text x="${x}" y="${y - 1}" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">${vF(val, 1)}</text><text x="${x}" y="${y + 10}" text-anchor="middle" font-size="8" fill="#6b7280">m H2O</text><text x="${x}" y="${y - 26}" text-anchor="middle" font-size="9" fill="#6b7280">${lab}</text></g>`;
   const lab = (x, y, tx, ty, t) => `<line x1="${x}" y1="${y}" x2="${tx}" y2="${ty}" stroke="#8a919c" stroke-width=".8"/><circle cx="${x}" cy="${y}" r="2" fill="#8a919c"/><text x="${tx}" y="${ty + (ty > y ? 10 : -3)}" text-anchor="${tx < x ? 'end' : 'start'}" font-size="9" fill="#44506a">${t}</text>`;
   const dots = (path, n, speed) => { let q = ''; if (!open) return q; const pp = rev ? path.slice().reverse() : path, L = pp.reduce((a, p, k) => k ? a + Math.hypot(p[0] - pp[k - 1][0], p[1] - pp[k - 1][1]) : 0, 0); for (let i = 0; i < n; i++) { const t = ((i / n) + f * speed) % 1; let acc = t * L, pt = pp[0]; for (let k = 1; k < pp.length; k++) { const sl = Math.hypot(pp[k][0] - pp[k - 1][0], pp[k][1] - pp[k - 1][1]); if (acc <= sl) { pt = [pp[k - 1][0] + (pp[k][0] - pp[k - 1][0]) * acc / sl, pp[k - 1][1] + (pp[k][1] - pp[k - 1][1]) * acc / sl]; break; } acc -= sl; pt = pp[k]; } q += `<circle cx="${pt[0].toFixed(1)}" cy="${pt[1].toFixed(1)}" r="3.2" fill="${rev ? '#c0392b' : WD}" opacity=".9"/>`; } return q; };
   if (s.body === 'globe') {
-    const L = th * 36, py = 158 - L, dy = 100 - L * .9;
-    o += `<rect x="150" y="100" width="380" height="200" rx="14" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/>`;
-    o += `<rect x="40" y="213" width="112" height="64" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><rect x="528" y="123" width="112" height="54" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/>`;
-    o += `<rect x="48" y="219" width="104" height="52" fill="${cU}"/><rect x="152" y="219" width="150" height="52" fill="${cU}"/><rect x="300" y="170" width="60" height="101" fill="${cU}"/>`;
-    o += `<rect x="190" y="108" width="342" height="62" fill="${cD}"/><rect x="528" y="129" width="104" height="42" fill="${cD}"/>`;
-    o += `<rect x="288" y="168" width="12" height="14" fill="#8a919c" stroke="${INK}"/><rect x="360" y="168" width="12" height="14" fill="#8a919c" stroke="${INK}"/>`;
-    o += `<rect x="290" y="${py}" width="80" height="12" rx="3" fill="${INK}"/><rect x="326" y="${s.top === 'diaphragm' ? dy : 66}" width="8" height="${py - (s.top === 'diaphragm' ? dy : 66)}" fill="#3a4258"/>`;
-    if (s.top === 'diaphragm') {
-      o += `<path d="M262 108 Q262 34 330 34 Q398 34 398 108 Z" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><path d="M272 104 Q272 42 330 42 Q388 42 388 104 Z" fill="#f4f6f9"/>`;
-      o += `<path d="M272 ${dy} L388 ${dy} L388 104 L272 104 Z" fill="${cU}" opacity=".85"/><path d="M272 ${dy} Q330 ${dy - 10} 388 ${dy}" fill="none" stroke="#8b4a2b" stroke-width="3.4"/>`;
-      let sp = `M330 ${dy - 4}`; const n = 9, top = 46; for (let i = 1; i <= n; i++) sp += ` L${330 + (i % 2 ? 14 : -14)} ${(dy - 4) - (dy - 4 - top) * i / n}`; o += `<path d="${sp}" fill="none" stroke="#555" stroke-width="2"/>`;
-      // pilot system: strainer, needle valves, pilot, tubes
-      o += `<path d="M110 213 V196 H60 V150" fill="none" stroke="#e67e22" stroke-width="2"/><rect x="48" y="128" width="24" height="22" rx="3" fill="#fff" stroke="#e67e22" stroke-width="2"/><path d="M52 134 L68 144 M52 144 L68 134" stroke="#e67e22" stroke-width="1"/>`;
-      o += `<path d="M60 128 V80 H200" fill="none" stroke="#e67e22" stroke-width="2"/><rect x="200" y="68" width="40" height="24" rx="3" fill="#fff6e5" stroke="#e67e22" stroke-width="2"/><text x="220" y="84" text-anchor="middle" font-size="8" fill="${INK}">needle</text>`;
-      o += `<path d="M240 80 H410" fill="none" stroke="#e67e22" stroke-width="2"/><path d="M262 80 H330" fill="none" stroke="#e67e22" stroke-width="0"/><path d="M330 80 V ${Math.max(46, dy - 6)}" fill="none" stroke="${cU}" stroke-width="0"/>`;
-      o += `<rect x="410" y="52" width="120" height="56" rx="6" fill="#fff6e5" stroke="#e67e22" stroke-width="2"/><text x="470" y="70" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">Pilot</text><text x="470" y="84" text-anchor="middle" font-size="9" fill="${INK}">${s.model === '770' || s.model === '727' ? 'flow' : s.model === '730' ? 'upstream' : 'downstream'} set point</text><text x="470" y="98" text-anchor="middle" font-size="8" fill="#6b7280">spring and diaphragm</text>`;
-      o += `<path d="M398 80 H410 M388 60 H400 V80" fill="none" stroke="#e67e22" stroke-width="2"/><path d="M530 80 H580 V129" fill="none" stroke="#e67e22" stroke-width="2" stroke-dasharray="4 3"/>`;
-      o += lab(330, 60, 330, 12, 'Spring') + lab(300, dy - 2, 238, 22, 'Diaphragm') + lab(268, 140, 200, 150, 'Control chamber') ;
-    } else {
-      o += `<rect x="296" y="14" width="72" height="52" rx="6" fill="#e8eefb" stroke="#2f6fed" stroke-width="2"/><text x="332" y="32" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">Actuator</text><text x="332" y="48" text-anchor="middle" font-size="9" fill="${INK}">${vF(th * 100, 0)}% open</text>`;
-      o += ctrlBox(430, 14, d);
-    }
-    o += lab(330, py + 6, 420, 206, 'Plug / disc') + lab(294, 176, 246, 206, 'Seat') + lab(175, 280, 175, 330, 'Body (ductile iron)') + lab(80, 245, 80, 330, 'Inlet (high pressure)') + lab(590, 150, 590, 330, 'Outlet (controlled)');
-    o += dots([[70, 245], [330, 245], [330, 142], [610, 150]], 9, 1);
-    if (th < .5 && open) for (let i = 0; i < 6; i++) o += `<path d="M${368 + i * 22} ${112 + (i % 2) * 8} q6 -5 12 0 t12 0" fill="none" stroke="${WD}" stroke-width="1" opacity=".55"/>`;
-    if (bub) for (let i = 0; i < 8; i++) o += `<circle cx="${375 + ((i * 17 + f * 300) % 90)}" cy="${120 + (i * 7) % 36}" r="${2 + i % 3}" fill="#fff" stroke="#6aa6e8" stroke-width="1"/>`;
-    o += gauge(110, 175, 'inlet', d.Hu, '#c0392b') + gauge(580, 72, 'outlet', d.Hd, '#17794a');
+    const L = th * 40, py = 222 - L, dy = 150 - L * .9, mixc = wc((d.Hu * (1 - th) + d.Hd * th)), tube = (pts, c, w) => `<path d="${pts}" fill="none" stroke="${c}" stroke-width="${w || 6}" stroke-linejoin="round"/><path d="${pts}" fill="none" stroke="${INK}" stroke-width="1" opacity=".35" stroke-dasharray="1 0"/>`;
+    // body castings
+    o += `<rect x="150" y="150" width="400" height="206" rx="16" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><rect x="30" y="286" width="124" height="64" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><rect x="546" y="286" width="104" height="64" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/>`;
+    // flow passages: inlet chamber, port up through the seat, chamber above the seat, outlet chamber
+    o += `<rect x="36" y="292" width="118" height="52" fill="${cU}"/><rect x="152" y="256" width="238" height="94" rx="6" fill="${cU}"/>`;
+    o += `<rect x="300" y="226" width="92" height="40" fill="${cU}"/><rect x="190" y="160" width="360" height="66" fill="${cD}"/><rect x="440" y="226" width="110" height="124" fill="${cD}"/><rect x="546" y="292" width="98" height="52" fill="${cD}"/>`;
+    o += `<rect x="392" y="256" width="48" height="94" fill="${BODY}" stroke="${INK}"/>`;
+    o += `<rect x="284" y="224" width="16" height="12" fill="#8a919c" stroke="${INK}"/><rect x="392" y="224" width="16" height="12" fill="#8a919c" stroke="${INK}"/>`;
+    // plug, stem
+    o += `<rect x="296" y="${py}" width="104" height="14" rx="3" fill="${INK}"/><rect x="342" y="${dy}" width="12" height="${py - dy}" fill="#3a4258"/>`;
+    // cover with diaphragm and control chamber
+    o += `<path d="M262 160 Q262 70 348 70 Q434 70 434 160 Z" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><path d="M274 156 Q274 80 348 80 Q422 80 422 156 Z" fill="#f4f6f9"/>`;
+    o += `<path d="M274 ${dy} L422 ${dy} L422 156 L274 156 Z" fill="${cD}" opacity=".9"/><path d="M274 ${dy} L274 80 Q348 70 422 80 L422 ${dy} Z" fill="${mixc}" opacity=".95"/><path d="M274 ${dy} Q348 ${dy - 12} 422 ${dy}" fill="none" stroke="#8b4a2b" stroke-width="3.6"/>`;
+    let sp = `M348 ${dy - 6}`; const nn = 9, top = 88; for (let i = 1; i <= nn; i++) sp += ` L${348 + (i % 2 ? 16 : -16)} ${(dy - 6) - (dy - 6 - top) * i / nn}`; o += `<path d="${sp}" fill="none" stroke="#555" stroke-width="2.2"/>`;
+    // pilot circuit (numbers as in the Bermad legend): 3 needle valves, 2 pilot, 4 tubing
+    const needle = (x, y, vert) => `<g transform="translate(${x},${y})${vert ? ' rotate(90)' : ''}"><path d="M-9 -7 L9 7 L9 -7 L-9 7 Z" fill="#fff" stroke="${INK}" stroke-width="1.6"/><line x1="0" y1="0" x2="0" y2="-12" stroke="${INK}" stroke-width="1.6"/></g>`;
+    o += tube('M96 292 V236 H70 V118 H150 H262', cU, 6) + `<rect x="58" y="176" width="24" height="26" rx="3" fill="#fff" stroke="#e67e22" stroke-width="2"/><path d="M60 182 L80 196 M60 196 L80 182" stroke="#e67e22" stroke-width="1"/>` + needle(180, 118, false);
+    o += tube('M262 118 H274', mixc, 6);
+    o += `<rect x="470" y="46" width="140" height="62" rx="7" fill="#fff6e5" stroke="#e67e22" stroke-width="2"/><text x="540" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}">2  Pilot</text><text x="540" y="79" text-anchor="middle" font-size="9" fill="${INK}">${s.model === '770' || s.model === '727' ? 'flow' : s.model === '730' ? 'upstream' : 'downstream'} set point</text><text x="540" y="95" text-anchor="middle" font-size="8" fill="#6b7280">spring + diaphragm, A  C  Z ports</text>`;
+    o += tube('M470 90 H434 Q428 90 424 110 V132', mixc, 6) + needle(452, 90, false);
+    o += tube('M610 80 H640 V292', cD, 6) + `<path d="M610 62 H655 V292" fill="none" stroke="${cD}" stroke-width="0"/>` + tube('M540 108 V136 H600 V286', cD, 6);
+    o += `<text x="470" y="36" font-size="9" fill="#44506a">sense / drain line to the outlet</text>`;
+    o += `<g font-size="11" font-weight="700" fill="${INK}"><circle cx="248" cy="190" r="10" fill="#fff" stroke="${INK}"/><text x="248" y="194" text-anchor="middle">1</text><circle cx="470" cy="28" r="0"/><circle cx="520" cy="110" r="0"/><circle cx="180" cy="98" r="10" fill="#fff" stroke="${INK}"/><text x="180" y="102" text-anchor="middle">3</text><circle cx="452" cy="70" r="10" fill="#fff" stroke="${INK}"/><text x="452" y="74" text-anchor="middle">3</text><circle cx="44" cy="150" r="10" fill="#fff" stroke="${INK}"/><text x="44" y="154" text-anchor="middle">4</text></g>`;
+    // flow pathway: dots on the main path and in the pilot tubes
+    o += dots([[60, 318], [330, 318], [330, 250], [346, 196], [440, 196], [495, 250], [495, 318], [630, 318]], 12, 1);
+    o += dots([[96, 288], [96, 236], [70, 236], [70, 118], [262, 118]], 5, .25 + (1 - th) * .25) + dots([[470, 90], [436, 90], [424, 132]], 3, .25) + dots([[540, 108], [540, 136], [600, 136], [600, 286]], 4, .35);
+    // big flow arrows
+    o += `<path d="M40 372 H110" stroke="#1f5fbf" stroke-width="3" marker-end="url(#vxa)"/><path d="M580 372 H650" stroke="#1f5fbf" stroke-width="3" marker-end="url(#vxa)"/>`;
+    if (th < .5 && open) for (let i = 0; i < 5; i++) o += `<path d="M${410 + i * 20} ${180 + (i % 2) * 8} q6 -5 12 0 t12 0" fill="none" stroke="${WD}" stroke-width="1" opacity=".6"/>`;
+    if (bub) for (let i = 0; i < 8; i++) o += `<circle cx="${400 + ((i * 17 + f * 300) % 90)}" cy="${176 + (i * 7) % 40}" r="${2 + i % 3}" fill="#fff" stroke="#6aa6e8" stroke-width="1"/>`;
+    o += lab(348, py + 6, 220, 330, 'Plug / disc') + lab(290, 230, 130, 236, 'Seat') + lab(348, 120, 330, 14, 'Spring') + lab(300, dy - 2, 238, 52, 'Diaphragm') + lab(300, 100, 214, 110, 'Control chamber') + lab(430, 330, 470, 372, 'Body (ductile iron)');
+    o += gauge(104, 232, 'inlet', d.Hu, '#c0392b') + gauge(610, 232, 'outlet', d.Hd, '#17794a');
+    if (s.top !== 'diaphragm') o += `<rect x="296" y="6" width="100" height="40" rx="6" fill="#e8eefb" stroke="#2f6fed" stroke-width="2"/><text x="346" y="22" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">Actuator ${vF(th * 100, 0)}%</text>`;
   } else {
     const cx = 330, cy = 235, r = 54, ang = (1 - th) * 90;
     o += `<rect x="40" y="${cy - 35}" width="130" height="70" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/><rect x="490" y="${cy - 35}" width="150" height="70" fill="${BODY}" stroke="${ol}" stroke-width="${ow}"/>`;
@@ -286,13 +292,13 @@ function vXsec(s, th, d, f) {
     o += `<circle cx="560" cy="${cy - 62}" r="14" fill="#fff" stroke="#7b3fb8" stroke-width="2"/><text x="560" y="${cy - 58}" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">PT</text><line x1="560" y1="${cy - 48}" x2="560" y2="${cy - 28}" stroke="#7b3fb8" stroke-width="2"/>`;
     o += `<rect x="470" y="14" width="170" height="58" rx="6" fill="#f3eaff" stroke="#7b3fb8" stroke-width="2"/><text x="555" y="32" text-anchor="middle" font-size="10" font-weight="700" fill="${INK}">PID controller</text><text x="555" y="47" text-anchor="middle" font-size="9" fill="${INK}">${sp !== null ? 'set point ' + vF(sp, 1) + ' | ' : ''}process ${vF(d.pv !== undefined ? d.pv : d.Hd, 1)}</text><text x="555" y="62" text-anchor="middle" font-size="8" fill="#6b7280">4-20 mA out to actuator</text>`;
     o += `<path d="M560 ${cy - 76} V72" fill="none" stroke="#7b3fb8" stroke-width="2" stroke-dasharray="4 3"/><path d="M470 44 H${cx + 110} V86" fill="none" stroke="#7b3fb8" stroke-width="2" stroke-dasharray="4 3"/>`;
-    o += dots([[60, cy], [600, cy]], 10, 1.2) + (bub ? [0, 1, 2, 3, 4, 5, 6].map(i => `<circle cx="${cx + 60 + ((i * 19 + f * 260) % 90)}" cy="${cy - 18 + (i * 9) % 36}" r="${2 + i % 3}" fill="#fff" stroke="#6aa6e8"/>`).join('') : '');
+    o += [-18, 0, 18].map(y => dots([[60, cy + y], [cx - r, cy + y], [cx, cy + y * Math.max(.15, th * .8)], [cx + r, cy + y], [600, cy + y]], 6, 1.2)).join('') + `<path d="M${cx + r} ${cy - 8} l60 -10 M${cx + r} ${cy + 8} l60 10" stroke="${WD}" stroke-width="1.4" opacity="${th < .6 ? .6 : 0}"/>` + `<path d="M560 ${cy - 62} V${cy - 30}" stroke="${cD}" stroke-width="5" fill="none"/>` + dots([[560, cy - 28], [560, cy - 60]], 3, .3) + (open ? '<circle cx="' + (555 - ((f * 90) % 90)) + '" cy="44" r="3.5" fill="#7b3fb8"/>' : '') + (bub ? [0, 1, 2, 3, 4, 5, 6].map(i => `<circle cx="${cx + 60 + ((i * 19 + f * 260) % 90)}" cy="${cy - 18 + (i * 9) % 36}" r="${2 + i % 3}" fill="#fff" stroke="#6aa6e8"/>`).join('') : '');
     o += gauge(95, 160, 'inlet', d.Hu, '#c0392b') + gauge(610, 160, 'outlet', d.Hd, '#17794a');
   }
-  o += `<path d="M14 ${s.body === 'globe' ? 245 : 235} H40" stroke="${INK}" stroke-width="2" marker-end="url(#vxa)"/><text x="12" y="${s.body === 'globe' ? 300 : 290}" font-size="10" fill="${INK}">${rev ? 'REVERSE' : 'flow'}</text>`;
+  o += `<text x="36" y="${s.body === 'globe' ? 390 : 290}" font-size="10" font-weight="700" fill="${rev ? '#c0392b' : INK}">${rev ? 'REVERSE FLOW' : 'flow'}</text>`;
   if (rev) o += `<rect x="470" y="300" width="200" height="24" rx="4" fill="#fdecea" stroke="#c0392b"/><text x="570" y="316" text-anchor="middle" font-size="11" font-weight="700" fill="#c0392b">FLOW REVERSED THROUGH VALVE</text>`;
   if (alarm) o += `<text x="570" y="346" text-anchor="middle" font-size="10" font-weight="700" fill="#c0392b">${esc(d.alarm)}</text>`;
-  o += `<text x="12" y="364" font-size="10" fill="${INK}">Opening ${vF(th * 100, 0)}%   Q ${vF(fv(d.Q), 1)} ${fL()}   drop ${vF(d.dH, 1)} m   velocity ${vF(d.vel, 2)} m/s   cavitation index ${d.sg > 50 || d.dH < 1.5 ? '-' : vF(d.sg, 2)} ${bub ? '(bubbles forming)' : ''}</text></svg>`;
+  o += `<text x="12" y="392" font-size="10" fill="${INK}">Opening ${vF(th * 100, 0)}%   Q ${vF(fv(d.Q), 1)} ${fL()}   drop ${vF(d.dH, 1)} m   velocity ${vF(d.vel, 2)} m/s   cavitation index ${d.sg > 50 || d.dH < 1.5 ? '-' : vF(d.sg, 2)} ${bub ? '(bubbles forming)' : ''}</text></svg>`;
   return o;
 }
 function ctrlBox(x, y, d) { return `<rect x="${x}" y="${y}" width="150" height="50" rx="6" fill="#f3eaff" stroke="#7b3fb8" stroke-width="2"/><text x="${x + 75}" y="${y + 18}" text-anchor="middle" font-size="10" font-weight="700" fill="#14213d">Controller (PID)</text><text x="${x + 75}" y="${y + 33}" text-anchor="middle" font-size="9" fill="#14213d">4-20 mA to the actuator</text><path d="M${x + 150} ${y + 25} H${x + 170}" stroke="#7b3fb8" stroke-width="2" stroke-dasharray="4 3"/><text x="${x + 75}" y="${y + 45}" text-anchor="middle" font-size="8" fill="#6b7280">transmitter on the outlet</text>`; }
@@ -392,7 +398,7 @@ function vlvRender() {
     pts.some(p => p.pumpH !== null) ? vlvChart(330, 200, 'Pump head (m) and shaft power (kW)', 'valve opening %', [{ n: 'Pump head', c: '#e67e22', p: pts.map(p => [p.th, p.pumpH]) }, { n: 'Power', c: '#6b7280', dash: true, p: pts.map(p => [p.th, p.pumpP]) }], { id: 'vm4', op: th0 }) : vlvChart(330, 200, 'Cavitation index (capped at 6)', 'valve opening %', [{ n: 'sigma', c: '#e67e22', p: pts.map(p => [p.th, Math.min(6, p.sg)]) }], { id: 'vm4', op: th0 }),
   ].join('');
   const xs = `<h4>3. Cross-section and what it does to the system</h4><div class="muted small">Play closes the valve from 100% down to 10% and back. The cross-section, gauges and the red marker on the charts follow the real model: every point is a full system solution with the valve held at that opening.</div>
-  <div id="aniVC">${aniControls('aniVC')}<div id="vxsHost" style="margin-top:6px"></div><div id="vlvLive" class="small" style="margin:6px 0"></div><div class="vcharts" style="display:flex;flex-wrap:wrap;gap:8px">${charts}</div></div>
+  <div id="aniVC">${aniControls('aniVC')}<div id="vxsHost" style="margin-top:6px"></div><div class="muted small" style="margin-top:8px">3D model (drag to turn, wheel to zoom, tick See-through to look inside):</div><div id="v3a" style="margin-top:4px"></div><div id="vlvLive" class="small" style="margin:6px 0"></div><div class="vcharts" style="display:flex;flex-wrap:wrap;gap:8px">${charts}</div></div>
   <div class="small" id="vlvImpact"></div>`;
   /* logic tests and suitability */
   const T = VLV.tests && VLV.tests.id === e.id ? VLV.tests.rows : null;
@@ -400,16 +406,20 @@ function vlvRender() {
   const logic = vlvSurgeHTML(e) + `<h4>5. Logic tests: opening, closing and failure</h4><div class="muted small">Runs this valve fully open, closed, then a pump trip, and reports what the system does: overpressure, dead-head, backflow, vacuum, cavitation and minimum drop.</div><div class="hform"><button class="btn pri" data-vact="tests">Run logic tests for ${esc(e.id)}</button></div>${T ? `<table class="tbl"><thead><tr><th>Test</th><th>Result</th><th>What happens</th></tr></thead><tbody>${T.map(r => `<tr><td>${esc(r.t)}</td><td style="color:${lvl[r.lvl][0]};font-weight:700">${lvl[r.lvl][1]}</td><td class="small">${esc(r.d)}</td></tr>`).join('')}</tbody></table>` : ''}
   <h4>6. Are the valves in the model suitable?</h4>${suit.length ? `<table class="tbl"><thead><tr><th>Valve</th><th></th><th>Finding</th></tr></thead><tbody>${suit.map(r => `<tr><td class="mono">${esc(r.id)}</td><td style="color:${lvl[r.sev][0]};font-weight:700">${lvl[r.sev][1]}</td><td class="small">${esc(r.msg)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted small">No concerns found on the isolation, check or control valves.</div>'}
   <div class="small" style="margin-top:8px;color:#6b7280">Open method: IEC 60534 liquid sizing, equal-percentage characteristic, cavitation index sigma = (upstream absolute pressure - vapour pressure) / drop. Catalogue values are indicative: the Bermad 730 body data come from a distributor submittal and are used for the whole 700 series; actuated bodies use typical Kv = c x DN^2. This tool does not replace the Bermad or Rotork sizing programs. Confirm Kv, rating, face-to-face, minimum drop and cavitation limits with the supplier before ordering. In the surge model a regulating valve is held at its steady-state setting.</div></div>`;
+  try { v3Dispose(); } catch (x) { }
   host.innerHTML = head + sizing + swap + xs + logic; bindV(host);
   /* animation */
   const dd = th => ({ Q: vLook(pts, th, 'Q'), Hu: vLook(pts, th, 'Hu'), Hd: vLook(pts, th, 'Hd'), dH: vLook(pts, th, 'dH'), sg: vLook(pts, th, 'sg'), vel: vLook(pts, th, 'vel'), pumpH: vLook(pts, th, 'pumpH') });
   const draw = f => {
     const th = f < .5 ? 1 - 1.8 * f : .1 + 1.8 * (f - .5), d = dd(th), box = $('#vxsHost'); if (!box) return;
-    box.innerHTML = vXsec(s, th, d, f * 6);
+    box.innerHTML = vXsec(s, th, d, f * 6); draw3(th, d);
     const q0 = pts[0].Q, qn = d.Q;
     $('#vlvLive').innerHTML = `<b>${vF(th * 100, 0)}% open</b>: flow ${fq(d.Q, 1)} (${vF(q0 ? d.Q / q0 * 100 : 0, 0)}% of wide-open), upstream ${vF(d.Hu, 1)} m, downstream ${vF(d.Hd, 1)} m, drop ${vF(d.dH, 1)} m${d.pumpH !== null ? `, pump head ${vF(d.pumpH, 1)} m` : ''}. ${d.sg < 1.5 && d.dH > 1 ? `<span style="color:#c0392b">Cavitation index ${vF(d.sg, 2)}: bubbles form and collapse at the seat.</span>` : ''}`;
     ['vm1', 'vm2', 'vm3', 'vm4'].forEach(id => { const ln = document.getElementById(id); if (ln) { const x = 44 + (330 - 54) * th; ln.setAttribute('x1', x); ln.setAttribute('x2', x); } });
   };
+  let ratK = 1600; try { const ps = sw.net.pipes.filter(q => [ins(e.id)[0], outs(e.id)[0]].filter(Boolean).some(l => l.id === q.id)); if (ps.length) ratK = Math.min(...ps.map(q => q.ratingKPa)); } catch (x) { }
+  let a3 = null; if (v3Supported()) { try { a3 = v3Make($('#v3a'), s, 'v3a'); } catch (x) { console.error(x); } } else $('#v3a').innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>';
+  const draw3 = (th, d) => { if (a3) a3.update({ th, pu: d.Hu * 9.81, pd: d.Hd * 9.81, q: d.Q, qmax: pts[0].Q, rating: ratK, alarm: d.sg < 1 && d.dH > 1 ? 'CAVITATION' : '', text: `${vF(th * 100, 0)}% open | flow ${fq(d.Q, 1)} | drop ${vF(d.dH, 1)} m | upstream ${vF(d.Hu, 1)} m, downstream ${vF(d.Hd, 1)} m` }); };
   aniBind('aniVC', draw, 20); try { vlvSurgeBind(e, th0); } catch (x) { console.error(x); }
   const lo = pts[pts.length - 1], hi = pts[0];
   $('#vlvImpact').innerHTML = `<b>Impact on the system:</b> closing from 100% to 10% cuts the flow from ${fq(hi.Q, 1)} to ${fq(lo.Q, 1)}, moves the upstream pressure from ${vF(hi.Hu, 1)} to ${vF(lo.Hu, 1)} m and the downstream pressure from ${vF(hi.Hd, 1)} to ${vF(lo.Hd, 1)} m${hi.pumpH !== null ? `, and the pump moves from ${vF(hi.pumpH, 1)} m to ${vF(lo.pumpH, 1)} m head (${vF(hi.pumpP, 0)} to ${vF(lo.pumpP, 0)} kW)` : ''}. The loss across the valve rises from ${vF(hi.dH, 1)} to ${vF(lo.dH, 1)} m.`;
@@ -437,7 +447,7 @@ function vlvSurgeHTML(e) {
   <div class="hform" style="gap:6px;flex-wrap:wrap;align-items:center">${VSURGE.map(([k, n]) => `<button class="chip ${kind === k ? 'on' : ''}" data-vact="skind" data-k="${k}">${n}</button>`).join('')}<button class="btn pri" data-vact="surge">Run ${esc((VSURGE.find(x => x[0] === kind) || [])[1] || '')} and animate</button></div>`;
   if (!sg) return o + `<div class="hmsg">Choose an event and press Run.</div>`;
   if (sg.err) return o + `<div class="hmsg" style="color:#c0392b">${esc(sg.err)}</div>`;
-  return o + `<div class="small" id="vsSummary"></div><div id="aniVS">${aniControls('aniVS')}<div id="vsProf" style="margin-top:6px"></div><div id="vsRow" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px"><div style="flex:1.1;min-width:360px" id="vsX"></div><div style="flex:1;min-width:320px"><div id="vsLive" class="small" style="margin-bottom:6px"></div><div id="vsT1"></div><div id="vsT2" style="margin-top:6px"></div></div></div></div>`;
+  return o + `<div class="small" id="vsSummary"></div><div id="aniVS">${aniControls('aniVS')}<div id="vsProf" style="margin-top:6px"></div><div id="vsRow" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px"><div style="flex:1.1;min-width:360px" id="vsX"></div><div style="flex:1.1;min-width:360px"><div class="muted small">3D view of the same event:</div><div id="v3s"></div></div><div style="flex:1;min-width:320px"><div id="vsLive" class="small" style="margin-bottom:6px"></div><div id="vsT1"></div><div id="vsT2" style="margin-top:6px"></div></div></div></div>`;
 }
 async function vlvSurgeRun(e) {
   VLV.surge = { id: e.id, kind: VLV.skind || 'trip' };
@@ -475,12 +485,14 @@ function vlvSurgeBind(e, th0) {
   $('#vsT1').innerHTML = t1.svg; $('#vsT2').innerHTML = t2.svg;
   const mx = Math.max(...Hu, ...Hd), mn = Math.min(...Hu, ...Hd), qrev = Math.min(0, ...Qs), over = mx > rating, vac = mn < -50;
   $('#vsSummary').innerHTML = `<b>${esc(r.label)}:</b> pressure next to ${esc(e.id)} reaches <b style="color:${over ? '#c0392b' : '#17794a'}">${vF(mx, 0)} kPa</b> (rating ${vF(rating, 0)} kPa) and falls to <b style="color:${mn <= -95 ? '#c0392b' : vac ? '#c26a10' : '#17794a'}">${vF(mn, 0)} kPa</b>${qrev < -.2 ? `; flow <b style="color:#c0392b">reverses</b> through the valve (peak ${fq(-qrev, 1)})` : '; no reverse flow'}. ${over ? 'The valve and pipe are overpressured by the surge: add mitigation (Mitigation tab) or a surge-anticipating valve.' : ''} ${qrev < -.2 && s.fns ? 'This valve type does not stop backflow by itself: use a check feature or a check valve in series.' : ''}`;
+  let a3s = null; if (v3Supported()) { try { a3s = v3Make($('#v3s'), s, 'v3s'); } catch (x) { console.error(x); } } else $('#v3s').innerHTML = '<div class="hint">3D view needs WebGL.</div>';
   const draw = f => {
     const k = aClamp(f * (nF - 1), 0, nF - 1), k0 = Math.floor(k), k1 = Math.min(nF - 1, k0 + 1), w = k - k0, t = f * T, pu = aniAt(Hu, f), pd = aniAt(Hd, f), q = aniAt(Qs, f);
     const lp = document.getElementById('vsLiveP'); if (!lp) return; lp.setAttribute('points', headPts(k0, k1, w)); document.getElementById('vsSteadyP').setAttribute('points', steady); document.getElementById('vsClock').textContent = `t = ${vF(t, 1)} s`;
     const huM = pu / 9.81, hdM = pd / 9.81, dH = huM - hdM, alarm = pu > rating ? `OVERPRESSURE ${vF(pu, 0)} kPa > ${vF(rating, 0)} kPa rating` : pu < -95 ? 'VAPOUR PRESSURE: column separation' : pu < -50 || pd < -50 ? `VACUUM ${vF(Math.min(pu, pd), 0)} kPa` : '';
     const d = { Q: Math.abs(q), Hu: huM, Hd: hdM, dH: Math.abs(dH), sg: vSigma(huM, Math.abs(dH)), vel: Math.abs(q) / 1000 / (Math.PI * (dn / 1000) ** 2 / 4), rev: q < -.2, alarm, set: (vcvRegSpec(e) || {}).set };
     $('#vsX').innerHTML = vXsec(s, th0, d, f * 8);
+    if (a3s) a3s.update({ th: th0, pu, pd, q, qmax: Math.max(1, ...Qs.map(Math.abs)), rating, rev: d.rev, alarm, wave: (side, dx) => aniAt(side < 0 ? Hu : Hd, Math.max(0, Math.min(1, f - dx * .012))), text: `t = ${vF(t, 1)} s | upstream ${vF(pu, 0)} kPa | downstream ${vF(pd, 0)} kPa | flow ${fq(q, 1)}` });
     $('#vsLive').innerHTML = `<b>t = ${vF(t, 1)} s</b>: upstream ${vF(pu, 0)} kPa, downstream ${vF(pd, 0)} kPa, flow ${fq(q, 1)}${q < -.2 ? ' <span style="color:#c0392b">(reversed)</span>' : ''}. ${alarm ? `<span style="color:#c0392b;font-weight:700">${esc(alarm)}</span>` : 'Within the pipe rating.'}`;
     [[t1, 'vsT1C'], [t2, 'vsT2C']].forEach(([g, id]) => { const c = document.getElementById(id); if (c) { const x = g.m.l + f * g.pw; c.setAttribute('x1', x); c.setAttribute('x2', x); } });
     const dot = document.getElementById('vsDot'); if (dot) dot.setAttribute('fill', alarm ? '#f7c6c0' : '#f3eaff');

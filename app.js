@@ -389,7 +389,7 @@ function renderDrawing() {
   st.style.width = r.w * view.drZoom + 'px';
   const iso = view.dtab === 'iso'; updateResetPos();
   $('#lblLayout').hidden = iso; $('#lblScale').hidden = !iso;
-  ['lblRot', 'lblTilt', 'btnIsoReset', 'btnPlan', 'flowBar'].forEach(id => $('#' + id).hidden = !iso);
+  ['lblRot', 'lblTilt', 'btnIsoReset', 'btnSpin', 'btnPlan', 'flowBar'].forEach(id => $('#' + id).hidden = !iso);
   flowAttach();
   st.classList.toggle('iso', iso);
   $('#rngYaw').value = Math.round(ISO.yaw); $('#outYaw').textContent = Math.round(ISO.yaw) + '°'; $('#rngPitch').value = Math.round(ISO.pitch); $('#outPitch').textContent = Math.round(ISO.pitch) + '°';
@@ -676,12 +676,13 @@ function bindDrawing() {
   window.addEventListener('pointermove', e => {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return; drag.moved = true;
-    ISO.yaw = (((drag.yaw + dx * 0.5) % 360) + 360) % 360; ISO.pitch = Math.max(0, Math.min(90, drag.pitch + dy * 0.3)); redraw();
+    ISO.yaw = (((drag.yaw + dx * 0.5) % 360) + 360) % 360; ISO.pitch = Math.max(-90, Math.min(90, drag.pitch + dy * 0.3)); redraw();
   });
   window.addEventListener('pointerup', () => { if (drag && drag.moved) view.noClick = true; drag = null; });
   $('#rngYaw').oninput = e => { ISO.yaw = +e.target.value; renderDrawing(); };
   $('#rngPitch').oninput = e => { ISO.pitch = +e.target.value; renderDrawing(); };
   $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
+  let spinT = null; $('#btnSpin').onclick = () => { if (spinT) { clearInterval(spinT); spinT = null; $('#btnSpin').classList.remove('pri'); return; } $('#btnSpin').classList.add('pri'); spinT = setInterval(() => { if (view.dtab !== 'iso' || drag) { return; } ISO.yaw = (ISO.yaw + 2) % 360; renderDrawing(); }, 90); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
   $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; if (view.dtab !== 'iso') flowPause(); renderDrawing(); updateMarkButtons(); });
   $('#btnSec').onclick = () => { view.secMode = !view.secMode; const b = $('#btnSec'); b.classList.toggle('on', view.secMode); b.setAttribute('aria-pressed', view.secMode); if (view.secMode) { view.secAnchor = null; view.sec = []; toast('Select section: click the first line, then the last line of the run.'); } else { view.sec = []; view.secAnchor = null; } renderDrawing(); renderSide(); };
