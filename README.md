@@ -215,3 +215,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-10k
 - Pump selection: new 3D pump station on the right of the curve. It shows every installed pump (1 to 6) as an end-suction pump with motor, coupling guard, bearing housing, volute casing, impeller and suction/discharge valves, on common suction and discharge headers. The pumps running (the Pumps running slider and the Play ramp) spin their impellers and carry water through the suction pipe, impeller and riser; the rest stand by. Exploded parts, see-through casing, water flow, spin 360, top view, reset view, numbered parts list.
 - Valve sizing: the 3D column no longer overlaps the 2D view (columns are contained, 3D framed to fit).
+
+## Build 2026-12-10l
+- Pump selection follows the P&ID: the number of pumps installed is the number of pumps drawn (one in the example); the other counts are greyed out in the lists. Draw more pumps on the P&ID and they are added.
+- "Pumps running" is now a drop-down: 1 pump, 1 & 2 pumps, 1, 2 & 3 pumps, and so on up to the pumps drawn.
+- The 3D view is now called Pump station and runs from the suction tank to the flow meter: tank, flexible joint, main suction valve, strainer, suction header, each pump with its valves and non-return valve, discharge header, pressure transmitter and gauge, air valve (when drawn), flow meter and delivery valve. Numbered parts list extended to match.
