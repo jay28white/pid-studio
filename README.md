@@ -206,3 +206,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 2026-12-10i
 - Valve sizing: optional "slam shut against slow actuator closure" comparison. Runs the surge event with the valve staying open and with closing times you list (default 0.3, 5, 15, 40 s); table of highest/lowest pressure, peak reverse flow, time reversed, plus overlay charts and a plain-language reading.
 - 3D valve model is now the main picture: numbered call-outs on the model with a legend underneath (Bermad diaphragm valve, actuated globe, ball/butterfly with actuator, gearbox, PID controller, transmitter), bolts on flanges/bonnet, taller canvas. The 2D schematic has its own legend.
+
+## Build 2026-12-10j
+- Valve sizing 2D is now an engineering section drawing: sheet frame and title block, hatched cast metal in section, flanges with bolts, centreline, dimension lines (DN, face to face), numbered balloons, pressure-coloured water. Bermad diaphragm valve, actuated globe, ball and butterfly each have their own section.
+- Parts list under the drawing (number, name, what it does) shared by the 2D drawing and the 3D model.
+- 3D model rebuilt: cut-away is the default so the butterfly disc / ball / plug is visible; Exploded parts button pulls every component apart; more components (seat, stem bearing and gland, mounting flange, gearbox, motor, handwheel, terminal box, controller, transmitter, bolts, gaskets).
