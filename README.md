@@ -211,3 +211,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Valve sizing 2D is now an engineering section drawing: sheet frame and title block, hatched cast metal in section, flanges with bolts, centreline, dimension lines (DN, face to face), numbered balloons, pressure-coloured water. Bermad diaphragm valve, actuated globe, ball and butterfly each have their own section.
 - Parts list under the drawing (number, name, what it does) shared by the 2D drawing and the 3D model.
 - 3D model rebuilt: cut-away is the default so the butterfly disc / ball / plug is visible; Exploded parts button pulls every component apart; more components (seat, stem bearing and gland, mounting flange, gearbox, motor, handwheel, terminal box, controller, transmitter, bolts, gaskets).
+
+## Build 2026-12-10k
+- Pump selection: new 3D pump station on the right of the curve. It shows every installed pump (1 to 6) as an end-suction pump with motor, coupling guard, bearing housing, volute casing, impeller and suction/discharge valves, on common suction and discharge headers. The pumps running (the Pumps running slider and the Play ramp) spin their impellers and carry water through the suction pipe, impeller and riser; the rest stand by. Exploded parts, see-through casing, water flow, spin 360, top view, reset view, numbered parts list.
+- Valve sizing: the 3D column no longer overlaps the 2D view (columns are contained, 3D framed to fit).

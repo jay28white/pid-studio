@@ -316,12 +316,14 @@ function pumpRender() {
     <div class="sec"><div class="hform" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Pumps running</b><button class="btn sm" style="width:auto" data-pma="minus">&minus;</button><input type="range" min="1" max="${c.N}" value="${PM.n}" data-pma="seek" style="width:200px"><button class="btn sm" style="width:auto" data-pma="plus">+</button><span id="pmN" class="mono">${PM.n}</span>
       <span style="flex:1"></span><label>Play <select class="in" style="width:auto" data-pma="mode"><option value="up" ${PM.mode === 'up' ? 'selected' : ''}>Ramp up 1 &rarr; ${c.N}</option><option value="down" ${PM.mode === 'down' ? 'selected' : ''}>Ramp down ${c.N} &rarr; 1</option><option value="updown" ${PM.mode === 'updown' ? 'selected' : ''}>Up then down</option></select></label><button class="btn pri sm" style="width:auto" id="pmPlay" data-pma="play">&#9654; Play</button><button class="btn sm" style="width:auto" data-pma="export">Download curves (Excel)</button></div>
       <div id="pmKpi">${pmReadout(c)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start"><div style="flex:2 1 520px;min-width:0;overflow:hidden">
       <div class="pmwrap" id="pmWrap"><svg id="pmMain" viewBox="0 0 ${PMG.W} ${PMG.H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif">${pmMain(c, d)}</svg><svg id="pmOver" viewBox="0 0 ${PMG.W} ${PMG.H}" width="100%" style="position:absolute;left:0;top:0;pointer-events:none"></svg><div id="pmTip" class="pmtip" hidden></div></div>
       <div id="pmChange">${pmChangeHTML(c)}</div><div class="muted small">Hover the graph for the head of the system and of each pump curve at that flow. Dots = duty point for each number of pumps; hollow dots = high static head.</div>
       <div class="chartbox" id="pmEff">${pmEffSVG(c)}</div>
+      </div><div style="flex:1.1 1 420px;min-width:0;max-width:100%;position:sticky;top:8px;overflow:hidden;z-index:1;isolation:isolate"><div class="small" style="margin-bottom:4px"><b>3D pump station</b> <span class="muted">drag to turn through 360 degrees, wheel to zoom. Pumps running spin; the rest stand by.</span></div><div id="pm3d"></div><div id="pm3dLeg"></div></div></div>
       <h4 style="margin:10px 0 4px">Operating points</h4><div id="pmTab">${pmTable(c)}</div>
       <ul class="muted small"><li>Pumps are assumed identical, same speed, and the same suction conditions. Parallel head = single-pump head at Q/n.</li><li>The preferred operating range 70-120% of best-efficiency flow is a common rule; confirm with the supplier's allowable operating region, NPSHr and minimum flow.</li><li>Check motor size at run-out and the surge / starting sequence in the Hydraulics tab.</li></ul></div></div>`;
-  pumpBind(c);
+  pumpBind(c); pmP3Init(c);
 }
 function npshRender() {
   const el = $('#npshPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
@@ -390,7 +392,7 @@ function pumpBind(c, root) {
 function pmSync() { const s = $('[data-pma=seek]'), n = $('#pmN'); if (s) s.value = PM.n; if (n) n.textContent = PM.n; }
 function pmRedraw() {
   const c = PM.calc, d = pmData(); if (!c || !$('#pmMain')) return;
-  $('#pmMain').innerHTML = pmMain(c, d); $('#pmEff').innerHTML = pmEffSVG(c); $('#pmKpi').innerHTML = pmReadout(c); if ($('#pmChange')) $('#pmChange').innerHTML = pmChangeHTML(c); $('#pmTab').innerHTML = pmTable(c); if ($('#pmSuctOut')) $('#pmSuctOut').innerHTML = `<div class="chartbox">${pmSuctSVG(c)}</div>${pmSuctTable(c)}`; pmSync();
+  $('#pmMain').innerHTML = pmMain(c, d); $('#pmEff').innerHTML = pmEffSVG(c); $('#pmKpi').innerHTML = pmReadout(c); if ($('#pmChange')) $('#pmChange').innerHTML = pmChangeHTML(c); $('#pmTab').innerHTML = pmTable(c); pmP3Upd(c); if ($('#pmSuctOut')) $('#pmSuctOut').innerHTML = `<div class="chartbox">${pmSuctSVG(c)}</div>${pmSuctTable(c)}`; pmSync();
 }
 function pmPlay(c) {
   const btn = $('#pmPlay'); if (PM.playing) { PM.playing = false; cancelAnimationFrame(PM.raf); PM.anim = null; btn.innerHTML = '&#9654; Play'; pmRedraw(); return; }
@@ -448,4 +450,14 @@ function pmFlowCheckHTML(c, d) {   // the design flow, this tab's operating flow
   const ok = (a, b) => a > 0 && b > 0 && Math.abs(a - b) / b < .03, rows = [['Design flow (System information)', Qd > 0 ? fr(Qd, 1) : 'not set'], [`This tab: ${nRun} pump(s) on the system curve`, fr(Qp, 1)], ['Hydraulics tab, steady state', Qh === null ? 'run it' : fr(Qh, 1)]];
   const good = (!(Qd > 0) || ok(Qp, Qd)) && (Qh === null || ok(Qp, Qh));
   return `<div class="banner ${good ? 'ok' : 'err'}" style="margin:6px 0"><b>Flow check (${fL()}):</b> ${rows.map(r => `${esc(r[0])}: <b>${esc(r[1])}</b>`).join(' &nbsp;|&nbsp; ')} ${good ? '&nbsp; The tabs agree.' : '<br>These differ. Press <b>Fill from the P&amp;ID model</b>: it takes the design flow, sets the pump duty to meet it, and fits the system curve through that point so this tab and Hydraulics give the same flow. Then press "Apply to the P&amp;ID pumps".'}</div>`;
+}
+
+function pmP3Init(c) {
+  const host = $('#pm3d'); if (!host) return; PM.p3 = null;
+  if (!v3Supported() || typeof p3Make !== 'function') { host.innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>'; return; }
+  try { PM.p3 = p3Make(host, c.N, 'pm3d'); $('#pm3dLeg').innerHTML = '<div class="small" style="margin-top:6px"><b>Parts</b> (the numbers sit on the first pump; use Exploded parts to pull it apart)</div>' + vLegendHTML(pPartList()); pmP3Upd(c); } catch (x) { console.error(x); host.innerHTML = '<div class="hint">3D view could not start: ' + esc(x.message) + '</div>'; }
+}
+function pmP3Upd(c) {
+  if (!PM.p3 || !c) return; const n = Math.max(1, Math.min(c.N, PM.n)), op = c.ops.lo[n - 1]; if (!op) return;
+  PM.p3.update({ n, N: c.N, qp: op.qp, qb: c.fit.bep && c.fit.bep.q > 0 ? c.fit.bep.q * c.r : op.qp, head: op.H, eta: op.eta, kw: op.P, speed: num(pmData().speed) || 100, Qt: op.Q, none: !!op.none, txt: op.none ? '' : `${fq(op.qp, 1)} per pump | ${fq(op.Q, 1)} total | ${op.H.toFixed(1)} m head | ${op.eta.toFixed(0)}% efficiency | ${op.P.toFixed(0)} kW each` });
 }

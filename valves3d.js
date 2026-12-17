@@ -12,12 +12,12 @@ function vPartList(s) {
   return [[1, 'Valve body', ball ? 'Split body, flanged' : 'Wafer or lug body, flanged'], [2, ball ? 'Seat rings (PTFE)' : 'Resilient seat liner', 'Seals the ' + (ball ? 'ball' : 'disc') + ' when closed'], [3, ball ? 'V-notch ball' : 'Butterfly disc (blade)', 'Turns a quarter turn to throttle the flow'], [4, 'Stem', 'Turns the ' + (ball ? 'ball' : 'disc')], [5, 'Stem bearing and gland', 'Seals and guides the stem'], [6, 'Mounting flange (ISO 5211)', 'Joins the actuator to the body'], [7, 'Gearbox and position indicator', 'Turns the motor into a quarter turn'], [8, 'Electric motor', 'Powers the actuator'], [9, 'Handwheel', 'Manual override'], [10, 'Terminal box', 'Power and signal connections'], [11, 'PID controller', 'Holds the pressure or flow set point'], [12, 'Pressure transmitter', 'Measures the controlled pressure'], [13, '4-20 mA signal cable', 'Carries the signal to the controller'], [14, 'Inlet flange and bolts', 'Upstream connection'], [15, 'Outlet flange and bolts', 'Downstream connection']];
 }
 function v3Make(host, s, id) {
-  const T = THREE; v3Dispose(id); host.innerHTML = ''; host.style.position = 'relative';
+  const T = THREE; v3Dispose(id); host.innerHTML = ''; host.style.position = 'relative'; host.style.overflow = 'hidden';
   const W = Math.max(360, host.clientWidth || 640), H = 480, canvas = document.createElement('canvas'); host.appendChild(canvas);
   const R = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true }); R.setSize(W, H, false); R.localClippingEnabled = true; canvas.style.cssText = 'width:100%;height:' + H + 'px;border-radius:6px;display:block;touch-action:none;cursor:grab';
   const sc = new T.Scene(); sc.background = new T.Color(0x0f1b33); const cam = new T.PerspectiveCamera(40, W / H, .1, 100);
   sc.add(new T.HemisphereLight(0xffffff, 0x223355, .95)); const dl = new T.DirectionalLight(0xffffff, 1.0); dl.position.set(4, 6, 5); sc.add(dl); const dl2 = new T.DirectionalLight(0x9fc3ff, .45); dl2.position.set(-5, 2, -4); sc.add(dl2);
-  const G = new T.Group(); sc.add(G); const tall = !(s.body === 'globe' && s.top === 'diaphragm'), D0 = tall ? 12 : 9.5, st = { ry: -.6, rx: .32, dist: D0 };
+  const G = new T.Group(); sc.add(G); const tall = !(s.body === 'globe' && s.top === 'diaphragm'), D0 = (tall ? 12 : 9.5) * Math.max(1, 1.25 / (W / H)), st = { ry: -.6, rx: .32, dist: D0 };
   const ui = document.createElement('div'); ui.style.cssText = 'position:absolute;left:8px;top:8px;display:flex;gap:6px;flex-wrap:wrap;max-width:96%'; const info = document.createElement('div'); info.style.cssText = 'position:absolute;left:8px;bottom:8px;right:8px;font:12px IBM Plex Sans,Arial;color:#dbe6ff;pointer-events:none;text-shadow:0 1px 2px #000'; host.appendChild(ui); host.appendChild(info);
   const opt = { cut: true, flow: true, spin: false, ex: false }; let exK = 0; const btns = {};
   const btn = (t, k) => { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = t; b.onclick = ev => { ev.stopPropagation(); if (k === 'top') { st.rx = 1.5; } else if (k === 'reset') { st.ry = -.6; st.rx = .32; st.dist = D0; opt.spin = false; } else { opt[k] = !opt[k]; apply(); } paint(); }; ui.appendChild(b); btns[k] = b; return b; };
@@ -111,7 +111,7 @@ function v3Make(host, s, id) {
   const S0 = { th: .6, pu: 300, pd: 200, q: 20, qmax: 40, rating: 1600, rev: false, alarm: '', wave: null, text: '' };
   let raf = 0, clock = 0, last = performance.now(), dead = false, cur = S0; const wv = new T.Vector3();
   function frame(now) {
-    if (dead) return; raf = requestAnimationFrame(frame); if (!document.body.contains(host)) { api.dispose(); return; } const dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt; if (opt.spin && !down) st.ry += dt * .6;
+    if (dead) return; raf = requestAnimationFrame(frame); if (!document.body.contains(host)) { api.dispose(); return; } if (!host.offsetParent) return; const dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt; if (opt.spin && !down) st.ry += dt * .6;
     exK += ((opt.ex ? 1 : 0) - exK) * Math.min(1, dt * 4); PL.forEach(p => p.g.position.copy(p.ex).multiplyScalar(exK)); if (opt.ex && st.dist < D0 + 3) st.dist += (D0 + 3 - st.dist) * Math.min(1, dt * 3);
     const d = cur, th = d.th, lift = th * .5;
     if (mov.plugG) { mov.plugG.position.y = lift * (1 - exK) + .04; if (mov.spring) { mov.spring.position.y = .78 + lift * .7; mov.spring.scale.y = Math.max(.35, 1 - lift * .9); } if (mov.rodBar) { mov.rodBar.scale.y = 1 + lift * 2; mov.rodBar.position.y = .5 + lift; mov.rodCap.position.y = 1 + lift * 2; mov.rodCap.position.y += .05; } if (mov.stem) { mov.stem.scale.y = 1.9; mov.stem.position.y = 1.3; } }
