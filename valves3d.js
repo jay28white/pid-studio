@@ -7,7 +7,7 @@ function v3Dispose(id) { V3.live = V3.live.filter(o => { if (!id || o.id === id 
 function v3Color(p, rating) { const T = THREE, c = new T.Color(); if (p < -20) c.setHSL(.78, .7, .5); else { const f = Math.max(0, Math.min(1.2, p / Math.max(100, rating))); c.setHSL(.6 - .6 * Math.min(1, f), .8, .5); } return c; }
 function v3Make(host, s, id) {
   const T = THREE; v3Dispose(id); host.innerHTML = '';
-  const W = Math.max(360, host.clientWidth || 640), H = 380, canvas = document.createElement('canvas'); host.appendChild(canvas);
+  const W = Math.max(360, host.clientWidth || 640), H = 460, canvas = document.createElement('canvas'); host.appendChild(canvas);
   const R = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true }); R.setSize(W, H, false); canvas.style.cssText = 'width:100%;height:' + H + 'px;border-radius:6px;display:block;touch-action:none;cursor:grab'; R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   const sc = new T.Scene(); sc.background = new T.Color(0x0f1b33); const cam = new T.PerspectiveCamera(42, W / H, .1, 100);
   sc.add(new T.HemisphereLight(0xffffff, 0x223355, .85)); const dl = new T.DirectionalLight(0xffffff, .9); dl.position.set(4, 6, 5); sc.add(dl);
@@ -65,6 +65,14 @@ function v3Make(host, s, id) {
   // water particles
   const NP = 220, pc = pipePath.length < 3 ? new T.LineCurve3(new T.Vector3(...pipePath[0]), new T.Vector3(...pipePath[1])) : new T.CatmullRomCurve3(pipePath.map(p => new T.Vector3(...p))), geo = new T.BufferGeometry(), pos = new Float32Array(NP * 3), seed = []; for (let i = 0; i < NP; i++) seed.push([Math.random(), (Math.random() - .5) * 2, (Math.random() - .5) * 2]);
   geo.setAttribute('position', new T.BufferAttribute(pos, 3)); const pm = new T.PointsMaterial({ color: 0x9fd0ff, size: .09, transparent: true, opacity: .95 }), pts = new T.Points(geo, pm); G.add(pts);
+  // bolts on the flanges and bonnet
+  const boltM = mat(0x8a919c); const bolts = (x, r, n, rot) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = new T.Mesh(new T.CylinderGeometry(.045, .045, .2, 8), boltM); b.rotation.z = Math.PI / 2; b.position.set(x, Math.cos(a) * r, Math.sin(a) * r); G.add(b); } };
+  [-xv - .1, xv + .1].forEach(x => bolts(x, PR * 1.3, 8)); if (s.body === 'globe') { for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, b = new T.Mesh(new T.CylinderGeometry(.05, .05, .16, 8), boltM); b.position.set(Math.cos(a) * .95, .72, Math.sin(a) * .95); G.add(b); } }
+  // numbered call-outs (projected every frame) and the legend that explains them
+  const A = s.body === 'globe' && s.top === 'diaphragm' ? [[1, 'Main valve body (cast, flanged)', [0, -.3, 1.0]], [2, 'Pilot (set point: spring and diaphragm)', [.95, 1.55, .55]], [3, 'Needle valves (set the closing and opening speed)', [-.75, 1.45, .55]], [4, 'Control tubing (inlet supply, sense and drain lines)', [-.95, .9, .6]], [5, 'Diaphragm and control chamber', [.8, .7, 0]], [6, 'Main spring', [0, 1.35, 0]], [7, 'Plug (disc) and seat', [0, .1, .62]], [8, 'Strainer', [-.95, .55, .6]], [9, 'Inlet pipe (upstream pressure)', [-2.6, .62, 0]], [10, 'Outlet pipe (controlled pressure)', [2.6, .62, 0]]]
+    : s.body === 'globe' ? [[1, 'Valve body', [0, -.3, 1.0]], [2, 'Plug and seat', [0, .1, .62]], [3, 'Stem', [0, 1.3, 0]], [4, 'Actuator (Rotork-type)', [0, 2.7, 0]], [5, 'Motor', [.85, 2.6, 0]], [6, 'Inlet pipe', [-2.6, .62, 0]], [7, 'Outlet pipe', [2.6, .62, 0]]]
+    : [[1, 'Valve body (flanged)', [0, -1.0, 0]], [2, s.body === 'ball' ? 'V-notch ball (turns to throttle)' : 'Butterfly disc (turns to throttle)', [0, .35, .55]], [3, 'Stem', [0, 1.4, 0]], [4, 'Gearbox with position indicator', [0, 2.6, 0]], [5, 'Electric motor', [1.0, 2.55, 0]], [6, 'Handwheel (manual override)', [-.85, 2.55, 0]], [7, 'Terminal box', [.7, 2.95, 0]], [8, 'PID controller', [2.7, 3.1, -.2]], [9, 'Pressure transmitter on the outlet', [2.5, .9, 0]], [10, '4-20 mA signal and sense cable', [2.6, 1.6, -.15]], [11, 'Inlet pipe', [-2.6, .62, 0]], [12, 'Outlet pipe', [2.6, .62, 0]]];
+  const tags = A.map(a => { const d = document.createElement('div'); d.textContent = a[0]; d.title = a[1]; d.style.cssText = 'position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;color:#14213d;font:700 11px IBM Plex Sans,Arial;text-align:center;line-height:20px;border:2px solid #e67e22;pointer-events:none;transform:translate(-50%,-50%);box-shadow:0 1px 3px #0008'; host.appendChild(d); return { d, v: new T.Vector3(...a[2]) }; });
   const grid = new T.GridHelper(14, 14, 0x294069, 0x1b2c4d); grid.position.y = -1.6; sc.add(grid);
   function apply() { grid.visible = st.rx > -.05; bodyMats.forEach(m => { m.opacity = opt.glass ? .28 : .92; m.depthWrite = !opt.glass; }); pts.visible = opt.flow; waters.forEach(w => w.m.opacity = opt.flow ? .5 : .12); }
   apply();
@@ -87,10 +95,10 @@ function v3Make(host, s, id) {
     for (let i = 0; i < NP; i++) { let u = (seed[i][0] + clock * speed) % 1; if (!isFinite(u)) u = 0; if (u < 0) u += 1; const p = pc.getPointAt(Math.min(.9999, Math.max(.0001, u))), rad = s.body === 'globe' ? .3 : .42 * Math.max(.2, Math.abs(Math.sin(th * Math.PI / 2)) * (Math.abs(p.x) < .7 ? 1 : 1) + (Math.abs(p.x) > .8 ? 1 : 0)); const f = Math.abs(p.x) < .7 ? (s.body === 'globe' ? 1 : Math.max(.25, th)) : 1; pos[i * 3] = p.x; pos[i * 3 + 1] = p.y + seed[i][1] * rad * f * .9; pos[i * 3 + 2] = p.z + seed[i][2] * rad * f * .9; }
     geo.attributes.position.needsUpdate = true; pm.visible = open; pm.color.setHex(d.rev ? 0xff7b6b : 0x9fd0ff);
     G.rotation.y = st.ry; G.rotation.x = 0; cam.position.set(0, Math.sin(st.rx) * st.dist, Math.cos(st.rx) * st.dist); cam.up.set(0, 1, 0); cam.lookAt(0, .6, 0); G.rotation.y = st.ry;
-    R.render(sc, cam);
+    R.render(sc, cam); G.updateMatrixWorld(); tags.forEach(t => { const q = t.v.clone().applyMatrix4(G.matrixWorld).project(cam); t.d.style.left = ((q.x * .5 + .5) * canvas.clientWidth) + 'px'; t.d.style.top = ((-q.y * .5 + .5) * canvas.clientHeight) + 'px'; t.d.style.display = q.z < 1 ? '' : 'none'; });
     info.innerHTML = (alarm ? '<b style="color:#ff8a7a">' + d.alarm + '</b><br>' : '') + (d.rev ? '<b style="color:#ff8a7a">FLOW REVERSED</b><br>' : '') + d.text;
   }
   raf = requestAnimationFrame(frame);
-  const api = { id, host, update(x) { cur = Object.assign({}, S0, x); }, dispose() { dead = true; cancelAnimationFrame(raf); try { R.dispose(); } catch (e) { } }, snapshot() { return canvas.toDataURL('image/png'); } };
+  const api = { id, host, legend: A.map(a => [a[0], a[1]]), update(x) { cur = Object.assign({}, S0, x); }, dispose() { dead = true; cancelAnimationFrame(raf); try { R.dispose(); } catch (e) { } }, snapshot() { return canvas.toDataURL('image/png'); } };
   V3.live.push(api); return api;
 }

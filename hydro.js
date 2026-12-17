@@ -343,7 +343,7 @@ function hydTransient(net, sc) {
       else {
         let K = (el.Kreg ?? el.K) || 0, tau = 1;
         if (el === valveEl) { tau = tauFn(t); el.tau = tau; }
-        else if (el.type === 'control_valve' && sc.failOn) { const fm = (typeof VFAIL !== 'undefined' && VFAIL.force) || el.failMode; if (fm === 'fail_closed' || fm === 'fail_open') { const ff = Math.max(0, Math.min(1, (t - tEv) / Math.max(1, el.failT || 10))); if (fm === 'fail_closed') { tau = 1 - ff; el.tau = tau; } else if (ff > 0 && el.Kreg !== undefined) { K = el.Kreg + (el.K - el.Kreg) * ff; el.tau = 1; } } }
+        else if (el.type === 'control_valve' && sc.failOn) { const fm = (typeof VFAIL !== 'undefined' && VFAIL.force) || el.failMode; if (fm === 'fail_closed' || fm === 'fail_open') { const ff = Math.max(0, Math.min(1, (t - tEv) / Math.max(.1, ((typeof VFAIL !== 'undefined' && VFAIL.T) || el.failT) || 10))); if (fm === 'fail_closed') { tau = 1 - ff; el.tau = tau; } else if (ff > 0 && el.Kreg !== undefined) { K = el.Kreg + (el.K - el.Kreg) * ff; el.tau = 1; } } }
         if (tau <= .002) Q = 0; else { const eff = tau >= .999 ? 1 : Math.pow(tau, 1.5); K = K / (eff * eff); const k = K / (2 * G * A * A); Q = Cd >= 0 ? quad(k, Bs, Cd) : -quad(k, Bs, -Cd); }
       }
       el.Q = Q; if (Q < -1e-4) { el.revMax = Math.max(el.revMax || 0, -Q); el.revT = (el.revT || 0) + dt; }

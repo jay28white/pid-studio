@@ -202,3 +202,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 * Surge summary says where reverse water goes (back to the pump, a check valve or the tank) and explains negative pressure.
 * The 3D model now sits on the right of the page beside the long section and the cross-section. The pipe wave is shown as pressure-coloured pipe segments instead of rings.
 * The control valve location is marked on the surge long section, the Hydraulics animated profile and the Mitigation envelope.
+
+## Build 2026-12-10i
+- Valve sizing: optional "slam shut against slow actuator closure" comparison. Runs the surge event with the valve staying open and with closing times you list (default 0.3, 5, 15, 40 s); table of highest/lowest pressure, peak reverse flow, time reversed, plus overlay charts and a plain-language reading.
+- 3D valve model is now the main picture: numbered call-outs on the model with a legend underneath (Bermad diaphragm valve, actuated globe, ball/butterfly with actuator, gearbox, PID controller, transmitter), bolts on flanges/bonnet, taller canvas. The 2D schematic has its own legend.
