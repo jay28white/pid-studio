@@ -220,3 +220,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Pump selection follows the P&ID: the number of pumps installed is the number of pumps drawn (one in the example); the other counts are greyed out in the lists. Draw more pumps on the P&ID and they are added.
 - "Pumps running" is now a drop-down: 1 pump, 1 & 2 pumps, 1, 2 & 3 pumps, and so on up to the pumps drawn.
 - The 3D view is now called Pump station and runs from the suction tank to the flow meter: tank, flexible joint, main suction valve, strainer, suction header, each pump with its valves and non-return valve, discharge header, pressure transmitter and gauge, air valve (when drawn), flow meter and delivery valve. Numbered parts list extended to match.
+
+## Build 2026-12-10m
+- Pump station 3D is now generated from the P&ID: every element sits where the P&ID / isometric layout puts it, in the same order and line sizes (pumps, check valves, isolation and scour valves, flow meter, control valve, tees, air valve, tank, terminal and so on). The numbered legend is the P&ID item list (ID, type, DN). It rebuilds whenever the P&ID changes.
+- Swing-check valves show the flap opening as the pump(s) upstream run and closing when they stop (the readout shows open %). See-through shows the flap inside the body.
+- "Zoom to" list jumps the camera to any item; Exploded pumps pulls each pump apart.
+- Pump tab layout tidied: fields in rows, the station view under the pipework, the system and pump curve chart beside the efficiency chart.

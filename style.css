@@ -240,3 +240,9 @@ tr.rowbad td { background: var(--err-bg); } table.t tr[data-hsel] { cursor: poin
 tr.vsel td{box-shadow:inset 0 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:first-child{box-shadow:inset 2px 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:last-child{box-shadow:inset -2px 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}
 .vrec{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;background:#17794a;color:#fff;font-size:10px;font-weight:700;vertical-align:middle}
 .vrecbox{border:1px solid #17794a;border-left:5px solid #17794a;border-radius:6px;padding:8px 12px;margin:8px 0;font-size:13px}
+.pmpane .pmgrid{align-items:start;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+.pmpane fieldset.inl{display:block;padding:6px 10px 8px}
+.pmpane fieldset.inl .hform{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}
+.pmpane fieldset.inl label{display:flex;flex-direction:column;gap:2px;font-size:12px}
+.pmpane #pm3d{margin-top:4px}
+.pmpane fieldset.inl label.chk{flex-direction:row;align-items:center;gap:6px}
