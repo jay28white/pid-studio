@@ -246,3 +246,12 @@ tr.vsel td{box-shadow:inset 0 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:fi
 .pmpane fieldset.inl label{display:flex;flex-direction:column;gap:2px;font-size:12px}
 .pmpane #pm3d{margin-top:4px}
 .pmpane fieldset.inl label.chk{flex-direction:row;align-items:center;gap:6px}
+
+/* build 10n: pump changeover demo */
+.dmkey{margin:6px 0;padding:8px 12px;border:1px solid #bcd0f5;background:#f1f6ff;border-radius:8px;font-size:13px;color:#14213d}
+.dmstages{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.dmchip{border:1px solid #c5cde0;background:#fff;border-radius:16px;padding:3px 11px;font-size:12px;cursor:pointer;color:#14213d}.dmchip.on{background:#14213d;color:#fff;border-color:#14213d}
+.dmrow3{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}.dmleft{flex:2.5 1 560px;min-width:0;overflow:hidden}.dmright{flex:1 1 300px;min-width:0}
+.dmdoor{padding:8px 10px;border-radius:8px;font-size:13px;margin:0 0 8px;border:2px solid}.dmdoor.o{border-color:#17794a;background:#eaf7ef}.dmdoor.c{border-color:#c62828;background:#fdeeee}
+.dmbar{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12px}.dmbar span{width:118px;flex:none}.dmbar div{flex:1;height:14px;background:#e6eaf3;border-radius:7px;overflow:hidden}.dmbar i{display:block;height:100%}.dmbar b{width:64px;text-align:right;flex:none}
+.dmtxt{font-size:13.5px;line-height:1.55;margin:10px 0;padding:8px 10px;background:#fff;border-left:4px solid #14213d;border-radius:4px}
+.dmscale{display:inline-block;width:70px;height:9px;border-radius:5px;vertical-align:middle;background:linear-gradient(90deg,hsl(223,80%,50%),hsl(120,80%,50%),hsl(60,80%,50%),hsl(0,80%,50%))}

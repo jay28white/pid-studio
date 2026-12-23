@@ -226,3 +226,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Swing-check valves show the flap opening as the pump(s) upstream run and closing when they stop (the readout shows open %). See-through shows the flap inside the body.
 - "Zoom to" list jumps the camera to any item; Exploded pumps pulls each pump apart.
 - Pump tab layout tidied: fields in rows, the station view under the pipework, the system and pump curve chart beside the efficiency chart.
+
+## Build 2026-12-10n
+- New "Pump changeover demo" in the Pump selection tab: pump 1 starts, pump 2 joins, pump 2 stops and the system returns to pump 1. A 3D model runs from the suction tank to the flow meter (suction valves, pumps with spinning impellers, swing check valves whose flaps open and shut, discharge valves, header, flow meter). Pipe colour shows pressure.
+- Plain-English explanation: a check valve is a one-way door that opens only when the pump behind it pushes harder than the pipe pushes back. Two bars (what the pump can push, what the pipe pushes back with) and a sentence that follows the numbers at each moment, for example why pump 2's door stays shut until it reaches about 72% speed.
+- Strip chart of pipe pressure, the gauge at the pump outlet and the flows against time, with the moments the check valve opens and shuts marked.
+- Controls: Play / Pause / Restart, a scrubber, stage buttons, slow / normal / fast, repeat. With more than two pumps on the P&ID a list picks the changeover (1 to 2, 2 to 3 and so on). With one pump on the P&ID a second pump is shown as demo only.
+- The older numbered changeover steps under the pump curves were reworded to the same simple explanation.
