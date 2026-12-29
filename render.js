@@ -7,6 +7,7 @@ const DIRS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 function symRot(type, ang) {
   if (type === 'air_valve' || type === 'relief_valve' || type === 'bladder_vessel') return ' rotate(-90)';
   if (type === 'scour_valve') { const cs = Math.cos(ang * Math.PI / 180); return cs < -.5 ? ' scale(-1,1)' : ` rotate(${ang})`; }
+  if (type === 'control_valve') { let a = ang; while (a > 90.5) a -= 180; while (a <= -89.5) a += 180; return ` rotate(${a})`; }   // the actuator always stays on top (or to the right on a vertical pipe), never upside down
   return ` rotate(${ang})`;
 }
 const RADIUS = { pump: 18, check_valve: 14, control_valve: 16, isolation_valve: 16, flowmeter: 16, air_valve: 9, scour_valve: 7, relief_valve: 9, bladder_vessel: 9, terminal: 8 };
@@ -240,8 +241,8 @@ function renderPID(opts = {}) {
   S.elements.forEach(e => {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-    s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title><rect x="${p[0] - 17}" y="${p[1] - 17}" width="34" height="34" fill="#000" fill-opacity="0"/>`);
-    if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
+    s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title><rect x="${p[0] - 26}" y="${p[1] - 26}" width="52" height="52" fill="#000" fill-opacity="0" style="cursor:grab"/>`);
+    if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { p: p, x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
       const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });
@@ -282,6 +283,10 @@ function renderPID(opts = {}) {
   });
   spoolTags.forEach(({ sec, a }) => labS.push(placeBlock(PL, [{ t: `SPOOL ${sec.id}: ${sec.from} to ${sec.to}`, fs: 9.5, b: true, col: '#c2410c' }], [a[0] + 4, a[1] - 38], 'start', 190)));
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);
+  if (callout && callout.p) {         // move handles: arrows around the selected item (click = 10, Shift-click = 50, hold to repeat)
+    const q = callout.p, H = [['left', -1, 0, -54, 0, '-8,0 8,-8 8,8'], ['right', 1, 0, 54, 0, '8,0 -8,-8 -8,8'], ['up', 0, -1, 0, -54, '0,-8 -8,8 8,8'], ['down', 0, 1, 0, 54, '0,8 -8,-8 8,-8']];
+    s.push('<g class="mvh-grp">' + H.map(h => `<g class="mvh" data-mx="${h[1]}" data-my="${h[2]}" style="cursor:pointer"><circle cx="${q[0] + h[3]}" cy="${q[1] + h[4]}" r="13" fill="#2563eb" stroke="#fff" stroke-width="2"/><polygon points="${h[5]}" transform="translate(${q[0] + h[3]},${q[1] + h[4]})" fill="#fff"/></g>`).join('') + '</g>');
+  }
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
     s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
   // legend, notes, title block

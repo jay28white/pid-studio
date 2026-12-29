@@ -245,3 +245,10 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 
 ## Build 10q – Recognise fix
 - "The AI reply was cut off or malformed" no longer stops recognition: a cut-off reply is repaired (kept up to the last complete item), a compact-JSON retry is made if repair is impossible, and API max tokens raised to 16000. A warning shows when part of the sketch may be missing.
+
+## Build 10r – Isometric 3D, layout fixes, move handles, logic 3D
+- **Isometric check view** is now a real 3D model built from the same layout as the sketch / P&ID (the same engine as the pump station): drag to turn a full 360 degrees with glide, right-drag or Shift-drag to pan, wheel to zoom, double-click to reset, Plan / Front / Side / Underside / Reset buttons. "Isometric drawing (2D)" still gives the flat drawing for print and SVG; "3D model" returns.
+- Colours: isolation valves light green, control valves light orange, bore pumps light brown. The turkey's nest is an earth dam (embankment, lined inside, water on the floor).
+- P&ID: control valves keep their actuator on top (never upside down); every valve, check valve, pump and instrument gets at least 30 units of straight pipe before any corner (nothing sits on a bend); pump trains (pump, check valve, isolation valve) are spaced identically on every bore.
+- P&ID moving: select an item and use the four blue arrow handles on the drawing (click = 10, Shift-click = 50, hold to repeat) or the arrow keys; dragging has a lower threshold, bigger grab area, 10-unit snap, Shift locks to one axis.
+- Diagram logic: new section 3 with a 3D view of every option (pumps running, route lit, valves OPEN green / CLOSED red, other pipes greyed).

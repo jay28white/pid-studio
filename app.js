@@ -377,9 +377,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve', 'logic'].includes(view.dtab);
-  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; $('#logicPane').hidden = view.dtab !== 'logic'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : view.dtab === 'logic' ? logicRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve', 'logic'].includes(view.dtab) || (view.dtab === 'iso' && view.isoMode !== 'draw');
+  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; $('#logicPane').hidden = view.dtab !== 'logic'; $('#isoPane').hidden = !(view.dtab === 'iso' && view.isoMode !== 'draw'); { const b3 = $('#btnIso3D'); if (b3) { b3.hidden = !(view.dtab === 'iso' && view.isoMode === 'draw'); b3.onclick = () => { view.isoMode = '3d'; renderDrawing(); }; } } st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : view.dtab === 'logic' ? logicRender() : view.dtab === 'iso' ? isoRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -607,6 +607,22 @@ function bindDrawing() {
   stg.addEventListener('click', pick);
   // ---- drag items around the P&ID (not the isometric); pipes re-route and the layout rules still apply ----
   let mv = null, mraf = 0;
+  // ---- move the selected item with the arrow handles on the drawing or with the arrow keys ----
+  const nudge = (id, dx, dy) => { const el = E(id); if (!el) return; el.mx = (+el.mx || 0) + dx; el.my = (+el.my || 0) + dy; if (!el.mx) delete el.mx; if (!el.my) delete el.my; if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); }); };
+  const nudgeEnd = () => { touch(); renderDrawing(); updateResetPos(); };
+  let rep = null;
+  stg.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('g.mvh'); if (!h || view.dtab !== 'pid' || !view.sel) return;
+    e.stopPropagation(); e.preventDefault(); const id = view.sel, st = e.shiftKey ? 50 : 10, dx = +h.dataset.mx * st, dy = +h.dataset.my * st;
+    nudge(id, dx, dy); let n = 0; clearInterval(rep); rep = setInterval(() => { if (++n > 3) nudge(id, dx, dy); }, 90); view.noClick = true;
+  }, true);
+  window.addEventListener('pointerup', () => { if (rep) { clearInterval(rep); rep = null; nudgeEnd(); setTimeout(() => { view.noClick = false; }, 120); } });
+  document.addEventListener('keydown', e => {
+    if (view.dtab !== 'pid' || !view.sel || !E(view.sel) || !e.key.startsWith('Arrow')) return;
+    const t = e.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    e.preventDefault(); const st = e.shiftKey ? 50 : 10, m = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    nudge(view.sel, m[0], m[1]); clearTimeout(view._nt); view._nt = setTimeout(nudgeEnd, 350);
+  });
   stg.addEventListener('pointerdown', e => {
     if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
     const g = e.target.closest('g.el[data-id]'); const el = g && E(g.dataset.id); if (!el) return;
@@ -615,9 +631,10 @@ function bindDrawing() {
   });
   window.addEventListener('pointermove', e => {
     if (!mv) return; const dx = e.clientX - mv.x, dy = e.clientY - mv.y;
-    if (!mv.moved) { if (Math.hypot(dx, dy) < 5) return; mv.moved = true; stg.classList.add('dragging'); try { stg.setPointerCapture(mv.pid); } catch {} }
+    if (!mv.moved) { if (Math.hypot(dx, dy) < 3) return; mv.moved = true; view.sel = mv.id; stg.classList.add('dragging'); try { stg.setPointerCapture(mv.pid); } catch {} }
     const el = E(mv.id); if (!el) return;
-    el.mx = Math.round((mv.mx + dx / mv.k) / 5) * 5; el.my = Math.round((mv.my + dy / mv.k) / 5) * 5;
+    let ddx = dx / mv.k, ddy = dy / mv.k; if (e.shiftKey) { if (Math.abs(ddx) > Math.abs(ddy)) ddy = 0; else ddx = 0; }
+    el.mx = Math.round((mv.mx + ddx) / 10) * 10; el.my = Math.round((mv.my + ddy) / 10) * 10;
     if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); });
   });
   const mvEnd = () => {

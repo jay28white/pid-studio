@@ -207,10 +207,40 @@ function logicRender() {
       <div><b>Places the water can go</b>${S.elements.filter(lgIsSink).map(s => `<div>${esc(s.id)} <span class="hint">${esc(lgSinkKind(s))}${s.type === 'tank' ? '' : ''}</span></div>`).join('') || '<div class="hint">none</div>'}</div>
       <div><b>Diversion points</b>${R.splits.length ? R.splits.map(s => `<div>${esc(s.tee.id)} <span class="hint">to ${s.branches.map(b => esc(b.sink.id)).join(' / ')}</span></div>`).join('') : '<div class="hint">none drawn</div>'}</div></div></div>
     <div class="sec"><h3>2. Routes the pumps can take</h3>${R.routes.map(r => lgRouteHTML(r, R)).join('') || '<p class="muted small">No routes found.</p>'}</div>
-    <div class="sec"><h3>3. Flow regime logic <span class="hint">in order</span></h3>${lgRegimeHTML(R)}</div>
-    <div class="sec"><h3>4. Are these the right valves for the job?</h3>${lgValveHTML(R)}</div>
-    <div class="sec"><h3>5. Choke points</h3>${lgChokeHTML(R)}</div>
-    <div class="sec"><h3>6. Findings</h3>${findings.length ? `<div class="lgfind">${findings.map(f => `<div>${lgTag(f.sev)} <span class="hint">${esc(f.topic)}${f.id ? ' &middot; ' + esc(f.id) : ''}</span><br>${f.text}</div>`).join('')}</div>` : '<p class="muted small">Nothing to flag.</p>'}</div>
-    <div class="sec"><h3>7. Questions for you <span class="hint">${open} open</span></h3><div id="lgQs">${lgQuestionHTML(Qs)}</div></div></div>`;
+    <div class="sec"><h3>3. 3D view of each option <span class="hint">check that the logic flows</span></h3>${lg3dHTML(R)}</div>
+    <div class="sec"><h3>4. Flow regime logic <span class="hint">in order</span></h3>${lgRegimeHTML(R)}</div>
+    <div class="sec"><h3>5. Are these the right valves for the job?</h3>${lgValveHTML(R)}</div>
+    <div class="sec"><h3>6. Choke points</h3>${lgChokeHTML(R)}</div>
+    <div class="sec"><h3>7. Findings</h3>${findings.length ? `<div class="lgfind">${findings.map(f => `<div>${lgTag(f.sev)} <span class="hint">${esc(f.topic)}${f.id ? ' &middot; ' + esc(f.id) : ''}</span><br>${f.text}</div>`).join('')}</div>` : '<p class="muted small">Nothing to flag.</p>'}</div>
+    <div class="sec"><h3>8. Questions for you <span class="hint">${open} open</span></h3><div id="lgQs">${lgQuestionHTML(Qs)}</div></div></div>`;
+  try { lg3dInit(R); } catch (e) { console.error(e); }
   el.onchange = ev => { const t = ev.target; if (!t.dataset.lg) return; lgData().ans[t.dataset.lg] = t.type === 'number' ? (t.value === '' ? '' : +fin(t.value)) : t.value; touch(); };
+}
+
+/* ---------- 3D view of each option: pumps running, valves open / closed, the route lit, everything else dimmed ---------- */
+const LG3 = { i: 0 };
+const lgIsV = e => e && ['isolation_valve', 'control_valve', 'check_valve'].includes(e.type);
+function lg3dState(r) {
+  const onIds = new Set(r.els.map(e => e.id)), onLines = new Set(r.lines.map(l => l.id)), open = r.els.filter(lgIsV).map(e => e.id), closed = [];
+  r.els.forEach((e, i) => { if (e.type !== 'tee' || i === 0 || i === r.els.length - 1) return;
+    outs(e.id).forEach(l => { if (onLines.has(l.id)) return; let cur = E(l.to), guard = 0, seen = new Set();   // an off-route branch: its first valve is the one that is shut
+      while (cur && guard++ < 12 && !seen.has(cur.id)) { seen.add(cur.id); if (cur.type === 'isolation_valve' || cur.type === 'control_valve') { if (!onIds.has(cur.id)) closed.push(cur.id); break; } const nx = outs(cur.id)[0]; cur = nx && E(nx.to); } }); });
+  return { open, closed };
+}
+function lg3dLabel(r) { const via = r.els.filter(e => e.type === 'control_valve' || e.type === 'isolation_valve').slice(-1)[0]; return `${r.pumps.map(p => p.id).join(' + ')} to ${r.sink.id}${via ? ' via ' + via.id : ''}`; }
+function lg3dHTML(R) {
+  if (!R.routes.length) return '<p class="muted small">No routes found, so there is nothing to show.</p>';
+  if (LG3.i >= R.routes.length) LG3.i = 0;
+  return `<p class="muted small">One button per option the pumps have. The model shows that option only: running pumps spin, the route is lit blue, closed valves are red, open valves green, everything else is greyed out. Turn it through 360 degrees to check the valves really sit where the logic says.</p>
+  <div class="lg3sel row" style="gap:6px;flex-wrap:wrap">${R.routes.map((r, i) => `<button class="btn sm ${i === LG3.i ? 'pri' : ''}" data-lg3="${i}">${i + 1}. ${esc(lg3dLabel(r))}</button>`).join('')}</div>
+  <div class="lg3"><div class="lg3cap" id="lg3cap"></div><div class="iso3host" id="lg3host"></div></div>`;
+}
+function lg3dInit(R) {
+  const host = $('#lg3host'); if (!host || !R.routes.length) return;
+  const el = $('#logicPane'); el.querySelectorAll('[data-lg3]').forEach(b => b.onclick = () => { LG3.i = +b.dataset.lg3; logicRender(); });
+  const r = R.routes[LG3.i], st = lg3dState(r), c = r.c || {};
+  const stat = c.none ? 'No flow: the pump cannot reach this sink' : `${fq(c.Q, 1)} total at ${lgM(c.Hp, 1)} m pump head`;
+  $('#lg3cap').innerHTML = `<span><b>Option ${LG3.i + 1}:</b> ${esc(lg3dLabel(r))}</span><span class="lg3st on">${r.pumps.length} pump${r.pumps.length > 1 ? 's' : ''} running</span><span>${stat}</span><span>Open: ${st.open.map(esc).join(', ') || 'none'}</span><span>Closed: ${st.closed.length ? st.closed.map(esc).join(', ') : 'none drawn on the other branches'}</span>`;
+  if (!v3Supported() || typeof p3Make !== 'function') { host.innerHTML = '<div class="hint" style="padding:20px">3D needs WebGL, which this browser does not offer here.</div>'; return; }
+  p3Make(host, 0, 'lg3d', { n: r.pumps.length, h: 460, route: { pumps: r.pumps.map(p => p.id), lines: r.lines.map(l => l.id), open: st.open, closed: st.closed, title: `Option ${LG3.i + 1}: ${lg3dLabel(r)}` } });
 }

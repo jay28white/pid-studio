@@ -112,6 +112,22 @@ function upstreamOf(id) { const set = new Set(); const go = n => ins(n).forEach(
 function fixLayout(pos) {
   // 1. items the user dragged on the drawing keep exactly where they were put
   S.elements.forEach(e => { const p = pos[e.id]; if (p && isMoved(e)) { p[0] += +e.mx || 0; p[1] += +e.my || 0; } });
+  // 1b. every pump train (pump, check valve, isolation valve ...) is spaced the same way, in line with the pump, so bore 1, 2 and 3 look identical
+  S.elements.filter(e => e.type === 'pump' && pos[e.id] && !isMoved(e)).forEach(pu => {
+    const chain = []; let cur = pu;
+    for (;;) { const o = outs(cur.id); if (o.length !== 1) break; const n = E(o[0].to); if (!n || !isStrict(n) || n.type === 'pump' || isMoved(n) || ins(n.id).length !== 1 || outs(n.id).length !== 1 || !pos[n.id]) break; chain.push(n); cur = n; }
+    if (!chain.length) return;
+    const J = outs(cur.id)[0] && E(outs(cur.id)[0].to); if (!J || !pos[J.id]) return;
+    const pp = pos[pu.id], a = axisOf(pos[chain[0].id][0] - pp[0], pos[chain[0].id][1] - pp[1]), nrm = [-a[1], a[0]];
+    const dJ = (pos[J.id][0] - pp[0]) * a[0] + (pos[J.id][1] - pp[1]) * a[1], offJ = Math.abs((pos[J.id][0] - pp[0]) * nrm[0] + (pos[J.id][1] - pp[1]) * nrm[1]);
+    if (dJ <= 0) return;
+    const PITCH = 72, margin = (offJ > 1 ? CLR + 26 : 40) + RAD(J), need = PITCH * chain.length + margin;
+    chain.forEach((n, k) => { pos[n.id][0] = pp[0] + a[0] * PITCH * (k + 1); pos[n.id][1] = pp[1] + a[1] * PITCH * (k + 1); });
+    if (dJ < need) {
+      const d = need - dJ, up = upstreamOf(pu.id); up.add(pu.id); chain.forEach(n => up.add(n.id));
+      [...reach(J.id)].filter(n => !up.has(n)).forEach(n => { const q = pos[n], en = E(n); if (q && en && !isMoved(en)) { q[0] += a[0] * d; q[1] += a[1] * d; } });
+    }
+  });
   // 2. an in-line item (or a tee carrying an air valve) never sits on a corner: it needs CLR of straight pipe after it before the pipe turns.
   //    The item slides back along its own pipe; if there is no room the rest of the run moves on instead.
   S.elements.forEach(e => {
@@ -149,11 +165,13 @@ function fixLayout(pos) {
 
 /* ---------- direction of each item, then orthogonal routes ---------- */
 function finishLayout(base, mode) {
-  const pos = base.pos, dir = {}, din = {}, dout = {};
+  const pos = base.pos;
   { const xs = Object.values(pos).map(p => p[0]), ys = Object.values(pos).map(p => p[1]);   // start the drawing at the origin
     if (Object.keys(pos).length && (Math.min(...xs) > 0 || Math.min(...ys) > 0)) { const mx = Math.min(...xs), my = Math.min(...ys); Object.values(pos).forEach(p => { p[0] -= mx; p[1] -= my; }); } }
   fixLayout(pos);
   const rawOf = id => (base.raw && base.raw[id]) || pos[id];
+  const build = () => {
+  const dir = {}, din = {}, dout = {};
   const st = { onBend: [], multi: [], flatBend: [], dogleg: [], implied: 0, bendEls: 0, total: 0, sketch: null };
   S.elements.forEach(e => {
     const p = pos[e.id]; if (!p) return;
@@ -197,6 +215,33 @@ function finishLayout(base, mode) {
   st.total = st.implied + st.bendEls;
   if (mode === 'sketch') st.sketch = base.sketchBends;
   return { pos, dir, din, dout, routes, stats: st, mode };
+  };
+  // After routing, any valve / pump / instrument with a corner closer than CLR on either side gets room: the item (or the run after it) is pushed
+  // along its own axis and everything is routed again, so nothing ever sits on a bend.
+  let out = build();
+  for (let it = 0; it < 8; it++) {
+    const shifts = [];
+    S.elements.forEach(e => {
+      if (!isStrict(e) || !pos[e.id]) return;
+      const i = ins(e.id), o = outs(e.id); if (i.length !== 1 || o.length !== 1) return;
+      const ri = out.routes[i[0].id], ro = out.routes[o[0].id], d = out.dir[e.id]; if (!ri || !ro || !d) return;
+      const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+      const lastSeg = ri.length > 2 ? segLen(ri[ri.length - 2], ri[ri.length - 1]) : 1e9, firstSeg = ro.length > 2 ? segLen(ro[0], ro[1]) : 1e9;
+      const need = CLR - 1;
+      if (lastSeg < need) shifts.push({ e, d, n: need - lastSeg, whole: true });
+      else if (firstSeg < need) shifts.push({ e, d, n: need - firstSeg, whole: false });
+    });
+    if (!shifts.length) break;
+    const done = new Set();
+    shifts.forEach(sh => {
+      const up = upstreamOf(sh.e.id); up.add(sh.e.id);
+      const first = sh.whole ? [sh.e.id] : [outs(sh.e.id)[0].to];
+      const moveSet = new Set(); first.forEach(n => reach(n).forEach(x => { if (!up.has(x) || x === sh.e.id) moveSet.add(x); }));
+      moveSet.forEach(n => { const en = E(n); if (!en || !pos[n] || done.has(n) || isMoved(en)) return; done.add(n); pos[n][0] += sh.d[0] * sh.n; pos[n][1] += sh.d[1] * sh.n; });
+    });
+    out = build();
+  }
+  return out;
 }
 /* A bend the engineer has dragged: l.bendAt = {v} moves the middle run of a Z-shaped pipe; l.flip swaps which way an L-shaped pipe turns. */
 function applyBend(r, l) {
