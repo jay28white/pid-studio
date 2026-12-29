@@ -59,7 +59,7 @@ const TYPE_GUIDE = `Symbol types (use these exact keys):
 - scour_valve: UPDATED drawing: a horizontal bar with a tick at each end (the flange) and a single line running off diagonally from it to a small arrow/outlet mark (drain), off the main pipe (see the 'updated symbols' image)
 - relief_valve: a spring-loaded pressure relief valve drawn as a flange bar on a short stub off a tee, a zig-zag (spring) stem and a discharge arrow/triangle at its end. It is a BRANCH off a tee, usually between a check valve and an isolation valve just after a pump.
 - flowmeter: a small rectangle on the pipe containing a wave/M
-- tank: a rectangle or cylinder drawn as a storage vessel
+- tank: a rectangle or cylinder drawn as a storage vessel. Two symbols: an upright CYLINDER with a water squiggle is a STORAGE TANK; an open-topped TRAPEZOID (wide at the top, narrow at the base, no lid) is a TURKEY'S NEST (lined earth storage). Always write "turkey's nest" in the note for the trapezoid, and "storage tank" for the cylinder
 - terminal: a boundary point such as a source, sink, drain or tie-in
 Pipes are plain lines (NOT elements). A flow-direction arrow on a pipe sets that line's direction.`;
 

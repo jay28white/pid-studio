@@ -29,7 +29,7 @@ function autoDesc(e) {
     case 'relief_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}pressure relief valve`; a.push(...tail, ...(has(e.set_kpa) ? ['set ' + e.set_kpa + ' kPa'] : [])); break;
     case 'scour_valve': core = `${dn}${has(e.style) ? n(e.style) + ' ' : ''}scour valve`; a.push(...tail, ...(has(e.discharge_to) ? ['discharges to ' + e.discharge_to] : [])); break;
     case 'flowmeter': core = `${dn}${has(e.meter_type) ? n(e.meter_type) + ' ' : ''}flowmeter`; if (has(e.signal)) a.push(n(e.signal)); break;
-    case 'tank': core = `${has(e.volume_kl) ? e.volume_kl + ' kL ' : ''}${has(e.tank_material) ? n(e.tank_material) + ' ' : ''}tank`; break;
+    case 'tank': core = `${has(e.volume_kl) ? e.volume_kl + ' kL ' : ''}${has(e.tank_material) ? n(e.tank_material) + ' ' : ''}${tkKind(e) === 'turkeys_nest' ? "turkey's nest" : 'tank'}`; break;
     case 'tee': core = 'T-piece (branch connection)'; break;
     case 'bend': core = '90° bend'; break;
     case 'terminal': core = `${has(e.kind) ? n(e.kind) : 'boundary'} point`; break;

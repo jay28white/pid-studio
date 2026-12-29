@@ -22,7 +22,7 @@ function watermark(cx, cy, W, H) {
 }
 
 /* ---------- symbols (flow along +x, centred at 0,0) ---------- */
-function symKey(e) { const t = e.type; if (t === 'air_valve' && e.style === 'anti_surge') return 'antisurge_av'; if (t === 'control_valve' && ['pressure_reducing', 'pressure_sustaining', 'flow_control'].includes(e.cv_function)) return 'cv_' + e.cv_function; return TYPES[t] ? t : 'custom'; }
+function symKey(e) { const t = e.type; if (t === 'tank') return tkKind(e); if (t === 'air_valve' && e.style === 'anti_surge') return 'antisurge_av'; if (t === 'control_valve' && ['pressure_reducing', 'pressure_sustaining', 'flow_control'].includes(e.cv_function)) return 'cv_' + e.cv_function; return TYPES[t] ? t : 'custom'; }
 function symbolSVG(t, sw = 2) {
   const k = `stroke="${INK}" stroke-width="${sw}" fill="${PAPER}"`, ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" ${k}/>`;
   switch (t) {
@@ -51,7 +51,8 @@ function symbolSVG(t, sw = 2) {
     case 'tee': return `<path d="M-11 0 L11 0 M0 0 L0 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/><path d="M-11 -5 L-11 5 M11 -5 L11 5 M-5 -11 L5 -11" fill="none" stroke="${INK}" stroke-width="${sw}"/>`;
     // 90 degree bend: the pipe turning through a right angle
     case 'bend': return `<path d="M12 0 L0 0 L0 12" fill="none" stroke="${INK}" stroke-width="${sw + .6}" stroke-linejoin="round"/>`;
-    case 'tank': return `<rect x="-30" y="-28" width="60" height="56" fill="#eef2fb" stroke="${INK}" stroke-width="${sw}"/>`;
+    case 'tank': case 'storage_tank': return `<path d="M-28 -20 L-28 20 A28 7 0 0 0 28 20 L28 -20" ${k}/><ellipse cx="0" cy="-20" rx="28" ry="7" ${k}/><path d="M-17 -3 q4.5 -5 8.5 0 t8.5 0 t8.5 0 t8.5 0" fill="none" stroke="#2f7fd8" stroke-width="${sw}" stroke-linecap="round"/>`;
+    case 'turkeys_nest': return `<polygon points="-30,-20 -20,20 20,20 30,-20" fill="#eef2fb" stroke="none"/><path d="M-26 -4 q4 -5 8 0 t8 0 t8 0 t8 0 t8 0" fill="none" stroke="#2f7fd8" stroke-width="${sw}" stroke-linecap="round"/><path d="M-36 -20 L-30 -20 L-20 20 L20 20 L30 -20 L36 -20" fill="none" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round"/>`;
     default: return `<rect x="-14" y="-10" width="28" height="20" ${k}/><text y="4" font-size="11" text-anchor="middle" fill="${INK}">?</text>`;
   }
 }
@@ -104,7 +105,7 @@ function mkPlacer() {
 /* a label box centred at c, rotated by a (rad), text w x h */
 const lbox = (c, a, w, h) => ({ c, hw: w / 2 + 1, hh: h / 2 + 1, a });
 /* local symbol boxes [x0,y0,x1,y1] in symbol space, rotated by the symbol's own orientation */
-const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 40, 11], antisurge_av: [-10, -11, 40, 11], bladder_vessel: [-10, -13, 48, 13], scour_valve: [-9, -9, 11, 14], relief_valve: [-10, -10, 63, 10], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30] };
+const SYMBOX = { pump: [-20, -36, 20, 24], check_valve: [-14, -11, 12, 11], isolation_valve: [-15, -11, 15, 11], control_valve: [-15, -23, 15, 11], flowmeter: [-17, -12, 17, 12], air_valve: [-10, -11, 40, 11], antisurge_av: [-10, -11, 40, 11], bladder_vessel: [-10, -13, 48, 13], scour_valve: [-9, -9, 11, 14], relief_valve: [-10, -10, 63, 10], terminal: [-9, -9, 9, 9], tee: [-5, -5, 5, 5], bend: [-5, -5, 5, 5], tank: [-32, -30, 32, 30], storage_tank: [-32, -30, 32, 30], turkeys_nest: [-36, -24, 36, 24] };
 function symAABB(type, p, angDeg) {
   const b = SYMBOX[type] || [-15, -11, 15, 11], a = angDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const q = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [p[0] + x * c - y * s, p[1] + x * s + y * c]);
@@ -415,7 +416,8 @@ function spinPath(s, th) {
   return d || 'M0 0';
 }
 function spinEl(spec, stroke, sw) { ISO_SPIN.push(spec); return `<path class="rotpart" data-sp="${ISO_SPIN.length - 1}" d="${spinPath(spec, 0)}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/>`; }
-function tankWaterD(cx, cy, f) { const bot = cy + 34, top = bot - 68 * f; return { body: `M${cx - 43} ${top} L${cx - 43} ${bot} A43 16.5 0 0 0 ${cx + 43} ${bot} L${cx + 43} ${top} Z`, top }; }
+function tankWaterD(cx, cy, f) { const bot = cy + 34, top = bot - 68 * f; return { body: `M${cx - 43} ${top} L${cx - 43} ${bot} A43 16.5 0 0 0 ${cx + 43} ${bot} L${cx + 43} ${top} Z`, top, rx: 43, ry: 16.5 }; }
+function tankWaterN(cx, cy, f) { const bot = cy + 34, top = bot - 68 * f, w = 30 + 13 * f; return { body: `M${cx - w} ${top} L${cx - 30} ${bot} A30 11 0 0 0 ${cx + 30} ${bot} L${cx + w} ${top} Z`, top, rx: w, ry: w * 16.5 / 43 }; }
 /* centrifugal pump on a baseplate (flow along d) or a submersible bore pump in its casing */
 function pump3(P, d, sub) {
   const o = [];
@@ -520,10 +522,14 @@ function renderIso(opts = {}) {
     const t = e.type;
     if (t === 'tank') {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);
+      const nest = tkKind(e) === 'turkeys_nest';
+      if (nest) s.push(`<path d="M${p[0] - 50} ${p[1] - 34} L${p[0] - 30} ${p[1] + 34} A30 11 0 0 0 ${p[0] + 30} ${p[1] + 34} L${p[0] + 50} ${p[1] - 34} Z" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="50" ry="19" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="16.5" fill="#eef3fc" stroke="${INK}" stroke-width="1" stroke-dasharray="5 3"/>`);
+      else {
       if (flow) {
-        const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', g = tankGeom(e, role), tw = tankWaterD(p[0], p[1], g.init / g.H);
+      }
+        const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', g = tankGeom(e, role), tw = (nest ? tankWaterN : tankWaterD)(p[0], p[1], g.init / g.H);
         const yb = p[1] + 34, yl = f => yb - 68 * f, gx = p[0] + 60;
-        s.push(`<path class="tw-body" data-tk="${esc(id)}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="43" ry="16.5" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`);
+        s.push(`<path class="tw-body" data-tk="${esc(id)}" data-nest="${nest ? 1 : 0}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="${tw.rx}" ry="${tw.ry}" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`);
         // level gauge: low level (pump cut-off) in red, high level in green, a marker that follows the water surface
         s.push(`<line x1="${gx}" y1="${yl(0)}" x2="${gx}" y2="${yl(1)}" stroke="#555" stroke-width="1.5"/><line x1="${p[0] - 43}" y1="${yl(g.minL / g.H)}" x2="${gx + 6}" y2="${yl(g.minL / g.H)}" stroke="#d62728" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${gx + 9}" y="${yl(g.minL / g.H) + 3}" font-size="8" fill="#d62728" stroke="#fff" stroke-width="2.5" paint-order="stroke">LWL ${g.minL.toFixed(1)} m</text>`);
         s.push(`<line x1="${p[0] + 43}" y1="${yl(g.maxL / g.H)}" x2="${gx + 6}" y2="${yl(g.maxL / g.H)}" stroke="#1a9a52" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${gx + 9}" y="${yl(g.maxL / g.H) + 3}" font-size="8" fill="#1a9a52" stroke="#fff" stroke-width="2.5" paint-order="stroke">HWL ${g.maxL.toFixed(1)} m</text>`);

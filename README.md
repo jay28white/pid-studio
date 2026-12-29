@@ -233,3 +233,12 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Strip chart of pipe pressure, the gauge at the pump outlet and the flows against time, with the moments the check valve opens and shuts marked.
 - Controls: Play / Pause / Restart, a scrubber, stage buttons, slow / normal / fast, repeat. With more than two pumps on the P&ID a list picks the changeover (1 to 2, 2 to 3 and so on). With one pump on the P&ID a second pump is shown as demo only.
 - The older numbered changeover steps under the pump curves were reworded to the same simple explanation.
+
+## Build 2026-12-10o
+- Two new tank symbols from your sketch: the **storage tank** (upright cylinder with a water squiggle) and the **turkey's nest** (open-top trapezoid, lined earth storage). Both are the same Tank element underneath, so levels, volumes, hydraulics, pump suction and surge all work for either.
+- Symbol key lists both; Add by hand has both; the Item panel has a Tank type field. The AI is told to read the cylinder as a storage tank and the open trapezoid as a turkey's nest.
+- P&ID, isometric (with the animated water level) and the 3D pump station draw the chosen kind (the nest is a sloped-sided open pond).
+
+## Build 10p – Diagram logic tab and tab order
+- New **Diagram logic** tab: a steady-state flow regime review. Finds every route from each pump to each tank / turkey's nest / delivery point, checks the pump can drive it (pump curve vs static + friction + minor losses, pressure sustaining hold level, flow control cap), flags run-out, deadhead pressure, bore yield, missing check/isolation valves, starved branches at diversion tees and chokes. Spells out the logic in numbered steps (make-before-break switching) and asks questions it cannot know; answers are saved with the project.
+- Tabs are now in working order: System information, P&ID, Isometric check view, Diagram logic, Pump selection, NPSH, Hydraulics, Valve sizing, Mitigation, Spool drawings, General instructions (moved to the end).

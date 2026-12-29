@@ -344,7 +344,7 @@ function flowFrame() {
     level[id] = L;
   });
   R.tanks.forEach((el, i) => {
-    const id = el.dataset.tk, g = R.tk[id].g, f = level[id] / g.H, w = tankWaterD(+el.dataset.cx, +el.dataset.cy, f); el.setAttribute('d', w.body); if (R.tops[i]) R.tops[i].setAttribute('cy', w.top);
+    const id = el.dataset.tk, g = R.tk[id].g, f = level[id] / g.H, w = (el.dataset.nest === '1' ? tankWaterN : tankWaterD)(+el.dataset.cx, +el.dataset.cy, f); el.setAttribute('d', w.body); if (R.tops[i]) { R.tops[i].setAttribute('cy', w.top); R.tops[i].setAttribute('rx', w.rx); R.tops[i].setAttribute('ry', w.ry); }
   });
   R.marks.forEach(m => { const id = m.dataset.tk, g = R.tk[id].g, y = +m.dataset.yb - 68 * level[id] / g.H; m.setAttribute('transform', `translate(0,${y})`); });
   R.lbls.forEach(m => { const id = m.dataset.tk, g = R.tk[id].g, y = +m.dataset.yb - 68 * level[id] / g.H; m.setAttribute('y', y - 6); m.textContent = `${level[id].toFixed(2)} m${g.base ? ' (RL ' + (g.base + level[id]).toFixed(2) + ')' : ''}${level[id] <= g.minL + 1e-6 && R.tk[id].role === 'src' ? ' LWL' : ''}`; });
@@ -377,9 +377,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve'].includes(view.dtab);
-  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve', 'logic'].includes(view.dtab);
+  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; $('#logicPane').hidden = view.dtab !== 'logic'; st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : view.dtab === 'logic' ? logicRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -741,12 +741,12 @@ function cropThumb(e, pad = 14) {
   return c;
 }
 function symIcon(type, sz = 30) {   // the drawn symbol as a small inline picture, fitted to its own bounding box
-  let g = '', bx = [-15, -15, 15, 15]; try { g = symbolSVG(TYPES[type] || S.custom[type] || type === 'antisurge_av' ? type : 'custom', 2.2); if (typeof SYMBOX !== 'undefined' && SYMBOX[type]) bx = SYMBOX[type]; if (['air_valve', 'antisurge_av', 'relief_valve', 'bladder_vessel'].includes(type)) { g = `<g transform="rotate(-90)">${g}</g>`; bx = [bx[1], -bx[2], bx[3], -bx[0]]; } } catch (e) { g = ''; }
+  let g = '', bx = [-15, -15, 15, 15]; try { g = symbolSVG(TYPES[type] || S.custom[type] || ['antisurge_av', 'storage_tank', 'turkeys_nest'].includes(type) ? type : 'custom', 2.2); if (typeof SYMBOX !== 'undefined' && SYMBOX[type]) bx = SYMBOX[type]; if (['air_valve', 'antisurge_av', 'relief_valve', 'bladder_vessel'].includes(type)) { g = `<g transform="rotate(-90)">${g}</g>`; bx = [bx[1], -bx[2], bx[3], -bx[0]]; } } catch (e) { g = ''; }
   const pad = 3, x0 = bx[0] - pad, y0 = bx[1] - pad, w = bx[2] - bx[0] + 2 * pad, h = bx[3] - bx[1] + 2 * pad, k = sz / Math.max(w, h);
   return `<svg class="symico" width="${Math.round(w * k)}" height="${Math.round(h * k)}" viewBox="${x0} ${y0} ${w} ${h}" aria-hidden="true"><g stroke-linecap="round">${g}</g></svg>`;
 }
 function symbolKey() {
-  const ids = [...Object.keys(TYPES), 'antisurge_av', ...Object.keys(S.custom || {})].filter(t => !['custom', 'bend', 'terminal'].includes(t)); const KD = { antisurge_av: { name: 'Anti-surge air valve (added by the Mitigation tool)', prefix: 'AV', vc: 'valve' } };
+  const ids = [...Object.keys(TYPES).filter(t => t !== 'tank'), 'storage_tank', 'turkeys_nest', 'antisurge_av', ...Object.keys(S.custom || {})].filter(t => !['custom', 'bend', 'terminal'].includes(t)); const KD = { storage_tank: { name: 'Storage tank', prefix: 'TK', cat: 'equipment' }, turkeys_nest: { name: "Turkey's nest (lined earth storage)", prefix: 'TK', cat: 'equipment' }, antisurge_av: { name: 'Anti-surge air valve (added by the Mitigation tool)', prefix: 'AV', vc: 'valve' } };
   return `<details class="sec" open><summary><b>Symbol key</b> <span class="hint">what each symbol looks like on the P&amp;ID</span></summary><div class="symkey">${ids.map(t => { const d = TYPES[t] || KD[t] || S.custom[t]; return `<div class="symrow">${symIcon(t, 46)}<span><b>${esc(d.name || t)}</b><br><span class="hint mono">${esc(d.prefix || '')}${d.vc || d.cat ? ' &middot; ' + esc(d.vc || d.cat) : ''}</span></span></div>`; }).join('')}</div></details>`;
 }
 function tabSymbols() {
@@ -770,7 +770,7 @@ function tabSymbols() {
     h += `<div class="sec"><h3>Low confidence</h3>` + low.map(e => `<div class="card warn"><div class="row sp"><span class="row" style="gap:8px">${symIcon(e.type, 24)}<b class="mono">${esc(e.id)}</b> ${esc(tdef(e).name)} <span class="hint">${Math.round(e.conf * 100)}%</span></span><span class="row"><button class="btn sm" data-act="sel" data-id="${esc(e.id)}">Look</button><button class="btn sm pri" data-act="okEl" data-id="${esc(e.id)}">It is right</button></span></div></div>`).join('') + '</div>';
   }
   h += `<div class="sec"><h3>All items <span class="hint">${S.elements.length}</span></h3><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Description</th><th>Conf.</th></tr></thead><tbody>${S.elements.map(e => `<tr class="hit" data-act="sel" data-id="${esc(e.id)}"><td class="n">${esc(e.id)}</td><td>${esc(descOf(e))}</td><td class="n">${has(e.conf) ? Math.round(e.conf * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
-  h += `<div class="sec"><h3>Add by hand</h3><div class="row"><select class="in grow" id="addType">${typeOptions('')}</select><button class="btn sm" data-act="addEl">Add item</button></div></div>`;
+  h += `<div class="sec"><h3>Add by hand</h3><div class="row"><select class="in grow" id="addType">${typeOptions('').replace(/<option value="tank"[^>]*>[^<]*<\/option>/, '<option value="storage_tank">Storage tank</option><option value="turkeys_nest">Turkey\'s nest</option>')}</select><button class="btn sm" data-act="addEl">Add item</button></div></div>`;
   return h;
 }
 
@@ -1088,7 +1088,7 @@ function bindSide() {
     if (a === 'addBranch') { const e = addBranchOnLine(id, ($('#addBrType') || {}).value || 'relief_valve', .5); if (e) { touch(); select(e.id); toast(`${e.id} added on a new tee. Set its set pressure and size in the Item tab.`); } else toast('Could not add a branch on this line.'); }
     if (a === 'delNode') { const l = S.lines.find(x => x.id === id); if (l) { l.nodes = lineNodes(l).filter(n => n.id !== t.dataset.nid); if (!l.nodes.length) delete l.nodes; touch(); renderSide(); } }
     if (a === 'delLine') { S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); }
-    if (a === 'addEl') { const ty = $('#addType').value; const e2 = { id: nextTag(ty), type: ty, confirmed: true }; S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
+    if (a === 'addEl') { let ty = $('#addType').value, kind = ''; if (ty === 'storage_tank' || ty === 'turkeys_nest') { kind = ty; ty = 'tank'; } const e2 = { id: nextTag(ty), type: ty, confirmed: true }; if (kind) { e2.tank_kind = kind; if (kind === 'turkeys_nest') e2.tank_material = 'turkeys_nest_lined'; } S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
     if (a === 'lineTo') { addLine(id, $('#newLineTo').value); }
     if (a === 'addFluid') { let n = 1; while (S.fluids['F' + n]) n++; S.fluids['F' + n] = { preset: 'raw_fresh', name: REF.fluidPresets.raw_fresh.name }; if (!S.defaults.fluid) S.defaults.fluid = 'F' + n; touch(); renderSide(); }
     if (a === 'delFluid') { delete S.fluids[id]; touch(); renderSide(); }

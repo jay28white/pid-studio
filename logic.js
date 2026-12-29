@@ -1,0 +1,216 @@
+/* Diagram logic (build 10p): a flow-regime review of the P&ID.
+   Reads the drawn network, finds every route a pump can take to a tank / turkey's nest / delivery point, checks the pump can
+   actually drive each route, finds diversion (bypass) points and spells out the switching logic, reviews the valves against their
+   function (isolation, check, pressure sustaining, flow control) and flags choke points. Unknowns become questions; the answers
+   are saved with the project and feed the review. Screening level, steady state, fluid and pipes from the model. */
+const LG = { sel: '' };
+function lgData() { if (!S.logic) S.logic = {}; if (!S.logic.ans) S.logic.ans = {}; return S.logic; }
+const lgAns = (k, d = '') => { const a = lgData().ans[k]; return a === undefined || a === '' ? d : a; };
+const lgIsSink = e => e && (e.type === 'tank' || e.type === 'terminal');
+const lgSinkKind = e => e.type === 'tank' ? (tkKind(e) === 'turkeys_nest' ? "turkey's nest" : 'storage tank') : (e.kind === 'drain' ? 'drain' : 'delivery point');
+const lgIsStore = e => e && (e.type === 'tank' || (e.type === 'terminal' && e.kind !== 'drain' && e.kind !== 'atmosphere'));
+const lgM = (v, d = 1) => (+v).toFixed(d);
+
+/* ---------- network helpers ---------- */
+function lgSuct(net, pump) {
+  const o = net.elems[pump.id]; if (o && o.sump !== undefined) return o.sump;
+  const up = (id, d) => { if (d > 8) return null; for (const l of ins(id)) { const e = E(l.from); if (!e) continue; if (e.type === 'tank') return net.elems[e.id].head; const r = up(e.id, d + 1); if (r !== null) return r; } return null; };
+  const r = up(pump.id, 0); return r !== null ? r : elevOf(pump);
+}
+function lgLoss(net, els, lns, Q) {   // Q in m3/s; els = elements along the route (first = start), lns = the lines between them
+  const items = []; let hf = 0, hm = 0, vmax = 0;
+  lns.forEach((l, i) => {
+    const p = net.pipes.find(x => x.id === l.id); if (!p) return; const V = Q / p.A, Re = Math.max(1, V * p.D / p.nu), f = Q > 0 ? colebrook(Re, p.eps / p.D) : 0, h = f * p.L / p.D * V * V / (2 * G);
+    hf += h; vmax = Math.max(vmax, V); items.push({ id: l.id, kind: 'line', dn: p.dn, V, loss: h, L: p.L, z1: p.z1, z2: p.z2, rating: p.ratingKPa });
+    const el = els[i + 1]; if (el && !lgIsSink(el) && el.type !== 'pump') { const o = net.elems[el.id], K = o && o.K !== undefined ? o.K : (el.type === 'tee' ? .5 : el.type === 'bend' ? .3 : 0), m = K * V * V / (2 * G); hm += m; if (K) items.push({ id: el.id, kind: 'fit', type: el.type, dn: num(el.dn) || p.dn, V, loss: m, K, e: el }); }
+  });
+  return { hf, hm, vmax, items, tot: hf + hm };
+}
+function lgPumpHead(net, rt, Q) {   // total pump head at total flow Q (m3/s)
+  const pu = net.elems[rt.pump.id], ser = rt.els.slice(1, -1).filter(e => e.type === 'pump').map(e => net.elems[e.id]);
+  return Math.max(0, pu.Hs - pu.kp * (Q / rt.n) ** 2) + ser.reduce((a, s) => a + Math.max(0, s.Hs - s.kp * Q * Q), 0);
+}
+function lgRouteCalc(net, rt) {
+  const pu = net.elems[rt.pump.id], hs = lgSuct(net, rt.pump), sk = net.elems[rt.sink.id], hsink = sk.geom ? sk.geom.base + sk.geom.maxL : sk.head;
+  const psv = rt.els.find(e => e.type === 'control_valve' && e.cv_function === 'pressure_sustaining'), fcv = rt.els.find(e => e.type === 'control_valve' && e.cv_function === 'flow_control');
+  const pi = psv ? rt.els.indexOf(psv) : -1, hold = psv && num(psv.cv_set) !== null ? elevOf(psv) + num(psv.cv_set) : null;
+  const req = Q => { const L = lgLoss(net, rt.els, rt.lines, Q); let r = hsink - hs + L.tot; if (hold !== null) { const U = lgLoss(net, rt.els.slice(0, pi + 1), rt.lines.slice(0, pi), Q); r = Math.max(r, hold - hs + U.tot); } return r; };
+  const f = Q => lgPumpHead(net, rt, Q) - req(Q); let Q = 0, none = f(0) <= 0;
+  if (!none) { let lo = 0, hi = rt.n * Math.sqrt(pu.Hs / pu.kp) * 1.02; for (let i = 0; i < 60; i++) { const m = .5 * (lo + hi); if (f(m) > 0) lo = m; else hi = m; } Q = .5 * (lo + hi); }
+  let capped = false; if (fcv && num(fcv.cv_set_flow) > 0 && Q > num(fcv.cv_set_flow) / 1000) { Q = num(fcv.cv_set_flow) / 1000; capped = true; }
+  const L = lgLoss(net, rt.els, rt.lines, Q), Hp = lgPumpHead(net, rt, Q), prof = []; let hgl = hs + Hp, minP = { p: 1e9, id: '' };
+  rt.lines.forEach((l, i) => { const it = L.items.filter(x => x.id === l.id || (rt.els[i + 1] && x.id === rt.els[i + 1].id)); const p = net.pipes.find(x => x.id === l.id); if (!p) return; const lf = it.find(x => x.kind === 'line'), fit = it.find(x => x.kind === 'fit');
+    hgl -= lf ? lf.loss : 0; const el = rt.els[i + 1], z = p.z2, pr = hgl - z; prof.push({ id: el.id, z, hgl, p: pr }); if (pr < minP.p && !lgIsSink(el)) minP = { p: pr, id: el.id, z }; hgl -= fit ? fit.loss : 0; });
+  const zmax = Math.max(...rt.els.map(e => elevOf(e))), sg = 1;
+  let dead = 0, deadAt = ''; rt.lines.forEach(l => { const p = net.pipes.find(x => x.id === l.id); if (!p || !p.ratingKPa) return; const pr = (hs + pu.Hs - Math.min(p.z1, p.z2)) * 9.81 * sg; if (pr > p.ratingKPa && pr - p.ratingKPa > dead) { dead = pr - p.ratingKPa; deadAt = l.id; } });
+  const Qd = pu.Qd, perPump = Q / rt.n, pct = Qd > 0 ? perPump / Qd * 100 : 0;
+  const choke = L.items.map(x => ({ ...x, share: L.tot > 0 ? x.loss / L.tot * 100 : 0 }));
+  return { hs, hsink, hstat: hsink - hs, Q: Q * 1000, Hp, perPump: perPump * 1000, pct, none, capped, psv, fcv, hold, L, prof, minP, zmax, dead, deadAt, choke, Qd: Qd * 1000, Hd: pu.Hd, Hs: pu.Hs, nowHead: sk.head };
+}
+
+/* ---------- routes: every way a pump can reach a sink ---------- */
+function lgRoutes(net) {
+  const raw = [], isDrain = e => e.type === 'terminal' && (e.kind === 'drain' || e.kind === 'atmosphere');
+  S.elements.filter(e => e.type === 'pump').forEach(p => {
+    const walk = (id, els, lns, seen) => outs(id).forEach(l => { const nx = E(l.to); if (!nx || seen.has(nx.id)) return; const e2 = els.concat([nx]), l2 = lns.concat([l]); if (lgIsSink(nx)) { if (!isDrain(nx)) raw.push({ pump: p, els: e2, lines: l2, sink: nx }); } else walk(nx.id, e2, l2, new Set([...seen, nx.id])); });
+    walk(p.id, [p], [], new Set([p.id]));
+  });
+  const groups = new Map();   // pumps sharing a manifold give the same route: keep one, count the pumps
+  raw.forEach(r => { let j = r.els.findIndex((e, i) => i > 0 && ins(e.id).length >= 2); const key = r.sink.id + '|' + r.els.slice(j > 0 ? j : 1).map(e => e.id).join(','); if (!groups.has(key)) { r.key = key; r.pumps = [r.pump]; groups.set(key, r); } else groups.get(key).pumps.push(r.pump); });
+  const out = [...groups.values()]; out.forEach(r => { r.n = Math.max(1, r.pumps.filter(p => net.elems[p.id] && net.elems[p.id].run).length || r.pumps.length); });
+  return out;
+}
+const lgValves = r => r.els.filter(e => ['isolation_valve', 'check_valve', 'control_valve', 'scour_valve'].includes(e.type));
+function lgPath(r) { return r.els.map(e => e.id).join(' → '); }
+
+/* ---------- diversion points: a tee whose branches reach more than one storage / delivery point ---------- */
+function lgSplits(net, routes) {
+  const tees = new Map();
+  routes.forEach(r => r.els.forEach((e, i) => { if (e.type !== 'tee' || i === 0) return; const nxt = r.els[i + 1]; if (!nxt) return; const t = tees.get(e.id) || { tee: e, br: new Map(), common: r.els.slice(0, i + 1), commonLines: r.lines.slice(0, i), route: r }; const bi = r.els.slice(i + 1), bl = r.lines.slice(i); if (lgIsStore(r.sink) && !t.br.has(nxt.id)) t.br.set(nxt.id, { sink: r.sink, els: bi, lines: bl, rt: r }); tees.set(e.id, t); }));
+  const res = [];
+  tees.forEach(t => { if (t.br.size < 2) return; const branches = [...t.br.values()]; branches.forEach(b => { b.first = b.els.find(e => ['isolation_valve', 'control_valve'].includes(e.type)); b.nvalve = b.els.slice(0, -1).filter(e => ['isolation_valve', 'control_valve'].includes(e.type)).length; });
+    res.push(lgSplitSolve(net, t, branches)); });
+  return res;
+}
+function lgSplitSolve(net, t, branches) {   // flow split if every branch valve were open
+  const r0 = t.route, pu = net.elems[r0.pump.id], hs = lgSuct(net, r0.pump), n = r0.n;
+  const brLoss = (b, q) => lgLoss(net, [t.tee, ...b.els], b.lines, q);
+  const brReq = (b, q) => { const sk = net.elems[b.sink.id], hsink = sk.geom ? sk.geom.base + sk.geom.maxL : sk.head; let r = hsink + brLoss(b, q).tot; const psv = b.els.find(e => e.type === 'control_valve' && e.cv_function === 'pressure_sustaining'); if (psv && num(psv.cv_set) !== null) { const k = b.els.indexOf(psv), U = lgLoss(net, [t.tee, ...b.els.slice(0, k + 1)], b.lines.slice(0, k + 1), q); r = Math.max(r, elevOf(psv) + num(psv.cv_set) + U.tot); } return r; };
+  const flowAt = (b, H) => { if (H <= brReq(b, 0)) return 0; let lo = 0, hi = 3; while (H > brReq(b, hi) && hi < 50) hi *= 2; for (let i = 0; i < 50; i++) { const m = .5 * (lo + hi); if (brReq(b, m) < H) lo = m; else hi = m; } return .5 * (lo + hi); };
+  const HT = Q => hs + lgPumpHead(net, { pump: r0.pump, els: r0.els, n }, Q) - lgLoss(net, t.common, t.commonLines, Q).tot;
+  const g = Q => branches.reduce((a, b) => a + flowAt(b, HT(Q)), 0) - Q; let lo = 0, hi = n * Math.sqrt(pu.Hs / pu.kp) * 1.02;
+  if (g(1e-6) <= 0) { branches.forEach(b => b.q = 0); return { ...t, branches, Q: 0, HT: HT(0) }; }
+  for (let i = 0; i < 60; i++) { const m = .5 * (lo + hi); if (g(m) > 0) lo = m; else hi = m; } const Q = .5 * (lo + hi), H = HT(Q); branches.forEach(b => { b.q = flowAt(b, H) * 1000; b.share = Q > 0 ? b.q / (Q * 1000) * 100 : 0; });
+  // each branch on its own
+  branches.forEach(b => { b.solo = lgRouteCalc(net, { pump: r0.pump, n, els: [...t.common, ...b.els], lines: [...t.commonLines, ...b.lines], sink: b.sink, pumps: r0.pumps }); });
+  return { ...t, branches, Q: Q * 1000, HT: H };
+}
+const lgRoom = (net, sink) => { const o = net.elems[sink.id]; if (!o || !o.geom) return null; const g = o.geom; return Math.max(0, g.A * (g.maxL - g.init)); };
+
+/* ---------- findings ---------- */
+function lgReview() {
+  let net; try { net = hydBuild(); } catch (e) { return { err: e.message }; }
+  const routes = lgRoutes(net), pumps = S.elements.filter(e => e.type === 'pump'), sinks = S.elements.filter(lgIsSink), F = [], Qdes = num(sysData().flow_ls) || 0;
+  routes.forEach(r => { r.c = lgRouteCalc(net, r); });
+  const splits = lgSplits(net, routes), duty = lgAns('duty', ''), dutyRt = routes.find(r => r.sink.id === duty) || routes.filter(r => lgIsStore(r.sink)).sort((a, b) => b.lines.length - a.lines.length)[0];
+  const add = (sev, topic, id, text) => F.push({ sev, topic, id, text });
+  if (!pumps.length) add('WARN', 'Sources', '', 'No pump is drawn, so there is no pumped route to review. Only gravity flow between tanks is possible.');
+  if (!routes.length && pumps.length) add('ERR', 'Routes', '', 'No pump has a drawn path to a tank or delivery point. Check that the lines are joined and run in the flow direction.');
+  // pumps and their immediate protection
+  pumps.forEach(p => { const dn = outs(p.id)[0] && E(outs(p.id)[0].to); const hasNRV = (function w(id, d) { if (d > 4) return false; return outs(id).some(l => { const e = E(l.to); return e && (e.type === 'check_valve' || (!['tee', 'tank', 'terminal'].includes(e.type) && w(e.id, d + 1))); }); })(p.id, 0);
+    if (!hasNRV) add('WARN', 'Pump protection', p.id, `${p.id} has no check valve on its discharge before the first tee. With a parallel pump or a bypass running, water can run back through a stopped pump.`);
+    const iso = (function w(id, d, dir) { if (d > 4) return false; return (dir > 0 ? outs(id) : ins(id)).some(l => { const e = E(dir > 0 ? l.to : l.from); return e && (e.type === 'isolation_valve' || (!['tee', 'tank', 'terminal'].includes(e.type) && w(e.id, d + 1, dir))); }); });
+    if (!iso(p.id, 0, 1)) add('INFO', 'Pump protection', p.id, `No isolating valve on the discharge side of ${p.id}: the pump cannot be taken out for maintenance while the line is live.`); });
+  // routes
+  routes.forEach(r => { const c = r.c, tag = `${r.pumps.map(p => p.id).join(' + ')} → ${r.sink.id}`, np = r.n; const store = lgIsStore(r.sink);
+    if (c.none) add('ERR', 'Pump can drive the route', r.sink.id, `${tag}: <b>the pump cannot deliver here.</b> Its shut-off head is ${lgM(c.Hs, 0)} m but the route needs ${lgM(c.hstat, 1)} m static head even before friction${c.hold !== null ? ' (the pressure sustaining valve also holds ' + lgM(c.hold - c.hs, 0) + ' m)' : ''}.`);
+    else { const q = fr(c.Q, 1) + ' ' + fL(); if (c.pct > 120) add('WARN', 'Pump can drive the route', r.sink.id, `${tag}: with ${np} pump(s) running the flow settles at <b>${q}</b>, ${lgM(c.pct, 0)}% of each pump's duty flow (${fq(c.Qd, 1)}). The route is too easy for the pump, which runs out to the right of its curve${store && !c.psv && !c.fcv ? ': a pressure sustaining or flow control valve is needed, or the pump flow and power will be far above duty' : ''}.`);
+      else if (c.pct < 70) add('WARN', 'Pump can drive the route', r.sink.id, `${tag}: flow settles at <b>${q}</b>, only ${lgM(c.pct, 0)}% of the duty flow. The pump is working hard against this route (low-flow heating, recirculation and vibration risk). Check the route head losses and valve positions.`);
+      else add('OK', 'Pump can drive the route', r.sink.id, `${tag}: the pump drives this route at <b>${q}</b> (${lgM(c.pct, 0)}% of duty), pump head ${lgM(c.Hp, 1)} m against ${lgM(c.hstat + c.L.tot, 1)} m needed.`);
+      if (c.capped) add('INFO', 'Valve selection', c.fcv.id, `${c.fcv.id} (flow control) caps the route at ${fq(c.Q, 1)}; the pump runs back up its curve to match.`);
+      if (c.minP.p < 0) add('ERR', 'Pressure', c.minP.id, `${tag}: at the design flow the hydraulic grade falls <b>${lgM(-c.minP.p, 1)} m below the pipe at ${c.minP.id}</b> (${lgM(c.minP.z, 1)} m RL). That is a vacuum: the line will not run full, and column separation is possible on a trip. ${c.psv ? c.psv.id + ' is on the route: check it sits upstream of this point and its set point is high enough.' : 'A pressure sustaining valve upstream of the downhill section (or at the end of the line) would hold the line full.'}`);
+      else if (c.minP.p < 5) add('WARN', 'Pressure', c.minP.id, `${tag}: only ${lgM(c.minP.p, 1)} m of pressure at ${c.minP.id}. Low margin to vacuum on a pump trip.`);
+      if (c.dead > 0) add('WARN', 'Pressure', c.deadAt, `${tag}: with the discharge closed against the pump the pressure reaches about ${lgM(c.dead, 0)} kPa above the rating of ${c.deadAt}. Pumps must not run against a closed valve unless a relief device or the sequence prevents it.`);
+      const yld = num(lgAns('yield:' + r.pump.id)); if (yld > 0 && c.Q / np > yld) add('WARN', 'Source limit', r.pump.id, `${r.pump.id}: this route pulls about ${fq(c.Q / np, 1)} per pump but you gave a sustainable bore yield of ${fq(yld, 1)}. Draw-down will drop the water level faster than the aquifer recovers.`);
+      if (Qdes > 0 && store && r === dutyRt && c.Q < Qdes * .97) add('WARN', 'Pump can drive the route', r.sink.id, `Design flow is ${fq(Qdes, 1)} but this route only passes ${fq(c.Q, 1)}.`); }
+    if (store) { const room = lgRoom(net, r.sink); if (room !== null && c.Q > 0) add('INFO', 'Storage', r.sink.id, `${r.sink.id} (${lgSinkKind(r.sink)}) has about ${lgM(room, 0)} kL of room to its high level: ${lgM(room * 1000 / c.Q / 3600, 1)} h at ${fq(c.Q, 1)}.`); } });
+  // diversion logic
+  const stores = sinks.filter(lgIsStore);
+  if (pumps.length && stores.length === 1 && !splits.length) add('ASK', 'Diversion', stores[0].id, `Only one place to deliver to is drawn (${stores[0].id}). When it reaches high level the pumps must stop. If you want the pumps to keep running, draw a bypass to another tank or turkey's nest from a tee, with a valve at the start of the branch.`);
+  splits.forEach(sp => { const nm = sp.tee.id;
+    sp.branches.forEach(b => { if (!b.first) add('WARN', 'Diversion', nm, `The branch from ${nm} to ${b.sink.id} has no isolating or control valve: it can never be shut, so the flow always splits and the bypass cannot be used as an alternative.`); });
+    const hi = sp.branches.slice().sort((a, b) => b.q - a.q)[0]; if (sp.Q > 0 && hi && hi.share > 85) add('WARN', 'Diversion', nm, `If both branches at ${nm} are open, ${lgM(hi.share, 0)}% of the flow goes to ${hi.sink.id} (the lower-resistance branch). The other branch is starved: it needs a throttling valve or must be isolated.`);
+    sp.branches.forEach(b => { const c = b.solo; if (!c) return; const hasCtl = b.els.some(e => e.type === 'control_valve' && ['pressure_sustaining', 'flow_control'].includes(e.cv_function)), runout = c.pct > 120;
+      if (c.none) add('ERR', 'Diversion', b.sink.id, `<b>The pumps cannot drive the bypass to ${b.sink.id}</b>: shut-off ${lgM(c.Hs, 0)} m < ${lgM(c.hstat, 1)} m static head to that sink. The pumps would deadhead.`);
+      else if (runout && !hasCtl) add('WARN', 'Diversion', b.sink.id, `On the route to ${b.sink.id} alone, each pump runs out to ${lgM(c.pct, 0)}% of duty (${fq(c.perPump, 1)}). This lower sink makes the line too easy for the pumps. The branch has no pressure sustaining or flow control valve to hold the pump on its curve.`);
+      else if (!c.none) add('OK', 'Diversion', b.sink.id, `Pumps can drive the bypass to ${b.sink.id}: ${fq(c.Q, 1)} (${lgM(c.pct, 0)}% of duty)${hasCtl ? ' with a control valve on the branch' : ''}.`); }); });
+  // valve selection
+  const seen = new Set(); routes.forEach(r => lgValves(r).forEach(v => { if (seen.has(v.id)) return; seen.add(v.id); const dnV = num(v.dn), li = r.lines[r.els.indexOf(v)] || r.lines[r.els.indexOf(v) - 1], dnL = li ? num(lget(li, 'dn')) : null;
+    if (dnV && dnL && dnV < dnL) add('WARN', 'Valve selection', v.id, `${v.id} is DN${dnV} on a DN${dnL} line: it is a choke point (higher velocity and head loss) unless a reducer is drawn on purpose.`);
+    if (v.type === 'control_valve') { const fn = v.cv_function; if (fn === 'pressure_sustaining' && num(v.cv_set) === null) add('ASK', 'Valve selection', v.id, `${v.id} is a pressure sustaining valve but has no pressure set point. Enter it in the Item tab (it decides the pressure the pumps must overcome).`); if (fn === 'flow_control' && num(v.cv_set_flow) === null) add('ASK', 'Valve selection', v.id, `${v.id} is a flow control valve with no flow set point.`); if (!fn) add('ASK', 'Valve selection', v.id, `${v.id} has no control function (pressure reducing, sustaining, flow control, level control).`); } }));
+  const sustained = routes.filter(r => r.c.minP.p < 5 && !r.c.psv); if (sustained.length && !routes.some(r => r.c.psv)) add('ASK', 'Valve selection', '', 'There is no pressure sustaining valve anywhere on the pumped routes. It is needed where the line runs downhill past the pressure the pump gives, or when a bypass delivers to a lower sink; see the pressure findings.');
+  const seenF = new Set(); const F2 = F.filter(f => { const k = f.sev + f.topic + f.id + f.text.replace(/^[^:]*: /, ''); if (seenF.has(k)) return false; seenF.add(k); return true; });
+  routes.forEach(r => { const c = r.c; if (c.psv && c.hold !== null && !c.none) { const U = lgLoss(net, r.els.slice(0, r.els.indexOf(c.psv) + 1), r.lines.slice(0, r.els.indexOf(c.psv)), c.Q / 1000), need = c.hold - c.hs + U.tot, nat = c.hsink - c.hs + c.L.tot; F2.push({ sev: need > nat ? 'INFO' : 'WARN', topic: 'Valve selection', id: c.psv.id, text: need > nat ? `${c.psv.id} (pressure sustaining, ${num(c.psv.cv_set)} m) is controlling on the route to ${r.sink.id}: the pump has to deliver ${lgM(need, 1)} m instead of the ${lgM(nat, 1)} m the line needs on its own, so the line stays full and the pump cannot run out.` : `${c.psv.id}'s set point (${num(c.psv.cv_set)} m) is below what the route to ${r.sink.id} already needs, so it holds nothing at this flow. Raise it if you want it to keep the line full.` }); } });
+  return { net, routes, splits, F: F2, duty: dutyRt, stores, pumps, Qdes };
+}
+
+/* ---------- questions ---------- */
+function lgQuestions(R) {
+  const Q = [], dec = ['not decided'];
+  const stores = R.stores; if (stores.length > 1) Q.push({ k: 'duty', t: `Which place is the normal duty delivery point (where the water goes when everything is healthy)?`, opts: ['', ...stores.map(s => s.id)], why: 'The other sinks are then read as alternative / bypass destinations.' });
+  R.splits.forEach(sp => { Q.push({ k: 'trigger:' + sp.tee.id, t: `What makes the water change direction at ${sp.tee.id}?`, opts: ['', 'tank high level', 'operator or SCADA command', 'bore draw-down / low level', 'pressure or flow limit', 'not decided'], why: 'The logic below needs a trigger, and the valves that must move.' });
+    sp.branches.forEach(b => { if (b.first) Q.push({ k: 'pos:' + b.first.id, t: `Normal position of ${b.first.id} (start of the branch to ${b.sink.id})?`, opts: ['', 'open', 'closed', 'modulating', 'not decided'], why: 'A branch valve that is normally closed makes that branch the standby route.' }); }); });
+  if (R.splits.length) Q.push({ k: 'deadhead', t: 'During the changeover, can the pumps ever run against a fully closed discharge?', opts: ['', 'No: the new valve opens before the old one closes', 'Briefly, during changeover', 'An interlock prevents it', 'not decided'], why: 'Closing the duty valve before the bypass is open deadheads the pumps and spikes the pressure.' });
+  R.pumps.forEach(p => { if (/bore|submersible/.test(`${p.subtype || ''} ${p.pump_type || ''}`)) Q.push({ k: 'yield:' + p.id, t: `Sustainable yield of the bore for ${p.id} (${fL()}) before draw-down becomes a problem?`, num: 1, why: 'The review compares the route flow with this limit.' }); });
+  const done = new Set(); R.routes.forEach(r => r.c.choke.filter(x => x.V > 2.5 || (x.kind === 'fit' && x.share > 10)).sort((a, b) => b.share - a.share).slice(0, 3).forEach(x => { if (done.has(x.id)) return; done.add(x.id); Q.push({ k: 'choke:' + x.id, t: `${x.id} is a choke point (${lgM(x.V, 1)} m/s, ${lgM(x.share, 0)}% of the head loss on its route). Is that intended?`, opts: ['', 'intended (reduction by design)', 'not intended: upsize it', 'not sure'], why: 'Velocities above about 2.5 m/s mean erosion, noise and surge.' }); }));
+  R.stores.forEach(s => { if (s.type === 'tank') Q.push({ k: 'ovf:' + s.id, t: `Is there an overflow or high-level cut-out on ${s.id}?`, opts: ['', 'overflow to a safe place', 'high-level trip stops the pumps', 'high-level diverts to another sink', 'none yet'], why: 'What happens when a tank fills is the root of the diversion logic.' }); });
+  return Q;
+}
+
+/* ---------- display ---------- */
+const lgSev = { ERR: ['#c62828', 'Fix'], WARN: ['#d97706', 'Check'], ASK: ['#1f4fd8', 'Question'], INFO: ['#5b6579', 'Note'], OK: ['#17794a', 'OK'] };
+const lgTag = s => `<span class="lgsev" style="background:${lgSev[s][0]}">${lgSev[s][1]}</span>`;
+function lgChip(e, bad) { const c = { pump: '#1f4fd8', check_valve: '#0b8f9c', isolation_valve: '#2f5cc0', control_valve: '#7b3fb8', tank: '#17794a', terminal: '#5b6579', tee: '#9aa3b5', flowmeter: '#d98a00', air_valve: '#9aa3b5', bend: '#c5ccdb' }[e.type] || '#9aa3b5'; return `<span class="lgchip" style="border-color:${bad ? '#c62828' : c};color:${bad ? '#c62828' : '#14213d'}"><i style="background:${c}"></i>${esc(e.id)}${e.type === 'control_valve' && e.cv_function ? ' <small>' + esc(e.cv_function.replace('pressure_', 'P ').replace('flow_control', 'F control')) + '</small>' : ''}</span>`; }
+function lgRouteHTML(r, R) {
+  const c = r.c, bad = new Set(R.F.filter(f => ['ERR', 'WARN'].includes(f.sev) && f.id).map(f => f.id)), st = r.els.some(e => lgAns('pos:' + e.id) === 'closed') ? 'Standby (valve normally closed)' : (r === R.duty ? 'Normal duty route' : 'Route');
+  const verdict = c.none ? ['#c62828', 'Pump cannot deliver'] : c.pct > 120 ? ['#d97706', 'Pump runs out'] : c.pct < 70 ? ['#d97706', 'Pump heavily throttled'] : ['#17794a', 'Pump can drive it'];
+  return `<div class="lgroute"><div class="lgrh"><b>${esc(r.pumps.map(p => p.id).join(' + '))} → ${esc(r.sink.id)}</b> <span class="hint">${esc(lgSinkKind(r.sink))} &middot; ${esc(st)}</span><span class="lgv" style="background:${verdict[0]}">${verdict[1]}</span></div>
+    <div class="lgstrip">${r.els.map((e, i) => (i ? '<span class="lgarr">›</span>' : '') + lgChip(e, bad.has(e.id))).join('')}</div>
+    <div class="lgnums">${c.none ? `Needs ${lgM(c.hstat, 1)} m static head; pump shut-off ${lgM(c.Hs, 0)} m.` : `<span><b>${fr(c.Q, 1)}</b> ${fL()} total (${r.n} pump${r.n > 1 ? 's' : ''})</span><span><b>${lgM(c.pct, 0)}%</b> of duty per pump</span><span><b>${lgM(c.Hp, 1)}</b> m pump head</span><span><b>${lgM(c.hstat, 1)}</b> m static</span><span><b>${lgM(c.L.tot, 1)}</b> m losses</span><span><b>${lgM(c.L.vmax, 2)}</b> m/s max</span><span>lowest pressure <b>${lgM(c.minP.p, 1)}</b> m at ${esc(c.minP.id)}</span>`}</div></div>`;
+}
+function lgRegimeHTML(R) {
+  if (!R.routes.length) return '<p class="muted small">No complete route from a pump to a tank or delivery point is drawn yet.</p>';
+  const o = []; const duty = R.duty, dn = duty ? duty.sink.id : '';
+  o.push(`<li><b>Normal duty.</b> ${R.pumps.length > 1 ? 'Pumps ' : 'Pump '}${R.pumps.map(p => esc(p.id)).join(', ')} ${duty ? `${R.pumps.length > 1 ? 'deliver' : 'delivers'} to <b>${esc(dn)}</b> through ${duty.els.filter(e => ['check_valve', 'isolation_valve', 'control_valve', 'flowmeter'].includes(e.type)).map(e => esc(e.id)).join(', ') || 'plain pipe'}. At the design point the flow is ${fq(duty.c.Q, 1)} at ${lgM(duty.c.Hp, 1)} m pump head.` : 'have no storage to deliver to.'}</li>`);
+  if (!R.splits.length) {
+    o.push(`<li><b>When ${esc(dn || 'the tank')} is full.</b> There is no bypass drawn, so the only choice is to stop the pumps (high-level trip). A bore pump stopped and restarted often means more starts and a longer draw-down recovery. To keep the pumps running, add a tee after the pump header with a valve and a line to a second tank or turkey's nest.</li>`);
+  }
+  R.splits.forEach((sp, i) => {
+    const bs = sp.branches, dutyB = bs.find(b => b.sink.id === dn) || bs[0], alt = bs.filter(b => b !== dutyB), trg = lgAns('trigger:' + sp.tee.id, 'not decided'), dh = lgAns('deadhead', 'not decided');
+    o.push(`<li><b>Diversion at ${esc(sp.tee.id)}.</b> The water can go to ${bs.map(b => `<b>${esc(b.sink.id)}</b> (${esc(lgSinkKind(b.sink))}${b.first ? ', valve ' + esc(b.first.id) : ', <span style="color:#c62828">no valve</span>'})`).join(' or ')}. Trigger: <b>${esc(trg)}</b>.</li>`);
+    alt.forEach(b => { const c = b.solo, room = lgRoom(R.net, b.sink), hrs = room !== null && c && c.Q > 0 ? room * 1000 / c.Q / 3600 : null;
+      o.push(`<li><b>Switching to ${esc(b.sink.id)} without stopping the pumps.</b>
+        <ol type="a"><li>Open ${b.first ? '<b>' + esc(b.first.id) + '</b>' : 'the branch valve (none drawn: add one)'}, and confirm it is open.</li>
+        <li>Only then close ${dutyB && dutyB.first ? '<b>' + esc(dutyB.first.id) + '</b>' : 'the duty branch valve'} (make before break). ${dh.startsWith('No') || dh.startsWith('An interlock') ? 'You said the pumps are never run against a closed valve.' : `<span style="color:#c2410c">Closing first would deadhead the pumps at ${lgM(c ? c.Hs : 0, 0)} m shut-off head.</span> ${dh === 'not decided' ? '(Question below.)' : ''}`}</li>
+        <li>Pumps ${c && !c.none ? `then run at <b>${fq(c.Q, 1)}</b> (${lgM(c.pct, 0)}% of duty, ${lgM(c.Hp, 1)} m head)${c.pct > 120 ? ', which is <span style="color:#c62828">beyond the duty flow</span>' : ''}` : '<span style="color:#c62828">cannot drive this route</span>'}.</li>
+        <li>${b.nvalve && b.els.some(e => e.type === 'control_valve' && e.cv_function === 'pressure_sustaining') ? 'A pressure sustaining valve on the branch holds the line full and keeps the pumps on their curve.' : `<span style="color:#c2410c">No pressure sustaining valve on this branch.</span> ${c && c.pct > 120 ? 'It is needed: the lower sink pulls the pumps out to the right of their curve.' : 'Check the line stays full at the high points.'}`}</li>
+        <li>${hrs !== null ? `${esc(b.sink.id)} has room for about <b>${lgM(hrs, 1)} h</b> at that flow, so the bypass only buys time. Decide what happens after (swap back, trip pumps, or overflow).` : 'Capacity of the alternative sink is not known: enter its volume and levels.'}</li></ol></li>`); });
+    o.push(`<li><b>If both branches are left open</b> at ${esc(sp.tee.id)}: ${sp.Q > 0 ? bs.map(b => `${esc(b.sink.id)} takes ${fq(b.q, 1)} (${lgM(b.share, 0)}%)`).join(', ') + ' (total ' + fq(sp.Q, 1) + ')' : 'no flow'}.</li>`);
+  });
+  return `<ol class="lgreg">${o.join('')}</ol>`;
+}
+function lgChokeHTML(R) {
+  const rows = []; const seen = new Set(); R.routes.forEach(r => r.c.choke.forEach(x => { if (seen.has(x.id)) return; seen.add(x.id); const why = []; if (x.V > 2.5) why.push(`velocity ${lgM(x.V, 1)} m/s`); if (x.kind === 'fit' && x.share > 10) why.push(`${lgM(x.share, 0)}% of route loss in one fitting`); if (x.kind === 'fit' && x.e && num(x.e.dn) && x.dn && num(x.e.dn) < x.dn) why.push('valve smaller than the line'); if (!why.length) return; rows.push(`<tr><td><b>${esc(x.id)}</b></td><td>${esc(x.kind === 'line' ? 'line' : (TYPES[x.type] || {}).name || x.type)}</td><td class="n">${x.dn || ''}</td><td class="n">${lgM(x.V, 2)}</td><td class="n">${lgM(x.loss, 2)}</td><td class="n">${lgM(x.share, 0)}</td><td>${why.join(', ')}</td><td>${esc(lgAns('choke:' + x.id, '') || 'unanswered')}</td></tr>`); }));
+  return rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Item</th><th>Type</th><th>DN</th><th>Velocity (m/s)</th><th>Head loss (m)</th><th>% of route loss</th><th>Why it is a choke</th><th>Your answer</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted small">No line or fitting stands out as a choke at the route flows (velocity under 2.5 m/s and no item above 35% of the route loss).</p>';
+}
+function lgValveHTML(R) {
+  const rows = [], seen = new Set(); R.routes.forEach(r => lgValves(r).forEach(v => { if (seen.has(v.id)) return; seen.add(v.id); const fs = R.F.filter(f => f.id === v.id && f.topic === 'Valve selection'), fn = v.type === 'control_valve' ? (v.cv_function || 'no function set') : (v.style || '');
+    const role = v.type === 'isolation_valve' ? 'Isolates a section. Must be fully open or fully shut; do not throttle with it.' : v.type === 'check_valve' ? 'Stops reverse flow when a pump stops or another pump / the bypass is live.' : v.type === 'control_valve' ? ({ pressure_sustaining: 'Holds pressure upstream so the line stays full and the pump stays on its curve.', pressure_reducing: 'Holds a set pressure downstream.', flow_control: 'Limits the flow to a set value.', level_control: 'Fills / stops at a tank level.' }[v.cv_function] || 'Control function not set.') : 'Drain / scour.';
+    const used = R.routes.filter(x => x.els.includes(v)).map(x => x.sink.id).join(', ');
+    rows.push(`<tr><td><b>${esc(v.id)}</b></td><td>${esc((TYPES[v.type] || {}).name || v.type)}${fn ? ' <span class="hint">' + esc(fn) + '</span>' : ''}</td><td>${esc(used)}</td><td>${esc(role)}</td><td>${fs.length ? fs.map(f => lgTag(f.sev) + ' ' + f.text).join('<br>') : lgTag('OK') + ' no issue found'}</td></tr>`); }));
+  return rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Valve</th><th>Type</th><th>On route to</th><th>What it must do</th><th>Review</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted small">No valves on the pumped routes.</p>';
+}
+function lgQuestionHTML(Qs) {
+  if (!Qs.length) return '<p class="muted small">Nothing to ask yet.</p>';
+  return Qs.map(q => `<div class="lgq"><div><b>${esc(q.t)}</b><div class="hint">${esc(q.why || '')}</div></div>${q.num ? `<input class="in" type="number" step="any" style="width:110px" data-lg="${esc(q.k)}" value="${esc(lgAns(q.k, ''))}">` : `<select class="in" style="width:auto;max-width:330px" data-lg="${esc(q.k)}">${q.opts.map(o => `<option value="${esc(o)}" ${o === lgAns(q.k, '') ? 'selected' : ''}>${esc(o || 'choose…')}</option>`).join('')}</select>`}</div>`).join('');
+}
+function logicRender() {
+  const el = $('#logicPane'); if (!el) return; const R = lgReview();
+  if (R.err) { el.innerHTML = `<div class="banner err">Could not read the model: ${esc(R.err)}</div>`; return; }
+  const Qs = lgQuestions(R), open = Qs.filter(q => !lgAns(q.k, '') || lgAns(q.k, '') === 'not decided').length, cnt = s => R.F.filter(f => f.sev === s).length;
+  const bySev = ['ERR', 'WARN', 'ASK', 'INFO', 'OK'], findings = bySev.flatMap(s => R.F.filter(f => f.sev === s)).filter(f => f.sev !== 'OK');
+  el.innerHTML = `<div class="pmpane"><div class="sec"><h3>Diagram logic <span class="hint">flow regime review of the P&amp;ID</span></h3>
+    <p class="muted small">This tab reads the drawn diagram the way a commissioning engineer would: where the water starts, every place it can end up, which valves decide that, whether the pumps can actually drive each route, and where the line chokes. It is a steady-state screening check using the pump curves, pipes and levels in the model. Anything it cannot know becomes a question at the bottom, and your answers feed the review.</p>
+    <div class="banner ${cnt('ERR') ? 'err' : cnt('WARN') ? '' : 'ok'}" style="margin:6px 0"><b>${cnt('ERR')}</b> to fix &middot; <b>${cnt('WARN')}</b> to check &middot; <b>${open}</b> question${open === 1 ? '' : 's'} open &middot; ${R.routes.length} route${R.routes.length === 1 ? '' : 's'}, ${R.splits.length} diversion point${R.splits.length === 1 ? '' : 's'}</div></div>
+    <div class="sec"><h3>1. Where the water starts and ends</h3>
+      <div class="lgroles"><div><b>Sources</b>${R.pumps.length ? R.pumps.map(p => `<div>${esc(p.id)} <span class="hint">${esc(p.pump_type || p.subtype || 'pump')}, duty ${fq(num(p.duty_flow_ls), 1)} at ${num(p.duty_head_m) ?? '?'} m</span></div>`).join('') : '<div class="hint">none</div>'}</div>
+      <div><b>Places the water can go</b>${S.elements.filter(lgIsSink).map(s => `<div>${esc(s.id)} <span class="hint">${esc(lgSinkKind(s))}${s.type === 'tank' ? '' : ''}</span></div>`).join('') || '<div class="hint">none</div>'}</div>
+      <div><b>Diversion points</b>${R.splits.length ? R.splits.map(s => `<div>${esc(s.tee.id)} <span class="hint">to ${s.branches.map(b => esc(b.sink.id)).join(' / ')}</span></div>`).join('') : '<div class="hint">none drawn</div>'}</div></div></div>
+    <div class="sec"><h3>2. Routes the pumps can take</h3>${R.routes.map(r => lgRouteHTML(r, R)).join('') || '<p class="muted small">No routes found.</p>'}</div>
+    <div class="sec"><h3>3. Flow regime logic <span class="hint">in order</span></h3>${lgRegimeHTML(R)}</div>
+    <div class="sec"><h3>4. Are these the right valves for the job?</h3>${lgValveHTML(R)}</div>
+    <div class="sec"><h3>5. Choke points</h3>${lgChokeHTML(R)}</div>
+    <div class="sec"><h3>6. Findings</h3>${findings.length ? `<div class="lgfind">${findings.map(f => `<div>${lgTag(f.sev)} <span class="hint">${esc(f.topic)}${f.id ? ' &middot; ' + esc(f.id) : ''}</span><br>${f.text}</div>`).join('')}</div>` : '<p class="muted small">Nothing to flag.</p>'}</div>
+    <div class="sec"><h3>7. Questions for you <span class="hint">${open} open</span></h3><div id="lgQs">${lgQuestionHTML(Qs)}</div></div></div>`;
+  el.onchange = ev => { const t = ev.target; if (!t.dataset.lg) return; lgData().ans[t.dataset.lg] = t.type === 'number' ? (t.value === '' ? '' : +fin(t.value)) : t.value; touch(); };
+}

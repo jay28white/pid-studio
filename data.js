@@ -27,7 +27,7 @@ const TYPES = {
                      req: ['dn', 'meter_type', 'signal', 'vendor'] },
   tee:             { name: 'T-piece', prefix: 'TE', cat: 'fitting', rot: false, req: [] },
   bend:            { name: '90 degree bend', prefix: 'B', cat: 'fitting', rot: false, req: [] },
-  tank:            { name: 'Tank', prefix: 'TK', cat: 'equipment', rot: false, added: true, req: ['volume_kl', 'tank_material'] },
+  tank:            { name: 'Tank (storage tank / turkey\'s nest)', prefix: 'TK', cat: 'equipment', rot: false, added: true, req: ['volume_kl', 'tank_material'] },
   terminal:        { name: 'Boundary / terminal point', prefix: 'X', cat: 'boundary', rot: true, added: true, req: ['kind'] },
 };
 const INLINE = new Set(['check_valve', 'isolation_valve', 'control_valve', 'flowmeter', 'bend']);
@@ -67,6 +67,7 @@ const ATTRS = {
   signal:               { label: 'Signal', prompt: 'Output signal?', choices: ['4-20mA', 'pulse', 'modbus', 'hart', 'none'] },
   discharge_to:         { label: 'Discharge to', prompt: 'Where does the scour discharge to?' },
   volume_kl:            { label: 'Volume (kL)', prompt: 'Tank working volume (kL)?', type: 'num' },
+  tank_kind:            { label: 'Tank type', prompt: 'Storage tank or turkey\'s nest?', choices: ['storage_tank', 'turkeys_nest'] },
   tank_material:        { label: 'Tank material', prompt: 'Tank material?', choices: ['steel_epoxy_lined', 'concrete', 'hdpe', 'GRP', 'turkeys_nest_lined', 'other'] },
   kind:                 { label: 'Boundary kind', prompt: 'Boundary kind?', choices: ['source', 'sink', 'tie_in', 'drain', 'atmosphere'] },
   vendor:               { label: 'Vendor', prompt: 'Vendor / manufacturer?', choices: 'vendors' },
@@ -104,7 +105,7 @@ OPTIONAL.relief_valve.push('set_kpa', 'relief_dn_mm');
 Object.assign(ATTRS, { vessel_vol_m3: { label: 'Vessel total volume (m3)', type: 'num' }, precharge_kpa: { label: 'Gas pre-charge (kPa g)', type: 'num' } });
 OPTIONAL.bladder_vessel = ['model', 'elev_m', 'vessel_vol_m3', 'precharge_kpa'];
 OPTIONAL.check_valve.push('closure_delay_s', 'k_open'); OPTIONAL.isolation_valve.push('closing_time_s', 'k_open'); OPTIONAL.control_valve.push('fail_time_s', 'cv_series', 'cv_set', 'cv_set_flow', 'cv_kv', 'k_open'); OPTIONAL.flowmeter.push('k_open');
-OPTIONAL.tank = ['base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
+OPTIONAL.tank = ['tank_kind', 'base_elev_m', 'init_level_m', 'min_level_m', 'max_level_m']; OPTIONAL.terminal = ['elev_m']; OPTIONAL.tee = ['elev_m']; OPTIONAL.bend = ['elev_m'];
 
 const REF = {
   climate: { ambientMax: 50, ambientMin: 0 },
@@ -147,6 +148,8 @@ const REF = {
 const STD_DN = [50, 80, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 750, 800, 900, 1000, 1200];
 
 // Example model (deliberately faulty so the checks have something to find). Marked EXAMPLE in the UI.
+/* A tank is one element type with two symbols: the upright storage tank and the turkey's nest (open-top lined earth storage). */
+function tkKind(e) { return e && e.tank_kind ? e.tank_kind : (e && /turkey|nest|trapez/i.test(`${e.note || ''} ${e.looks_like || ''} ${e.tank_material || ''}`) ? 'turkeys_nest' : 'storage_tank'); }
 function exampleModel() {
   return {
     project: { name: 'Bore field to ROM tank (EXAMPLE)', drawing_no: 'PID-001', revision: 'A', site: 'Example site, Goldfields WA' },
