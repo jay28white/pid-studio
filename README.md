@@ -242,3 +242,6 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 10p – Diagram logic tab and tab order
 - New **Diagram logic** tab: a steady-state flow regime review. Finds every route from each pump to each tank / turkey's nest / delivery point, checks the pump can drive it (pump curve vs static + friction + minor losses, pressure sustaining hold level, flow control cap), flags run-out, deadhead pressure, bore yield, missing check/isolation valves, starved branches at diversion tees and chokes. Spells out the logic in numbered steps (make-before-break switching) and asks questions it cannot know; answers are saved with the project.
 - Tabs are now in working order: System information, P&ID, Isometric check view, Diagram logic, Pump selection, NPSH, Hydraulics, Valve sizing, Mitigation, Spool drawings, General instructions (moved to the end).
+
+## Build 10q – Recognise fix
+- "The AI reply was cut off or malformed" no longer stops recognition: a cut-off reply is repaired (kept up to the last complete item), a compact-JSON retry is made if repair is impossible, and API max tokens raised to 16000. A warning shows when part of the sketch may be missing.

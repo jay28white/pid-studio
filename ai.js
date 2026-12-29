@@ -31,7 +31,7 @@ const AI = {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: this.model, max_tokens: 8000, messages: [{ role: 'user', content }] }),
+        body: JSON.stringify({ model: this.model, max_tokens: 16000, messages: [{ role: 'user', content }] }),
       });
       if (!res.ok) throw new Error('API error ' + res.status);
       const j = await res.json();
@@ -40,12 +40,35 @@ const AI = {
     throw new Error('AI is not available here. In the Claude app it works automatically; elsewhere add an API key (Settings).');
   },
   async json(prompt, blobs = []) {
-    const t = await this.text(prompt, blobs);
-    const a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 || b < a) throw new Error('The AI reply was not valid JSON. Try again.');
-    try { return JSON.parse(t.slice(a, b + 1)); } catch { throw new Error('The AI reply was cut off or malformed. Try again, or crop the sketch to fewer items.'); }
+    let lastErr;
+    for (let tryN = 0; tryN < 2; tryN++) {
+      const t = await this.text(tryN ? prompt + '\n\nIMPORTANT: your previous reply was cut off. Reply with COMPACT JSON only: no spaces or line breaks, no notes, keep every "note" under 8 words, and omit empty fields.' : prompt, blobs);
+      const a = t.indexOf('{');
+      if (a < 0) { lastErr = new Error('The AI reply was not valid JSON. Try again.'); continue; }
+      const body = t.slice(a);
+      const b = body.lastIndexOf('}');
+      try { return JSON.parse(body.slice(0, b + 1)); } catch {}
+      const fixed = repairJSON(body);
+      if (fixed) { fixed.__partial = true; return fixed; }
+      lastErr = new Error('The AI reply was cut off or malformed. Try again, or crop the sketch to fewer items.');
+    }
+    throw lastErr;
   },
 };
+// Rebuild a reply that was cut off mid-way: keep everything up to the last complete {...} or [...] and close the open brackets.
+function repairJSON(t) {
+  const stack = []; let inStr = false, esc = false, best = null;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') stack.push('}');
+    else if (ch === '[') stack.push(']');
+    else if (ch === '}' || ch === ']') { stack.pop(); if (stack.length) best = { i: i + 1, close: stack.slice().reverse().join('') }; else return null; }
+  }
+  if (!best) return null;
+  try { return JSON.parse(t.slice(0, best.i) + best.close); } catch { return null; }
+}
 function blobToB64(b) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(b); }); }
 
 const TYPE_GUIDE = `Symbol types (use these exact keys):

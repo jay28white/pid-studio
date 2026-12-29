@@ -1026,7 +1026,7 @@ async function recognise() {
     applyRecognition(j);
     view.sel = null; view.aiReview = null; view.tab = unknowns().length || lowConf().length ? 'symbols' : 'data'; view.layoutMode = 'sketch';
     $('#selLayout').value = 'sketch'; autosave(); refresh({ side: true });
-    toast(`Found ${S.elements.length} items and ${S.lines.length} lines. ${unknowns().length ? unknowns().length + ' need your confirmation.' : 'Now add the data.'}`);
+    toast((j.__partial ? 'Reply was cut off, so part of the sketch may be missing: check it or crop and run again. ' : '') + `Found ${S.elements.length} items and ${S.lines.length} lines. ${unknowns().length ? unknowns().length + ' need your confirmation.' : 'Now add the data.'}`);
   });
 }
 async function aiReview() {
