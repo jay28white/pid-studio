@@ -13,7 +13,7 @@ function mitData() {
 }
 function hydVesselNodes(net) {   // junctions a vessel can be connected to (tees and similar), main path first
   const tied = new Set(); Object.values(net.elems).forEach(o => { if (o.u) { tied.add(o.u); tied.add(o.d); } });
-  const order = []; hydMainPath(net).forEach(id => { const p = net.pipes.find(q => q.id === id); if (p) { order.push(p.s); order.push(p.t); } });
+  const order = []; hydMainPath(net, true).forEach(id => { const p = net.pipes.find(q => q.id === id); if (p) { order.push(p.s); order.push(p.t); } });
   const ok = id => { const nd = net.node[id], e = E(id); return nd && nd.kind === 'free' && nd.pipes.length >= 2 && !tied.has(id) && e && e.type !== 'air_valve' && e.type !== 'scour_valve' && e.type !== 'relief_valve'; };
   const seen = new Set(), res = [];
   [...order, ...Object.keys(net.node)].forEach(id => { if (!seen.has(id) && ok(id)) { seen.add(id); res.push(id); } });

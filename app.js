@@ -269,6 +269,7 @@ function secCard() {
   return `<div class="sec secbox"><h3>Section: ${ls.length} line${ls.length > 1 ? 's' : ''} <span class="hint">${tot ? tot + ' m' : ''}</span></h3>
     <p class="hint">${ls.map(l => esc(l.id)).join(' → ')}<br>Now: ${Object.entries(cnt).map(([m, n]) => `${esc(nice(m))} × ${n}`).join(', ')}</p>
     ${f('material', Object.keys(REF.materials))}${f('pressure_class', ATTRS.pressure_class.choices)}${f('dn', ATTRS.dn.choices)}${f('installation', ATTRS.installation.choices)}
+    <div class="row sp"><button class="btn sm pri" data-act="secHyd" title="The Hydraulics tab shows its profile, tables and findings for this section only (the simulation still solves the whole system)">Show in Hydraulics</button></div>
     <div class="row sp"><button class="btn sm pri" data-act="secApply">Apply to ${ls.length} line${ls.length > 1 ? 's' : ''}</button><button class="btn sm" data-act="secClear">Clear section</button></div>
     <p class="hint">Hydraulics (pipe ID, wave speed, rating) and spool data pick up the new material automatically.</p></div>`;
 }
@@ -1087,6 +1088,8 @@ function bindSide() {
     if (a === 'locate') select(id, true);
     if (a === 'face') { const x = E(id); if (x) { const cyc = ['right', 'down', 'left', 'up']; let v = t.dataset.v; if (v === 'rot90') { const d0 = (x.facing && cyc.includes(x.facing)) ? x.facing : (view.drawing && view.drawing.lay && view.drawing.lay.dir && view.drawing.lay.dir[id] ? (({ '1,0': 'right', '0,1': 'down', '-1,0': 'left', '0,-1': 'up' })[view.drawing.lay.dir[id].join(',')] || 'right') : 'right'); v = cyc[(cyc.indexOf(d0) + 1) % 4]; } if (v === 'auto') delete x.facing; else x.facing = v; touch(); renderDrawing(); renderSide(); } }
     if (a === 'secApply') secApply();
+    if (a === 'secHyd') { S.hydSec = view.sec.slice(); if (HYD) HYD.xsLock = null; touch(); toast(`Hydraulics will show ${S.hydSec.length} line(s): ${S.hydSec.join(' > ')}. Open the Hydraulics tab and press Run.`); renderDrawing(); renderSide(); }
+    if (a === 'hydAll') { delete S.hydSec; touch(); renderDrawing(); renderSide(); if (view.dtab === 'hyd') hydRender(); }
     if (a === 'secClear') secOff();
     if (a === 'copyFrom') copyData(t.dataset.from, [id], false);
     if (a === 'copyFromSel') copyData($('#cpFrom').value, [id], false);

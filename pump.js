@@ -10,7 +10,7 @@ function pmDefault() {
     temp: 25, sg: 1, visc_cst: '', static_lo: 28, static_hi: 34, resid: 0, rough: 1, speed: 100, nInst: 6,
     secs: [{ name: 'Pump station pipework', mat: 'carbon_steel_unlined', dn: 250, pn: 16, len: 40, k: 10 }, { name: 'Rising main', mat: 'PE100', dn: 630, pn: 16, len: 3000, k: 6 }],
     curve: JSON.parse(JSON.stringify(PM_GENERIC[1].curve)),
-    src: 'example', suct: null, pump: { libId: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, note: '' },
+    src: 'example', link: true, suct: null, pump: { libId: 'gen-m', vendor: 'Generic', model: 'Medium, ~50 m / 80 L/s', rpm: 1480, kw: 90, dia: 0, note: '' },
   };
 }
 const PM_VENDORS = ['Grundfos', 'KSB', 'Xylem / Lowara', 'Sulzer', 'Weir Minerals', 'Flowserve', 'Wilo', 'ITT Goulds', 'Ebara', 'Franklin Electric'];
@@ -134,7 +134,7 @@ function pmMain(c, d) {
     const q1 = Math.min(c.xmax, n * c.r * c.fit.Qmax), v = lv[n - 1], col = PM_COL[n - 1], opn = c.ops.lo[n - 1], qr = opn.none ? 0 : Math.min(q1, opn.Q), ptsR = (fn, qa, qb) => { const a = []; for (let i = 0; i <= 70; i++) { const q = qa + (qb - qa) * i / 70; a.push(`${X(q).toFixed(1)},${Y(fn(q)).toFixed(1)}`); } return a; };
     if (qr > 0) o.push(`<polyline points="${ptsR(q => c.curveN(n, q), 0, qr).join(' ')}" fill="none" stroke="${col}" stroke-width="${(1.6 + 1.5 * v).toFixed(2)}" opacity="${(.32 + .68 * v).toFixed(2)}"/>`);
     if (q1 > qr) o.push(`<polyline points="${ptsR(q => c.curveN(n, q), qr, q1).join(' ')}" fill="none" stroke="#a7afbf" stroke-width="1.6" stroke-dasharray="4 4" opacity="${(.3 + .6 * v).toFixed(2)}"/>`);
-    const ex = X(q1), ey = Y(c.curveN(n, q1)); const nr = ex > W - m.r - 60; o.push(`<text x="${nr ? ex - 4 : ex + 4}" y="${Math.min(m.t + ph - 4, ey - 6)}" text-anchor="${nr ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${col}" opacity="${(.45 + .55 * v).toFixed(2)}">${n} pump${n > 1 ? 's' : ''}</text>`);
+    const ex = X(q1), ey = Y(c.curveN(n, q1)); const nr = ex > W - m.r - 60; o.push(`<text x="${nr ? ex - 4 : ex + 4}" y="${Math.min(m.t + ph - 4, ey - 6)}" text-anchor="${nr ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${col}" opacity="${(.45 + .55 * v).toFixed(2)}">${esc(pmTagN(n))}</text>`);
   }
   // duty point of each pump count: only the one now running is coloured; earlier ones turn grey once the flow has moved past them
   const cur = c.ops.lo, an0 = PM.anim, now = an0 ? (an0.u < PM_T0 ? an0.a : an0.b) : Math.min(PM.n, c.N);
@@ -146,7 +146,7 @@ function pmMain(c, d) {
   // current / moving duty point
   const an = PM.anim; let Q, Hn, lab;
   if (an) { const A = cur[an.a - 1], B = cur[an.b - 1], e = pmMove(an); Q = A.Q + (B.Q - A.Q) * e; Hn = c.hsys(Q, c.Hlo).h; lab = an.u < PM_T0 ? `${an.a} pump${an.a > 1 ? 's' : ''} running` : `${(an.a + (an.b - an.a) * e).toFixed(1)} pumps`; }
-  else { const p = cur[Math.min(PM.n, c.N) - 1]; Q = p.Q; Hn = p.H; lab = `${PM.n} pump${PM.n > 1 ? 's' : ''}`; }
+  else { const p = cur[Math.min(PM.n, c.N) - 1]; Q = p.Q; Hn = p.H; lab = pmTagN(PM.n); }
   if (Q > 0) { const cx = X(Q), cy = Y(Hn), bx = Math.min(W - m.r - 150, Math.max(m.l + 4, cx + 14)), by = Math.max(m.t + 6, cy - 46);
     o.push(`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${m.t + ph}" stroke="#14213d" stroke-dasharray="3 3"/><line x1="${cx}" y1="${cy}" x2="${m.l}" y2="${cy}" stroke="#14213d" stroke-dasharray="3 3"/><circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="#14213d" stroke-width="2.4"/><circle cx="${cx}" cy="${cy}" r="3.4" fill="#14213d"/>`);
     o.push(`<rect x="${bx}" y="${by}" width="150" height="38" rx="6" fill="#fff" stroke="#14213d" opacity=".95"/><text x="${bx + 8}" y="${by + 15}" font-size="11.5" font-weight="700" fill="#14213d">${lab}</text><text x="${bx + 8}" y="${by + 30}" font-size="11" fill="#14213d">${fr(Q, 1)} ${fL()}  at  ${Hn.toFixed(1)} m</text>`); }
@@ -297,17 +297,18 @@ async function pmAskAI(c, d) {
 /* ---------------- pane ---------------- */
 function pumpRender() {
   const el = $('#pumpPane'); if (!el) return; cancelAnimationFrame(PM.raf); PM.playing = false; PM.anim = null;
-  const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); const drawn = pmDrawn(); d.nInst = drawn; let c; try { c = pmCalc(d); } catch (e) { console.error(e); el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c; PM.n = Math.max(1, Math.min(c.N, PM.n));
+  const d = pmData(); if (!d.suct) d.suct = pmSuctDefault(); pmAuto(d); const drawn = pmDrawn(); d.nInst = drawn; let c; try { c = pmCalc(d); } catch (e) { console.error(e); el.innerHTML = `<div class="banner err">Could not calculate: ${esc(e.message)}</div>`; return; } PM.calc = c; PM.n = Math.max(1, Math.min(c.N, PM.n));
   const I = (k, v, w = 80, t = 'number', extra = '') => `<input class="in" type="${t}" step="any" style="width:${w}px" data-pm="${k}" value="${esc(v ?? '')}" ${extra}>`, mats = Object.keys(MATH);
   const secRows = d.secs.map((s, i) => `<tr><td><input class="in" style="width:150px" data-pms="${i}.name" value="${esc(s.name || '')}"></td><td><select class="in" style="width:auto" data-pms="${i}.mat">${mats.map(m => `<option ${m === s.mat ? 'selected' : ''}>${m}</option>`).join('')}</select></td><td>${I(`s${i}.dn`, s.dn, 64).replace('data-pm=', 'data-pms=').replace(`s${i}.dn`, `${i}.dn`)}</td><td>${I(`s${i}.pn`, s.pn, 56).replace('data-pm=', 'data-pms=').replace(`s${i}.pn`, `${i}.pn`)}</td><td>${I(`s${i}.len`, s.len, 80).replace('data-pm=', 'data-pms=').replace(`s${i}.len`, `${i}.len`)}</td><td>${I(`s${i}.k`, s.k, 64).replace('data-pm=', 'data-pms=').replace(`s${i}.k`, `${i}.k`)}</td><td class="n">${c.secs[i] ? (c.secs[i].D * 1000).toFixed(0) : '-'}</td><td><button class="btn sm" style="width:auto" data-pma="delsec" data-i="${i}">x</button></td></tr>`).join('');
   const curRows = d.curve.map((r, i) => `<tr><td>${I(`c${i}.0`, fe(r[0]), 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.0`, `${i}.0`)}</td><td>${I(`c${i}.1`, r[1], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.1`, `${i}.1`)}</td><td>${I(`c${i}.2`, r[2], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.2`, `${i}.2`)}</td><td>${I(`c${i}.3`, r[3], 70).replace('data-pm=', 'data-pmc=').replace(`c${i}.3`, `${i}.3`)}</td><td><button class="btn sm" style="width:auto" data-pma="delpt" data-i="${i}">x</button></td></tr>`).join('');
   el.innerHTML = `<div class="pmpane">
     <div class="sec"><h3>Pump selection / performance <span class="hint">identical pumps in parallel, 1 to 6</span></h3>
+    ${pmGroupHTML(d)}
     ${pmFlowCheckHTML(c, d)}
     <p class="muted small">System curve = static head + pipe friction (Darcy-Weisbach, Colebrook-White, viscosity from the fluid temperature) + fittings. Pump curves are fitted to the table below and combined in parallel (same head, flows add). Draft values: enter the supplier's curve and your real pipework.</p>
     <div class="pmgrid">
       <fieldset class="inl"><legend>Fluid</legend><div class="small">${esc(sysFluidInfo().preset.name || "")}, ${sysFluidInfo().T} &deg;C, ${Math.round(sysFluidInfo().sg * 1000)} kg/m&sup3;, viscosity ${(num(sysData().nu_mm2s) ?? sysNuCalc(sysFluidInfo().T, sysFluidInfo().sg)).toFixed(3)} mm&sup2;/s <span class="hint">from the System information tab</span></div></fieldset>
-      <fieldset class="inl"><legend>Static head and pumps</legend><div class="hform" style="flex-wrap:wrap;gap:8px"><label>Static head, low (m) ${I('static_lo', d.static_lo, 70)}</label><label>Static head, high (m) ${I('static_hi', d.static_hi, 70)}</label><label>Residual head at delivery (m) ${I('resid', d.resid, 70)}</label><label>Pipe roughness factor ${I('rough', d.rough, 60)}</label><label>Pump speed (%) ${I('speed', d.speed, 60)}</label><label>Pumps installed <select class="in" style="width:auto" data-pm="nInst" title="Follows the pumps drawn on the P&amp;ID. Draw more pumps there to add them.">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === d.nInst ? 'selected' : ''} ${n > drawn ? 'disabled style="color:#8a93a6"' : ''}>${n}</option>`).join('')}</select></label><span class="muted small">${drawn} pump${drawn > 1 ? 's' : ''} drawn on the P&amp;ID; more are added here when you draw them.</span></div><div class="hform" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="chk"><input type="checkbox" data-pmlink ${d.link ? 'checked' : ''}> <b>Link to the Hydraulics tab</b>: the pump curve below, the speed and the number of pumps running feed the steady-state results (${S.elements.filter(e => e.type === 'pump').length} pump(s) in the P&amp;ID)</label><button class="btn sm" style="width:auto" data-pma="push">Apply to the P&amp;ID pumps now</button></div><div class="muted small">Different low / high static heads (tank levels) draw a band of system curves. Roughness factor 1 = design roughness; use about 2 for aged pipe.</div></fieldset>
+      <fieldset class="inl"><legend>Static head and pumps</legend><div class="hform" style="flex-wrap:wrap;gap:8px"><label>Static head, low (m) ${I('static_lo', d.static_lo, 70)}</label><label>Static head, high (m) ${I('static_hi', d.static_hi, 70)}</label><label>Residual head at delivery (m) ${I('resid', d.resid, 70)}</label><label>Pipe roughness factor ${I('rough', d.rough, 60)}</label><label>Pump speed (%) ${I('speed', d.speed, 60)}</label><label>Pumps installed <select class="in" style="width:auto" data-pm="nInst" title="Follows the pumps drawn on the P&amp;ID. Draw more pumps there to add them.">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === d.nInst ? 'selected' : ''} ${n > drawn ? 'disabled style="color:#8a93a6"' : ''}>${n}</option>`).join('')}</select></label><span class="muted small">${drawn} pump${drawn > 1 ? 's' : ''} drawn on the P&amp;ID; more are added here when you draw them.</span></div><div class="hform" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="chk"><input type="checkbox" data-pmlink ${d.link !== false ? 'checked' : ''}> <b>Linked (automatic)</b>: this tab follows System information and the P&amp;ID (pipework, levels, pumps), and sends the pump curve, speed and pumps running to the Hydraulics tab. Untick to type everything by hand.</label><button class="btn sm" style="width:auto" data-pma="push">Apply to the P&amp;ID pumps now</button></div><div class="muted small">Different low / high static heads (tank levels) draw a band of system curves. Roughness factor 1 = design roughness; use about 2 for aged pipe.</div></fieldset>
     </div>
     <div class="pmgrid">
       <div><b class="small">Pipework in series</b><div class="tw"><table class="t"><thead><tr><th>Section</th><th>Material</th><th>DN</th><th>PN</th><th>Length (m)</th><th>Fittings K</th><th>ID (mm)</th><th></th></tr></thead><tbody>${secRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addsec">Add section</button> <button class="btn sm" style="width:auto" data-pma="model" title="Fill the pipework, static head, fluid and pump curve from the P&amp;ID model">Take from the P&amp;ID model</button> <button class="btn sm" style="width:auto" data-pma="reset">Reset example</button><div style="margin-top:12px"><div class="small" style="margin-bottom:4px"><b>Pump station</b> <span class="muted">built from the P&amp;ID: every item in the order and size drawn. Drag to turn through 360 degrees, wheel to zoom. The pumps selected below spin and the check valves open.</span></div><div id="pm3d"></div><div id="pm3dLeg"></div></div></div>
@@ -345,15 +346,16 @@ function pmSpecHTML(d) {
 }
 function pumpBind(c, root) {
   const el = $(root || '#pumpPane'), d = pmData();
-  const commit = () => { touch(); if (d.link) pmPush(true); };
+  const commit = () => { touch(); if (d.link !== false) pmPush(true); };
   el.onchange = ev => { const t = ev.target;
     if (t.dataset.pm) { const k = t.dataset.pm; d[k] = (k === 'nInst') ? +t.value : (k === 'visc_cst' ? t.value : (t.value === '' ? '' : +t.value)); if (k === 'nInst') PM.n = Math.min(PM.n, d.nInst); commit(); }
-    else if (t.dataset.pmlink !== undefined) { d.link = t.checked; if (d.link) pmPush(); touch(); }
+    else if (t.dataset.pmlink !== undefined) { d.link = t.checked; if (d.link) { d._sig = null; pmFromModel(true); pmPush(true); } touch(); pumpRender(); }
+    else if (t.dataset.pmgroup !== undefined) { d.group = t.value; PM.n = 1; d._sig = null; pmFromModel(true); touch(); pumpRender(); }
     else if (t.dataset.pmu) { const k = t.dataset.pmu; d.suct[k] = (t.value === '' ? '' : (k === 'dutyQ' ? +(+fin(t.value)).toFixed(6) : +t.value)); commit(); }
     else if (t.dataset.pmus) { const [i, k] = t.dataset.pmus.split('.'); d.suct.secs[+i][k] = (k === 'name' || k === 'mat' || k === 'carries') ? t.value : +t.value; commit(); }
     else if (t.dataset.pms) { const [i, k] = t.dataset.pms.split('.'); d.secs[+i][k] = (k === 'name' || k === 'mat') ? t.value : +t.value; commit(); }
-    else if (t.dataset.pmc) { const [i, k] = t.dataset.pmc.split('.'); d.curve[+i][+k] = t.value === '' ? '' : (k === '0' ? +(+fin(t.value)).toFixed(6) : +t.value); if (d.pump) d.pump.libId = ''; commit(); }
-    else if (t.dataset.pml === 'sel') { const x = PM_GENERIC.concat(pmLib()).find(y => y.id === t.value); if (x) { d.curve = JSON.parse(JSON.stringify(x.curve)); d.pump = { libId: x.id, vendor: x.vendor, model: x.model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note || '' }; d.speed = 100; d.src = 'library'; commit(); } }
+    else if (t.dataset.pmc) { const [i, k] = t.dataset.pmc.split('.'); d.curve[+i][+k] = t.value === '' ? '' : (k === '0' ? +(+fin(t.value)).toFixed(6) : +t.value); if (d.pump) d.pump.libId = ''; d.src = 'vendor'; commit(); }
+    else if (t.dataset.pml === 'sel') { const x = PM_GENERIC.concat(pmLib()).find(y => y.id === t.value); if (x) { d.src = 'vendor'; d.curve = JSON.parse(JSON.stringify(x.curve)); d.pump = { libId: x.id, vendor: x.vendor, model: x.model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note || '' }; d.speed = 100; d.src = 'library'; commit(); } }
     else if (t.id === 'pmeF' && t.files[0]) { const fr = new FileReader(); fr.onload = () => { $('#pmeT').value = fr.result; toast('File read. Check the flow and head units, then press Use and save.'); }; fr.readAsText(t.files[0]); }
     else if (t.dataset.pma === 'mode') PM.mode = t.value; };
   el.oninput = ev => { if (ev.target.dataset.pma === 'seek') { PM.n = +ev.target.value; pmRedraw(); } };
@@ -366,11 +368,11 @@ function pumpBind(c, root) {
     else if (a === 'addpt') { const l = d.curve[d.curve.length - 1] || [0, 0, 0]; d.curve.push([+(l[0] + 20).toFixed(0), Math.max(0, l[1] - 10), Math.max(0, l[2] - 10), l[3] ? +(l[3] * 1.2).toFixed(1) : '']); commit(); }
     else if (a === 'delpt') { d.curve.splice(i, 1); commit(); }
     else if (a === 'reset') { S.pumpSel = pmDefault(); PM.n = 1; commit(); }
-    else if (a === 'model') { pmFromModel(); commit(); }
+    else if (a === 'model') { d._sig = null; if (d.src === 'vendor') d.src = 'model'; pmFromModel(); commit(); }
     else if (a === 'libsave') { const v = id => ($('#' + id) || {}).value || '', vendor = v('pmeV').trim(), model = v('pmeM').trim(); if (!vendor || !model) return toast('Enter the vendor and the pump model.');
       const rows = v('pmeT').trim() ? pmParseCurve(v('pmeT'), v('pmeFU'), v('pmeHU')) : d.curve.map(r => [num(r[0]), num(r[1]), num(r[2]) || 0, num(r[3]) || 0]).filter(r => r[0] !== null && r[1] !== null);
       if (rows.length < 3) return toast('Need at least 3 flow / head points.'); const id = 'v-' + (vendor + '-' + model).toLowerCase().replace(/[^a-z0-9]+/g, '-'), x = { id, vendor, model, rpm: num(v('pmeR')) || 0, kw: num(v('pmeK')) || 0, dia: num(v('pmeD')) || 0, note: v('pmeN'), curve: rows };
-      const L = pmLib(), k = L.findIndex(y => y.id === id); if (k >= 0) L[k] = x; else L.push(x); pmLibSave(); d.curve = JSON.parse(JSON.stringify(rows)); d.pump = { libId: id, vendor, model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note }; d.speed = 100; d.src = 'vendor'; commit(); toast(`Saved ${vendor} ${model} (${rows.length} points) and selected it.`); }
+      const L = pmLib(), k = L.findIndex(y => y.id === id); if (k >= 0) L[k] = x; else L.push(x); pmLibSave(); d.src = 'vendor'; d.curve = JSON.parse(JSON.stringify(rows)); d.pump = { libId: id, vendor, model, rpm: x.rpm, kw: x.kw, dia: x.dia, note: x.note }; d.speed = 100; d.src = 'vendor'; commit(); toast(`Saved ${vendor} ${model} (${rows.length} points) and selected it.`); }
     else if (a === 'libdel') { const id = d.pump && d.pump.libId, L = pmLib(), k = L.findIndex(y => y.id === id); if (k < 0) return toast('Select a saved vendor pump first (generic shapes cannot be deleted).'); L.splice(k, 1); pmLibSave(); d.pump = { libId: '', vendor: '', model: '', rpm: 0, kw: 0, dia: 0, note: '' }; commit(); }
     else if (a === 'push') { pmPush(); }
     else if (a === 'minus') { PM.n = Math.max(1, PM.n - 1); pmRedraw(); pmSync(); }
@@ -385,7 +387,7 @@ function pumpBind(c, root) {
     if (c.band) rows.push(`<tr><td style="color:#c62828">System (high static)</td><td class="n">${c.hsys(Q, c.Hhi).h.toFixed(1)} m</td></tr>`);
     for (let n = 1; n <= c.N; n++) { if (lv[n - 1] < .02 || Q > n * c.r * c.fit.Qmax) continue; const h = c.curveN(n, Q); o.push(`<circle cx="${x}" cy="${pmY(c, h)}" r="3.8" fill="${PM_COL[n - 1]}" stroke="#fff" stroke-width="1.2" opacity="${lv[n - 1] > .5 ? 1 : .5}"/>`); rows.push(`<tr style="opacity:${lv[n - 1] > .5 ? 1 : .55}"><td style="color:${PM_COL[n - 1]}">${n} pump${n > 1 ? 's' : ''}</td><td class="n">${h.toFixed(1)} m${c.fit.hasEff ? ` &middot; ${c.eta(Q / n).toFixed(0)}% eff` : ''}</td></tr>`); }
     let near = null, nd = 18 * sx; c.ops.lo.forEach(p => { if (p.none) return; const dd = Math.hypot(pmX(c, p.Q) - x, pmY(c, p.H) - y); if (dd < nd) { nd = dd; near = p; } });
-    let head = `<b>Flow ${fq(Q, 1)}</b>`; if (near) { head += `<div class="pmnear"><b>${near.n} pump${near.n > 1 ? 's' : ''} duty point</b><br>${fq(near.Q, 1)} at ${near.H.toFixed(1)} m<br>${fq(near.qp, 1)} per pump, ${near.eta.toFixed(0)}% eff, ${near.P.toFixed(0)} kW each<br>${near.pct ? near.pct.toFixed(0) + '% of BEP flow<br>' : ''}${esc(near.status)}</div>`; o.push(`<circle cx="${pmX(c, near.Q)}" cy="${pmY(c, near.H)}" r="10" fill="none" stroke="#14213d" stroke-width="2"/>`); }
+    let head = `<b>Flow ${fq(Q, 1)}</b>`; if (near) { head += `<div class="pmnear"><b>${esc(pmTagN(near.n))} duty point</b><br>${fq(near.Q, 1)} at ${near.H.toFixed(1)} m<br>${fq(near.qp, 1)} per pump, ${near.eta.toFixed(0)}% eff, ${near.P.toFixed(0)} kW each<br>${near.pct ? near.pct.toFixed(0) + '% of BEP flow<br>' : ''}${esc(near.status)}</div>`; o.push(`<circle cx="${pmX(c, near.Q)}" cy="${pmY(c, near.H)}" r="10" fill="none" stroke="#14213d" stroke-width="2"/>`); }
     over.innerHTML = o.join(''); tip.innerHTML = head + `<table>${rows.join('')}</table>`; tip.hidden = false; const tw = tip.offsetWidth, left = (ev.clientX - r.left) + 16 + tw > r.width ? (ev.clientX - r.left) - tw - 16 : (ev.clientX - r.left) + 16; tip.style.left = left + 'px'; tip.style.top = Math.max(0, Math.min(r.height - tip.offsetHeight, (ev.clientY - r.top) - 20)) + 'px'; };
   if (wrap) wrap.onmouseleave = () => { over.innerHTML = ''; tip.hidden = true; };
 }
@@ -407,7 +409,7 @@ function pmPlay(c) {
   PM.raf = requestAnimationFrame(tick);
 }
 function pmPush(quiet) {   // pump tab -> P&ID pumps (so the Hydraulics steady state follows these inputs)
-  const d = pmData(), pumps = S.elements.filter(e => e.type === 'pump'); if (!pumps.length) { if (!quiet) toast('No pump in the P&ID model.'); return; }
+  const d = pmData(), pumps = pmGroupPumps(d); if (!pumps.length) { if (!quiet) toast('No pump in the P&ID model.'); return; }
   let f; try { f = pmFit(d); } catch (e) { return; } if (!f.rows.length) return;
   const pu = d.pump || {}, n = Math.max(1, Math.min(+d.nInst || pumps.length, pumps.length)); let q = f.bep.q > 0 ? f.bep.q : f.Qmax * .75;
   try { const c0 = pmCalc(d), op = c0.ops.lo[n - 1]; if (op && !op.none && op.qp > 0) q = op.qp; } catch (e) { /* keep the BEP flow */ }   // the P&ID pumps take the flow the pump meets on the system curve, so both tabs agree
@@ -415,24 +417,28 @@ function pmPush(quiet) {   // pump tab -> P&ID pumps (so the Hydraulics steady s
   touch(); try { if (HYD.last) { hydDo(HYD.p.scenario); } } catch (e) { /* results stay flagged out of date */ }
   if (!quiet) toast(`Pump data, ${d.speed || 100}% speed and ${n} running pump(s) applied to the P&ID pumps; the Hydraulics results were refreshed.`);
 }
-function pmFromModel() {
-  const d = pmData(); let net; try { net = hydBuild(); } catch (e) { toast('Could not read the model: ' + e.message); return; }
-  const path = hydMainPath(net); if (!path.length) { toast('No main path from a source to a destination in the model yet.'); return; }
+function pmFromModel(quiet) {
+  const d = pmData(); let net; try { net = hydBuild(); } catch (e) { if (!quiet) toast('Could not read the model: ' + e.message); return; }
+  const grp = pmGroup(d), gp = grp ? grp.pumps : S.elements.filter(e => e.type === 'pump'); d.group = grp ? grp.key : '';
+  const path = grp && grp.route ? grp.route.lines.map(l => l.id) : hydMainPath(net, true); if (!path.length) { if (!quiet) toast('No path from the pumps to a destination in the model yet.'); return; }
   const secs = []; let Ks = 0; path.forEach(id => { const l = S.lines.find(x => x.id === id), to = net.elems && net.elems[l.to]; secs.push({ name: l.id, mat: lget(l, 'material') || 'PE100', dn: num(lget(l, 'dn')) || 100, pn: num(lget(l, 'pressure_class')) || 16, len: num(lget(l, 'length_m')) || 10, k: 0 }); const from = net.elems && net.elems[l.from]; const k = (from && from.K) || 0; if (k) secs[secs.length - 1].k += k; if (!from && E(l.from) && E(l.from).type === 'tee') secs[secs.length - 1].k += .3; });
   const lastL = S.lines.find(x => x.id === path[path.length - 1]); const lastEl = net.elems && net.elems[lastL.to]; if (lastEl && lastEl.K) secs[secs.length - 1].k += lastEl.K;
   // merge consecutive sections with the same material and DN
   const merged = []; secs.forEach(s => { const p = merged[merged.length - 1]; if (p && p.mat === s.mat && p.dn === s.dn && p.pn === s.pn) { p.len += s.len; p.k += s.k; p.name = p.name.split('..')[0] + '..' + s.name; } else merged.push({ ...s }); });
   merged.forEach(s => { s.len = +s.len.toFixed(1); s.k = +s.k.toFixed(2); }); d.secs = merged;
   const fp = fluidProps(S.lines.find(x => x.id === path[0])); d.temp = fp.T; d.sg = fp.sg; d.visc_cst = '';
-  try { const f = E(S.lines.find(x => x.id === path[0]).from), t = E(lastL.to); if (f && t && f.type === 'tank' && t.type === 'tank') { const a = tankGeom(f, 'src'), b = tankGeom(t, 'dst'); d.static_lo = +((b.base + b.minL) - (a.base + a.maxL)).toFixed(1); d.static_hi = +((b.base + b.maxL) - (a.base + a.minL)).toFixed(1); if (d.static_lo > d.static_hi) [d.static_lo, d.static_hi] = [d.static_hi, d.static_lo]; } } catch (e) { /* keep */ }
-  let desg = null; try { if (num(sysData().flow_ls) > 0) { desg = hydDesign(); if (desg.err) { toast(desg.err); desg = null; } else hydApplyDesign(desg); } } catch (e) { desg = null; }   // design flow from System information sets the pump duty
-  const pe = S.elements.find(e => e.type === 'pump');
-  if (pe) { const Qd = num(pe.duty_flow_ls) || 25, Hd = num(pe.duty_head_m) || 50, Hs = num(pe.shutoff_head_m) ?? 1.25 * Hd, eta = num(pe.efficiency_pct) ?? 75, kp = (Hs - Hd) / (Qd * Qd), fx = [0, .25, .5, .75, 1, 1.25, 1.5], ef = [0, .55, .8, .95, 1, .93, .78];
+  try { const sinkE = lastEl ? E(lastL.to) : null, b = sinkE && sinkE.type === 'tank' ? tankGeom(sinkE, 'dst') : null, hs0 = lgSuct(net, gp[0]); let sLo = hs0, sHi = hs0;
+    const up = (id, dd) => { if (dd > 8) return null; for (const l of ins(id)) { const e = E(l.from); if (!e) continue; if (e.type === 'tank') return e; const r = up(e.id, dd + 1); if (r) return r; } return null; }, srcT = up(gp[0].id, 0); if (srcT) { const a = tankGeom(srcT, 'src'); sLo = a.base + a.minL; sHi = a.base + a.maxL; }
+    const dst = b ? [b.base + b.minL, b.base + b.maxL] : [num(elevOf(sinkE)) ?? 0, num(elevOf(sinkE)) ?? 0];
+    d.static_lo = +(dst[0] - sHi).toFixed(1); d.static_hi = +(dst[1] - sLo).toFixed(1); if (d.static_lo > d.static_hi) [d.static_lo, d.static_hi] = [d.static_hi, d.static_lo]; } catch (e) { /* keep */ }
+  let desg = null; try { if (num(sysData().flow_ls) > 0) { desg = hydDesign(); if (desg.err) { if (!quiet) toast(desg.err); desg = null; } else hydApplyDesign(desg); } } catch (e) { desg = null; }   // design flow from System information sets the pump duty
+  const pe = gp[0];
+  if (pe && d.src !== 'vendor') { const Qd = num(pe.duty_flow_ls) || 25, Hd = num(pe.duty_head_m) || 50, Hs = num(pe.shutoff_head_m) ?? 1.25 * Hd, eta = num(pe.efficiency_pct) ?? 75, kp = (Hs - Hd) / (Qd * Qd), fx = [0, .25, .5, .75, 1, 1.25, 1.5], ef = [0, .55, .8, .95, 1, .93, .78];
     d.curve = fx.map((f, i) => [+(Qd * f).toFixed(1), +Math.max(0, Hs - kp * Qd * Qd * f * f).toFixed(1), +(eta * ef[i]).toFixed(0)]); }
-  try { const u = d.suct || (d.suct = pmSuctDefault()), pe2 = S.elements.find(e => e.type === 'pump'), f0 = E(S.lines.find(x => x.id === path[0]).from); if (f0 && f0.type === 'tank') { const a = tankGeom(f0, 'src'); u.lvl_lo = +(a.base + a.minL).toFixed(2); u.lvl_hi = +(a.base + a.maxL).toFixed(2); } if (pe2 && num(elevOf(pe2)) !== null) u.pump_rl = +num(elevOf(pe2)).toFixed(2); } catch (e) { /* keep suction defaults */ }
-  try { const ps = S.elements.filter(e => e.type === 'pump'); if (ps.length) { d.nInst = Math.max(1, Math.min(6, ps.filter(e => !HYD.p.off[e.id]).length || ps.length)); d.speed = num(ps[0].speed_pct) || 100; } } catch (e) { /* keep */ }
+  try { const u = d.suct || (d.suct = pmSuctDefault()), pe2 = gp[0], f0 = E(S.lines.find(x => x.id === path[0]).from); if (f0 && f0.type === 'tank') { const a = tankGeom(f0, 'src'); u.lvl_lo = +(a.base + a.minL).toFixed(2); u.lvl_hi = +(a.base + a.maxL).toFixed(2); } if (pe2 && num(elevOf(pe2)) !== null) u.pump_rl = +num(elevOf(pe2)).toFixed(2); } catch (e) { /* keep suction defaults */ }
+  try { const ps = gp; if (ps.length) { d.nInst = Math.max(1, Math.min(6, ps.length)); d.speed = num(ps[0].speed_pct) || 100; PM.n = Math.max(1, Math.min(d.nInst, ps.filter(e => !HYD.p.off[e.id]).length || ps.length)); } } catch (e) { /* keep */ }
   if (desg) { try { d.resid = 0; const Qd = num(sysData().flow_ls), c0 = pmCalc(d); d.static_lo = d.static_hi = +(desg.Hreq - c0.hsys(Qd, 0).h).toFixed(2); } catch (e) { /* keep */ } }   // system curve passes through the hydraulic duty point (back pressure included)
-  d.src = 'model'; toast('Filled from the P&ID model. Check the static head, K values and replace the pump curve with the supplier\'s.');
+  if (d.src !== 'vendor') d.src = 'model'; if (!quiet) toast('Filled from the P&ID model. Check the static head, K values and replace the pump curve with the supplier\'s.');
 }
 function pmExport(c) {
   const wb = XLSX.utils.book_new(), add = (n, rows) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = rows[0].map(() => ({ wch: 16 })); XLSX.utils.book_append_sheet(wb, ws, n); };
@@ -443,13 +449,27 @@ function pmExport(c) {
   saveFile(`${S.project.drawing_no}_pump_curves.xlsx`, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
 }
 
+function pmSig() { try { return JSON.stringify([S.elements, S.lines, sysData().flow_ls, S.defaults]); } catch (e) { return ''; } }
+function pmAuto(d) {   // linked: the tab follows the P&ID and System information whenever they change
+  if (d.link === false) return; const sg = pmSig(); if (d._sig === sg) return;
+  try { pmFromModel(true); } catch (e) { console.error(e); } d._sig = pmSig();
+}
+function pmGroupHTML(d) {
+  const gs = pmGroups(), g = pmGroup(d); if (!g) return '<div class="banner err">There is no pump in the P&amp;ID yet.</div>';
+  const others = gs.filter(x => x !== g), f1 = v => (v === null || v === undefined || v === '' ? '?' : (+v).toFixed(1));
+  const rows = g.pumps.map(e => `<tr><td><b>${esc(e.id)}</b></td><td>${esc([e.subtype, e.pump_type].filter(Boolean).join(' / ') || 'pump')}</td><td class="n">${f1(num(e.duty_flow_ls))}</td><td class="n">${f1(num(e.duty_head_m))}</td><td class="n">${f1(num(e.shutoff_head_m))}</td><td class="n">${f1(num(e.speed_pct))}</td><td>${HYD.p.off[e.id] ? 'standby' : 'running'}</td></tr>`).join('');
+  return `<div class="sec secbox" style="margin:6px 0"><h3>Pumps and pipework from the P&amp;ID <span class="hint">${d.link !== false ? 'linked: updates when the P&amp;ID or System information changes' : 'not linked: values are typed by hand'}</span></h3>
+    ${gs.length > 1 ? `<label class="small">Pump group (pumps that deliver to the same destination share one system curve) <select class="in" style="width:auto" data-pmgroup>${gs.map(x => `<option value="${esc(x.key)}" ${x === g ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>` : ''}
+    <div class="tw"><table class="t"><thead><tr><th>Pump</th><th>Type</th><th>Duty flow (L/s)</th><th>Duty head (m)</th><th>Shut-off head (m)</th><th>Speed %</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="muted small">Pipework: ${g.route ? esc(g.route.lines.map(l => l.id).join(' > ')) + ' to ' + esc(g.route.sink.id) : 'no route found yet'}. Curve: ${d.src === 'vendor' ? 'the supplier / library curve chosen below, sent to these P&amp;ID pumps' : 'built from the P&amp;ID pump data (shut-off head, duty flow and head); choose a real pump below to replace it'}. The pumps are treated as identical, in parallel. ${others.length ? 'Not in this group: ' + others.map(x => esc(x.label)).join('; ') + ' (see the group selector).' : ''}</p></div>`;
+}
 function pmFlowCheckHTML(c, d) {   // the design flow, this tab's operating flow and the Hydraulics steady flow must agree
-  const Qd = num(sysData().flow_ls), pumps = S.elements.filter(e => e.type === 'pump'), nRun = pumps.filter(e => !HYD.p.off[e.id]).length || pumps.length || 1;
-  const op = c.ops.lo[Math.max(0, Math.min(c.N, nRun) - 1)], Qp = op && !op.none ? op.Q : 0;
-  let Qh = null; try { const st = HYD.last && HYD.last.steady; if (st) Qh = st.elems.filter(e => e.el.run).reduce((a, e) => a + Math.max(0, e.Q), 0); } catch (e) { Qh = null; }
+  const Qd = num(sysData().flow_ls), pumps = pmGroupPumps(d), nRun = pumps.filter(e => !HYD.p.off[e.id]).length || pumps.length || 1;
+  const op = c.ops.lo[Math.max(0, Math.min(c.N, nRun) - 1)], Qp = op && !op.none ? op.Q : 0, gset = new Set(pumps.map(e => e.id));
+  let Qh = null; try { const st = HYD.last && HYD.last.steady; if (st) Qh = st.elems.filter(e => e.el.run && gset.has(e.id)).reduce((a, e) => a + Math.max(0, e.Q), 0); } catch (e) { Qh = null; }
   const ok = (a, b) => a > 0 && b > 0 && Math.abs(a - b) / b < .03, rows = [['Design flow (System information)', Qd > 0 ? fr(Qd, 1) : 'not set'], [`This tab: ${nRun} pump(s) on the system curve`, fr(Qp, 1)], ['Hydraulics tab, steady state', Qh === null ? 'run it' : fr(Qh, 1)]];
   const good = (!(Qd > 0) || ok(Qp, Qd)) && (Qh === null || ok(Qp, Qh));
-  return `<div class="banner ${good ? 'ok' : 'err'}" style="margin:6px 0"><b>Flow check (${fL()}):</b> ${rows.map(r => `${esc(r[0])}: <b>${esc(r[1])}</b>`).join(' &nbsp;|&nbsp; ')} ${good ? '&nbsp; The tabs agree.' : '<br>These differ. Press <b>Fill from the P&amp;ID model</b>: it takes the design flow, sets the pump duty to meet it, and fits the system curve through that point so this tab and Hydraulics give the same flow. Then press "Apply to the P&amp;ID pumps".'}</div>`;
+  return `<div class="banner ${good ? 'ok' : 'err'}" style="margin:6px 0"><b>Flow check (${fL()}):</b> ${rows.map(r => `${esc(r[0])}: <b>${esc(r[1])}</b>`).join(' &nbsp;|&nbsp; ')} ${good ? '&nbsp; The tabs agree.' : '<br>These differ. This tab follows the P&amp;ID and System information automatically, so the gap means the pump curve does not meet the design flow on the system curve (or the Hydraulics tab has not been run since the last change). <button class="btn sm" style="width:auto" data-pma="model">Re-fill from the P&amp;ID now</button> then press Run on the Hydraulics tab.'}</div>`;
 }
 
 function pmP3Init(c) {
@@ -462,5 +482,28 @@ function pmP3Upd(c) {
   PM.p3.update({ n, N: c.N, qp: op.qp, qb: c.fit.bep && c.fit.bep.q > 0 ? c.fit.bep.q * c.r : op.qp, head: op.H, eta: op.eta, kw: op.P, speed: num(pmData().speed) || 100, Qt: op.Q, none: !!op.none, txt: op.none ? '' : `${fq(op.qp, 1)} per pump | ${fq(op.Q, 1)} total | ${op.H.toFixed(1)} m head | ${op.eta.toFixed(0)}% efficiency | ${op.P.toFixed(0)} kW each` });
 }
 
-function pmDrawn() { try { return Math.max(1, Math.min(6, S.elements.filter(e => e.type === 'pump').length)); } catch (e) { return 1; } }
-function pmSelLabel(k) { if (k === 1) return '1 pump'; const a = []; for (let i = 1; i < k; i++) a.push(i); return a.join(', ') + ' & ' + k + ' pumps'; }
+/* ---- pump groups read from the P&ID: pumps that deliver to the same destination share one system curve ---- */
+const PMGC = { sig: '', groups: [] };
+function pmGroups() {
+  const sig = JSON.stringify([S.elements.map(e => e.id + e.type), S.lines.map(l => l.id + l.from + l.to)]);
+  if (PMGC.sig === sig) return PMGC.groups;
+  const pumps = S.elements.filter(e => e.type === 'pump'); let groups = [];
+  try {
+    const net = hydBuild(), rts = lgRoutes(net), per = new Map(); pumps.forEach(p => per.set(p.id, []));
+    rts.forEach(r => r.pumps.forEach(p => { if (per.has(p.id)) per.get(p.id).push(r); }));
+    const cnt = new Map(); rts.forEach(r => { if (lgIsStore(r.sink)) cnt.set(r.sink.id, (cnt.get(r.sink.id) || 0) + r.pumps.length); });
+    const duty = (typeof lgAns === 'function' && lgAns('duty', '')) || [...cnt.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const m = new Map();
+    pumps.forEach(p => { const rs = per.get(p.id) || []; if (!rs.length) return; const rd = rs.filter(r => r.sink.id === duty).sort((a, b) => a.lines.length - b.lines.length)[0] || rs.filter(r => lgIsStore(r.sink)).sort((a, b) => a.lines.length - b.lines.length)[0] || rs[0]; let g = m.get(rd.sink.id); if (!g) { g = { key: rd.sink.id, sink: rd.sink, pumps: [], route: rd }; m.set(rd.sink.id, g); } g.pumps.push(p); if (g.pumps.length === 1) g.route = rd; });
+    groups = [...m.values()]; groups.forEach(g => { g.label = `${g.pumps.map(p => p.id).join(' + ')} to ${g.sink.id}`; });
+    const loose = pumps.filter(p => !groups.some(g => g.pumps.includes(p))); if (loose.length) groups.push({ key: 'loose', sink: null, pumps: loose, route: null, label: `${loose.map(p => p.id).join(' + ')} (no route to a tank or delivery point yet)` });
+  } catch (e) { groups = []; }
+  if (!groups.length && pumps.length) groups = [{ key: 'all', sink: null, pumps, route: null, label: 'All pumps' }];
+  groups.sort((a, b) => b.pumps.length - a.pumps.length);
+  PMGC.sig = sig; PMGC.groups = groups; return groups;
+}
+function pmGroup(d) { const g = pmGroups(); return g.find(x => x.key === (d || S.pumpSel || {}).group) || g[0] || null; }
+function pmGroupPumps(d) { const g = pmGroup(d); return g ? g.pumps : S.elements.filter(e => e.type === 'pump'); }
+function pmDrawn() { try { return Math.max(1, Math.min(6, pmGroupPumps(S.pumpSel).length)); } catch (e) { return 1; } }
+function pmTagN(n) { const ps = pmGroupPumps(S.pumpSel).map(p => p.id); if (!ps.length) return n + ' pump' + (n > 1 ? 's' : ''); return n === 1 ? ps[0] : n === 2 ? ps[0] + ' + ' + (ps[1] || '') : ps[0] + ' to ' + (ps[n - 1] || ps[ps.length - 1]); }
+function pmSelLabel(k) { try { const ps = pmGroupPumps(S.pumpSel).map(p => p.id); if (ps.length >= k) return ps.slice(0, k).join(' + '); } catch (e) { /* plain labels */ } if (k === 1) return '1 pump'; const a = []; for (let i = 1; i < k; i++) a.push(i); return a.join(', ') + ' & ' + k + ' pumps'; }

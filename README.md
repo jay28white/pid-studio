@@ -258,3 +258,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Turkey's nest is a rectangular earth dam (sloped embankment, liner, water). The isometric and Diagram-logic 3D views have a white background.
 - Every 3D view (isometric, Diagram logic, pump station, changeover demo, valve model) can be slid left / right / up / down: arrow buttons, "Move view" then drag, Shift-drag or right-drag, or a sideways trackpad swipe. Left-drag still turns the model through 360 degrees.
 - P&ID: new "Symbol direction" control in the Item tab (Auto, right, down, left, up, Rotate 90) so the designer can fix any valve, pump or instrument drawn the wrong way round. Pump trains are only evenly spaced while the items really are in line with the pump (a valve on the riser stays on the riser). Blue move arrows removed; arrow keys still nudge the selected item.
+
+## Build 10t - connected tabs
+- **Hydraulics section from the P&ID**: Select section on the P&ID tab, then "Show in Hydraulics". The whole system is still solved (so boundary conditions are right); the Hydraulics tab shows only the picked section (profile, charts, tables, findings). Blue halo on the P&ID marks it. "Show the whole system" resets.
+- **Pump selection is linked to System information, the P&ID and Hydraulics (on by default)**: pumps are grouped by destination, pipework/levels/design flow are read from the P&ID, the curves are labelled with the P&ID pump tags, and the curve/speed/pumps running are sent to the Hydraulics tab automatically. A supplier/library curve is kept and sent to the P&ID pumps.
+- **Changeover demo** now runs on the same 3D pump station as the P&ID (the group's real pumps, check valves, tank).

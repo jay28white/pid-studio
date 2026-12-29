@@ -9,14 +9,14 @@ const dmLab = n => n === 1 ? 'pump 1' : (typeof pmSelLabel === 'function' ? pmSe
 
 /* ---------- names from the P&ID (demo items are flagged) ---------- */
 function dmNames(Ntr) {
-  const els = S.elements || [], pumps = els.filter(e => e.type === 'pump');
+  const els = S.elements || [], pumps = (typeof pmGroupPumps === 'function' ? pmGroupPumps(S.pumpSel) : els.filter(e => e.type === 'pump'));
   const find = (id, types, dir, depth) => { if (depth > 8) return null; const ls = dir > 0 ? outs(id) : ins(id); for (const l of ls) { const nid = dir > 0 ? l.to : l.from, e = E(nid); if (!e) continue; if (types.includes(e.type)) return e; const r = find(nid, types, dir, depth + 1); if (r) return r; } return null; };
   const o = { pumps: [], nrv: [], iso: [], demo: [], fm: 'FT-101', fmReal: false, tank: 'Tank 1', tankReal: false };
   for (let i = 0; i < Ntr; i++) {
     const p = pumps[i], n = p ? find(p.id, ['check_valve'], 1, 0) : null, v = p ? find(n ? n.id : p.id, ['isolation_valve'], 1, 0) : null;
     o.pumps.push(p ? p.id : 'P-' + (101 + i)); o.nrv.push(n ? n.id : 'NRV-' + (101 + i)); o.iso.push(v ? v.id : 'IV-' + (101 + i)); o.demo.push(!p);
   }
-  const fm = els.find(e => e.type === 'flowmeter'); if (fm) { o.fm = fm.id; o.fmReal = true; }
+  const fm = els.find(e => e.type === 'flowmeter' && (!pumps[0] || find(pumps[0].id, ['flowmeter'], 1, 0) === e)) || els.find(e => e.type === 'flowmeter'); if (fm) { o.fm = fm.id; o.fmReal = true; }
   const tk = pumps[0] ? find(pumps[0].id, ['tank'], -1, 0) : null; if (tk) { o.tank = tk.id; o.tankReal = true; }
   return o;
 }
@@ -133,10 +133,19 @@ function dmHTML(c, d) {
 }
 
 /* ---------- run / bind ---------- */
+/* the demo runs on the same 3D pump station as the P&ID (same pumps, valves, tank and layout); only the pumps/valves of the chosen group are live */
+function dmPid(host) {
+  const gp = typeof pmGroupPumps === 'function' ? pmGroupPumps(S.pumpSel) : []; if (gp.length < 2 || typeof p3Make !== 'function') return null;
+  const ids = gp.slice(0, DM.Ntr).map(p => p.id), lines = new Set(); let sink = '';
+  try { const g = pmGroup(S.pumpSel); sink = g && g.sink ? g.sink.id : ''; lgRoutes(hydBuild()).forEach(r => { if ((!sink || r.sink.id === sink) && r.pumps.some(p => ids.includes(p.id))) r.lines.forEach(l => lines.add(l.id)); }); } catch (e) { return null; }
+  if (!lines.size) return null;
+  const api = p3Make(host, ids.length, 'dm3d', { n: ids.length, h: 540, white: false, demo: { pumps: ids }, route: { pumps: ids, lines: [...lines], open: [], closed: [], title: 'Changeover demo: ' + ids.join(' + ') + (sink ? ' to ' + sink : '') } });
+  const up = api.update; api.update = st => up({ sf: st.sf, open: st.open, head: st.H, qp: st.Q, qb: Math.max(1, DM.qmax / 1.5), speed: 100, n: ids.length }); return api;
+}
 function dmInit(c, d) {
   cancelAnimationFrame(DM.raf); DM.playing = false; DM.t = 0; DM.ui = 0; const sec = $('#dmSec'); if (!sec || !DM.tl) return;
   const host = $('#dm3d'); DM.d3 = null;
-  if (host) { if (!v3Supported() || typeof dmMake !== 'function') host.innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>'; else { try { DM.d3 = dmMake(host, { Ntr: DM.Ntr, nm: DM.nm, hmax: DM.hmax, qmax: DM.qmax, Hz: DM.c, hp0: DM.c.r * DM.c.r * DM.c.fit.hp(0) }); } catch (x) { console.error(x); host.innerHTML = '<div class="hint">3D view could not start: ' + esc(x.message) + '</div>'; } } }
+  if (host) { if (!v3Supported() || typeof dmMake !== 'function') host.innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>'; else { try { DM.d3 = dmPid(host) || dmMake(host, { Ntr: DM.Ntr, nm: DM.nm, hmax: DM.hmax, qmax: DM.qmax, Hz: DM.c, hp0: DM.c.r * DM.c.r * DM.c.fit.hp(0) }); } catch (x) { console.error(x); host.innerHTML = '<div class="hint">3D view could not start: ' + esc(x.message) + '</div>'; } } }
   sec.addEventListener('click', ev => { const b = ev.target.closest('[data-dm]'); if (!b) return; const a = b.dataset.dm;
     if (a === 'play') { if (!DM.playing && DM.t >= DM.tl.T - .05) DM.t = 0; DM.playing = !DM.playing; DM.last = performance.now(); dmPaint(true); }
     else if (a === 'restart') { DM.t = 0; DM.playing = true; DM.last = performance.now(); dmPaint(true); }

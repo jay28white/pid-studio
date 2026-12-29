@@ -305,6 +305,10 @@ function hydPane() {
       <button class="btn pri" data-hact="run">Run ${p.scenario === 'steady' ? 'steady state' : 'simulation'}</button><button class="btn" data-hact="all" title="Run all five cases and compare">Run all five</button>
       ${r && !r.error ? `<button class="btn" data-hact="xlsx">Export results (Excel)</button>` : ''}
     </div></div>`;
+  const secIds = Array.isArray(S.hydSec) && S.hydSec.length ? new Set(S.hydSec.filter(id => S.lines.some(l => l.id === id))) : null;
+  const secEls = new Set(); if (secIds) S.lines.filter(l => secIds.has(l.id)).forEach(l => { secEls.add(l.from); secEls.add(l.to); });
+  const inSec = id => !secIds || secIds.has(id) || secEls.has(id);
+  h += `<div class="banner ${secIds ? 'ok' : ''}" style="margin:6px 0">${secIds ? `<b>Showing the section you picked on the P&amp;ID:</b> ${[...secIds].map(esc).join(' &rarr; ')} (${Math.round([...secIds].reduce((a, id) => a + (num(lget(S.lines.find(l => l.id === id), 'length_m')) || 0), 0))} m). The whole system is still solved, so the boundary conditions are right; the profile, charts, tables and findings below show this section only. <button class="btn sm" data-hact="secAll">Show the whole system</button>` : `<b>Section:</b> the profile follows the main path. To look at one part of the system, use <b>Select section</b> on the P&amp;ID tab (click the first and last line), then press <b>Show in Hydraulics</b>.`} <button class="btn sm" data-hact="secPick">Pick on the P&amp;ID</button></div>`;
   if (!r) h += `<div class="hmsg">Choose a case and press Run. Inputs missing from the model (lengths, elevations, pump curves) are replaced by assumptions that are listed with the results: enter the real values in the Item tab and run again.</div>`;
   else if (r.error) h += `<div class="banner err">${esc(r.error)}</div>`;
   else {
@@ -313,10 +317,10 @@ function hydPane() {
     h += `<div class="hres"><div class="hhead"><strong>${esc(r.label)}</strong><span class="muted small"> ${r.tr ? `${r.tr.steps.toLocaleString()} steps of ${(r.tr.dt * 1000).toFixed(1)} ms, ${r.tr.cells} reaches, ${Math.round(r.tr.ms)} ms to compute` : `solver ${st.conv ? 'converged' : 'did not converge'} in ${st.iter} iterations`}</span></div>`;
     h += `<div class="kpis">`;
     const kpi = (l, v, s, c) => `<div class="kpi ${c || ''}"><div class="kl">${esc(l)}</div><div class="kv">${v}</div><div class="ks">${s || ''}</div></div>`;
-    const maxV = Math.max(...st.pipes.map(x => Math.abs(x.V))), mp = st.pipes.reduce((a, b) => Math.abs(b.V) > Math.abs(a.V) ? b : a);
+    const spp = st.pipes.filter(x => inSec(x.id)).length ? st.pipes.filter(x => inSec(x.id)) : st.pipes, maxV = Math.max(...spp.map(x => Math.abs(x.V))), mp = spp.reduce((a, b) => Math.abs(b.V) > Math.abs(a.V) ? b : a);
     if (r.tr) h += kpi('Max pressure', `${hydFmt(r.gmax.v / (9.81 * sysFluidInfo().sg), 1)} <small>m H2O</small>`, `${Math.round(r.gmax.v)} kPa · ${r.gmax.id} · ${hydFmt(r.gmax.x)} m · t = ${hydFmt(r.gmax.t, 1)} s`, cnt('ERROR') ? 'bad' : '') + kpi('Min pressure', `${hydFmt(r.gmin.v / (9.81 * sysFluidInfo().sg), 1)} <small>m H2O</small>`, `${Math.round(r.gmin.v)} kPa · ${r.gmin.id} · ${hydFmt(r.gmin.x)} m · t = ${hydFmt(r.gmin.t, 1)} s`, r.gmin.v < -50 ? 'bad' : '');
     h += kpi('Max velocity', `${maxV.toFixed(2)} <small>m/s</small>`, mp.id, maxV > REF.criteria.vMax ? 'warn' : '');
-    st.elems.forEach(x => { h += kpi(x.id + ' duty point', `${fr(x.Q, 1)} <small>${fL()}</small>`, `${x.H.toFixed(1)} m · ${x.P.toFixed(1)} kW`, Math.abs(x.Q / (x.el.Qd * 1000) - 1) > .1 ? 'warn' : ''); });
+    st.elems.filter(x => inSec(x.id)).forEach(x => { h += kpi(x.id + ' duty point', `${fr(x.Q, 1)} <small>${fL()}</small>`, `${x.H.toFixed(1)} m · ${x.P.toFixed(1)} kW`, Math.abs(x.Q / (x.el.Qd * 1000) - 1) > .1 ? 'warn' : ''); });
     h += `</div>`;
     h += `<div class="chips"><span class="muted small">Profile spacing:</span><button class="chip ${!hydEq(r) ? 'on' : ''}" data-hact="xs" data-k="scale">To scale</button><button class="chip ${hydEq(r) ? 'on' : ''}" data-hact="xs" data-k="equal">Equal (pump station detail)</button><span class="muted small">Detail chart:</span><button class="chip ${p.chart === 'hgl' ? 'on' : ''}" data-hact="chart" data-k="hgl">Head (m RL)</button><button class="chip ${p.chart === 'kpa' ? 'on' : ''}" data-hact="chart" data-k="kpa">Pressure (kPa)</button></div>`;
     if (r.alt) { const sum = t => ({ mx: Math.max(...t.pipes.map(q => q.pmax)), mn: Math.min(...t.pipes.map(q => q.pmin)), cav: t.cav, air: Math.max(0, ...(t.avs || []).map(a => a.vmax * 1000)), inn: Math.max(0, ...(t.avs || []).map(a => a.inMax * 1000)) }), a = sum(r.tr), b = sum(r.alt.tr), on = r.tr.av ? a : b, off = r.tr.av ? b : a;
@@ -324,14 +328,14 @@ function hydPane() {
     h += hydCharts(r);
     try { h += avAnimHTML(r); } catch (e) { console.error(e); }
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
-    h += `<div class="flist">${r.findings.map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
-    const nds = hydNodes(r);
+    h += `<div class="flist">${r.findings.filter(f => !secIds || !f.ids.length || f.ids.some(inSec)).map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
+    const nds = hydNodes(r).filter(n => inSec(n.line));
     if (nds.length) h += `<div class="sec"><h3>Hydraulic nodes <span class="hint">pressures at the points you picked</span></h3><div class="tw"><table class="t"><thead><tr><th>Node</th><th>Line</th><th>Chainage m</th><th>Elev m</th><th>Steady HGL m</th><th>Steady P kPa</th>${r.tr ? '<th>Max surge P kPa</th><th>Min P kPa</th>' : ''}<th>Rating kPa</th></tr></thead><tbody>${nds.map(n => `<tr class="${r.tr && (n.pmax > n.rating * 1.0 || n.pmin <= -95) ? 'rowbad' : ''}" data-hsel="${esc(n.line)}"><td>${esc(n.id)}</td><td>${esc(n.line)}</td><td class="n">${hydFmt(n.at, 1)}</td><td class="n">${hydFmt(n.z, 1)}</td><td class="n">${hydFmt(n.H, 1)}</td><td class="n">${hydFmt(n.pS)}</td>${r.tr ? `<td class="n">${hydFmt(n.pmax)}</td><td class="n">${hydFmt(n.pmin)}</td>` : ''}<td class="n">${hydFmt(n.rating)}</td></tr>`).join('')}</tbody></table></div></div>`;
     else h += `<p class="hint">Add hydraulic nodes on a pipe (Item tab, pipe line, "Add node") to read pressures at specific points.</p>`;
     // per-line table
     const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
     h += `<div class="sec"><h3>Results by line</h3><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q ${fL()}</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
-    st.pipes.forEach(x => { const q = tp[x.id], bad = (q && (q.pmax > q.rating * q.surge || q.pmin <= -95)) || x.pS > x.p.ratingKPa;
+    st.pipes.filter(x => inSec(x.id)).forEach(x => { const q = tp[x.id], bad = (q && (q.pmax > q.rating * q.surge || q.pmin <= -95)) || x.pS > x.p.ratingKPa;
       h += `<tr class="${bad ? 'rowbad' : ''}" data-hsel="${esc(x.id)}"><td>${esc(x.id)}</td><td>DN${x.p.dn} ${esc(x.p.mat)} PN${x.p.pn}</td><td class="n">${(x.p.D * 1000).toFixed(0)}</td><td class="n">${x.p.L}</td><td class="n">${fr(x.Q, 1)}</td><td class="n">${Math.abs(x.V).toFixed(2)}</td><td class="n">${x.hfkm.toFixed(2)}</td><td class="n">${x.f.toFixed(4)}</td><td class="n">${hydFmt(x.pS)}</td><td class="n">${hydFmt(x.pT)}</td><td class="n">${hydFmt(x.p.ratingKPa)}</td>${q ? `<td class="n">${hydFmt(q.pmax)}</td><td class="n">${hydFmt(q.pmin)}</td><td class="n">${hydFmt(q.a)}</td>` : ''}</tr>`; });
     h += `</tbody></table></div></div>`;
     if (r.assume.length || r.warn.length) h += `<details class="sec" ${r.assume.length < 6 ? 'open' : ''}><summary><strong>Assumptions used (${r.assume.length + r.warn.length})</strong>: replace with real data</summary><ul class="alist">${[...r.warn, ...r.assume].map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>`;
@@ -358,6 +362,8 @@ function hydRender() {
       else if (a === 'chart') HYD.p.chart = b.dataset.k;
       else if (a === 'xs') HYD.p.xs = b.dataset.k;
       else if (a === 'xlsx') { hydExport(); return; }
+      else if (a === 'secAll') { delete S.hydSec; touch(); renderDrawing(); }
+      else if (a === 'secPick') { const t = $$('.dtab').find(x => x.dataset.d === 'pid'); if (t) t.click(); view.secMode = false; const sb = $('#btnSec'); if (sb) sb.click(); toast('Click the first line, then the last line of the section, then press Show in Hydraulics.'); return; }
       hydRender(); return;
     }
     if (row && ev.target.tagName !== 'INPUT') { select(row.dataset.hsel); }

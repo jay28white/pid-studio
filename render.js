@@ -233,6 +233,7 @@ function renderPID(opts = {}) {
     const lab = placeLineLabel(PL, pts, tiers, l.id, 2 + Math.min(2, (num(dn) || 100) / 150));
     if (lab) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
+    if (S.hydSec && S.hydSec.includes(l.id) && !(view.sec || []).includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2563eb" stroke-width="12" opacity=".3" stroke-linecap="round" stroke-linejoin="round"/>`);
     if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#16a34a" stroke-width="12" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
     s.push('</g>');
   });

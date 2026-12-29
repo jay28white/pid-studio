@@ -486,7 +486,7 @@ async function vlvSurgeRun(e) {
 function vlvSurgeBind(e, th0) {
   const sg = VLV.surge; if (!sg || !sg.res || sg.id !== e.id || !$('#aniVS')) return;
   const r = sg.res, tr = r.tr, net = r.net, fr = tr.frames, T = tr.tsim, el = net.elems[e.id], s = vcvSer(e) || VSER[VLV.ser], dn = num(e.dn) || 100;
-  const path = hydMainPath(net).map(id => net.pipes.find(q => q.id === id)).filter(Boolean), Hu = aniRecS(tr, e.id + ' upstream (kPa)', T), Hd = aniRecS(tr, e.id + ' downstream (kPa)', T), Qs = aniRecS(tr, e.id + ' flow (L/s)', T);
+  const path = hydMainPath(net, true).map(id => net.pipes.find(q => q.id === id)).filter(Boolean), Hu = aniRecS(tr, e.id + ' upstream (kPa)', T), Hd = aniRecS(tr, e.id + ' downstream (kPa)', T), Qs = aniRecS(tr, e.id + ' flow (L/s)', T);
   if (!fr || !fr.n || !path.length || !el || !Hu || !Hd || !Qs || !s) { $('#vsProf').innerHTML = '<p class="hint">This valve is not on the main pipeline path or no frames were recorded, so the wave cannot be drawn. The numbers below still apply.</p>'; return; }
   let off = 0; const segs = path.map(p => { const g = { p, x0: off, x1: off + p.L, t: tr.pipes.find(q => q.id === p.id) }; off += p.L; return g; }), total = off;
   const vx = (() => { const a = segs.find(g => g.p.t === el.u); if (a) return a.x1; const b = segs.find(g => g.p.s === el.d); return b ? b.x0 : null; })();

@@ -486,7 +486,8 @@ function judgeTransient(net, res) {
 }
 
 /* chainage of the main path source -> pump -> destination, for the profile charts */
-function hydMainPath(net) {
+function hydMainPath(net, full) {
+  if (!full && Array.isArray(S.hydSec) && S.hydSec.length) { const ok = S.hydSec.filter(id => net.pipes.some(q => q.id === id)); if (ok.length) return ok; }
   const reach = new Map(), tanks = new Set(net.tanks.map(t => t.id)), term = new Set(S.elements.filter(e => e.type === 'terminal').map(e => e.id));
   const toDest = id => { if (reach.has(id)) return reach.get(id); reach.set(id, false); const e = E(id); let ok = false; if (e && (e.type === 'tank' && ins(id).length) ) ok = true; else outs(id).forEach(l => { if (toDest(l.to)) ok = true; }); reach.set(id, ok); return ok; };
   const start = S.elements.find(e => !ins(e.id).length && e.type !== 'air_valve' && toDest(e.id)); if (!start) return [];
@@ -513,7 +514,7 @@ function hydDesign() {
     for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; m = run(mid); if (m.Q > Qd) hi = mid; else lo = mid; if (Math.abs(m.Q - Qd) < .002) break; }
     const r = m.r, Hn = r.H, mOf = (kpa, rho) => kpa / (rho * G / 1000);
     const pumps = r.elems.filter(e => e.el.run).map(e => ({ id: e.id, Q: e.Q, H: e.H, kW: e.P }));
-    const path = hydMainPath(net).slice().reverse();
+    const path = hydMainPath(net, true).slice().reverse();
     const rows = path.map(id => { const q = r.pipes.find(x => x.id === id); return q ? { id, Q: q.Q, V: Math.abs(q.V), hf: q.hf, pS: mOf(q.pS, q.p.rho), pT: mOf(q.pT, q.p.rho), z1: q.p.z1, z2: q.p.z2, L: q.p.L } : null; }).filter(Boolean);
     const fit = Object.values(net.elems).filter(o => o.u && o.type !== 'pump' && o.mode === 'inline').map(o => ({ id: o.id, type: o.type, dH: Hn[o.u] - Hn[o.d] })).filter(x => Math.abs(x.dH) > .005);
     const avs = net.avs.map(a2 => ({ id: a2.id, z: a2.z, m: Hn[a2.node] - a2.z }));
