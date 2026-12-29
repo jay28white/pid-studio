@@ -607,16 +607,9 @@ function bindDrawing() {
   stg.addEventListener('click', pick);
   // ---- drag items around the P&ID (not the isometric); pipes re-route and the layout rules still apply ----
   let mv = null, mraf = 0;
-  // ---- move the selected item with the arrow handles on the drawing or with the arrow keys ----
+  // ---- nudge the selected item with the arrow keys (Shift = bigger steps) ----
   const nudge = (id, dx, dy) => { const el = E(id); if (!el) return; el.mx = (+el.mx || 0) + dx; el.my = (+el.my || 0) + dy; if (!el.mx) delete el.mx; if (!el.my) delete el.my; if (!mraf) mraf = requestAnimationFrame(() => { mraf = 0; liveDrawing(); }); };
   const nudgeEnd = () => { touch(); renderDrawing(); updateResetPos(); };
-  let rep = null;
-  stg.addEventListener('pointerdown', e => {
-    const h = e.target.closest && e.target.closest('g.mvh'); if (!h || view.dtab !== 'pid' || !view.sel) return;
-    e.stopPropagation(); e.preventDefault(); const id = view.sel, st = e.shiftKey ? 50 : 10, dx = +h.dataset.mx * st, dy = +h.dataset.my * st;
-    nudge(id, dx, dy); let n = 0; clearInterval(rep); rep = setInterval(() => { if (++n > 3) nudge(id, dx, dy); }, 90); view.noClick = true;
-  }, true);
-  window.addEventListener('pointerup', () => { if (rep) { clearInterval(rep); rep = null; nudgeEnd(); setTimeout(() => { view.noClick = false; }, 120); } });
   document.addEventListener('keydown', e => {
     if (view.dtab !== 'pid' || !view.sel || !E(view.sel) || !e.key.startsWith('Arrow')) return;
     const t = e.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
@@ -808,6 +801,7 @@ function tabItem0() {
     let h = `<div class="sec"><h3>${esc(id)} <span class="hint">${esc(t.name)}</span></h3>
       <p class="desc">${esc(descOf(e))}</p>
       <div class="row"><button class="btn sm" data-act="locate" data-id="${esc(id)}">Find on drawing</button></div>
+      ${isStrict(e) ? `<div class="fld"><label>Symbol direction on the P&amp;ID</label><div class="row" style="gap:4px;flex-wrap:wrap">${[['auto', 'Auto'], ['right', '&rarr;'], ['down', '&darr;'], ['left', '&larr;'], ['up', '&uarr;']].map(f => `<button class="btn sm ${(e.facing || 'auto') === f[0] ? 'pri' : ''}" data-act="face" data-id="${esc(id)}" data-v="${f[0]}">${f[1]}</button>`).join('')}<button class="btn sm" data-act="face" data-id="${esc(id)}" data-v="rot90" title="Turn the symbol a quarter turn">Rotate 90&deg;</button></div><p class="hint">If the symbol is drawn the wrong way round or across the pipe, set its direction here.</p></div>` : ''}
       ${need && best ? `<div class="banner copy"><span><b>${esc(best.x.id)}</b> (${esc(descOf(best.x))}) already has data. Copy its ${best.gain} missing value(s) into ${esc(id)}?</span><span class="row"><button class="btn sm pri" data-act="copyFrom" data-id="${esc(id)}" data-from="${esc(best.x.id)}">Copy from ${esc(best.x.id)}</button></span></div>` : ''}
       <div class="fld"><label>Description</label><input data-sc="element" data-id="${esc(id)}" data-at="desc" value="${esc(e.desc ?? '')}" placeholder="${esc(autoDesc(e))}"></div>
       <div class="fld"><label>Type</label><select data-sc="etype" data-id="${esc(id)}">${typeOptions(e.type)}</select></div>
@@ -1091,6 +1085,7 @@ function bindSide() {
     const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
     if (a === 'sel') select(id, true);
     if (a === 'locate') select(id, true);
+    if (a === 'face') { const x = E(id); if (x) { const cyc = ['right', 'down', 'left', 'up']; let v = t.dataset.v; if (v === 'rot90') { const d0 = (x.facing && cyc.includes(x.facing)) ? x.facing : (view.drawing && view.drawing.lay && view.drawing.lay.dir && view.drawing.lay.dir[id] ? (({ '1,0': 'right', '0,1': 'down', '-1,0': 'left', '0,-1': 'up' })[view.drawing.lay.dir[id].join(',')] || 'right') : 'right'); v = cyc[(cyc.indexOf(d0) + 1) % 4]; } if (v === 'auto') delete x.facing; else x.facing = v; touch(); renderDrawing(); renderSide(); } }
     if (a === 'secApply') secApply();
     if (a === 'secClear') secOff();
     if (a === 'copyFrom') copyData(t.dataset.from, [id], false);

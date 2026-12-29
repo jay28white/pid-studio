@@ -242,5 +242,5 @@ function lg3dInit(R) {
   const stat = c.none ? 'No flow: the pump cannot reach this sink' : `${fq(c.Q, 1)} total at ${lgM(c.Hp, 1)} m pump head`;
   $('#lg3cap').innerHTML = `<span><b>Option ${LG3.i + 1}:</b> ${esc(lg3dLabel(r))}</span><span class="lg3st on">${r.pumps.length} pump${r.pumps.length > 1 ? 's' : ''} running</span><span>${stat}</span><span>Open: ${st.open.map(esc).join(', ') || 'none'}</span><span>Closed: ${st.closed.length ? st.closed.map(esc).join(', ') : 'none drawn on the other branches'}</span>`;
   if (!v3Supported() || typeof p3Make !== 'function') { host.innerHTML = '<div class="hint" style="padding:20px">3D needs WebGL, which this browser does not offer here.</div>'; return; }
-  p3Make(host, 0, 'lg3d', { n: r.pumps.length, h: 460, route: { pumps: r.pumps.map(p => p.id), lines: r.lines.map(l => l.id), open: st.open, closed: st.closed, title: `Option ${LG3.i + 1}: ${lg3dLabel(r)}` } });
+  p3Make(host, 0, 'lg3d', { n: r.pumps.length, h: 460, white: true, route: { pumps: r.pumps.map(p => p.id), lines: r.lines.map(l => l.id), open: st.open, closed: st.closed, title: `Option ${LG3.i + 1}: ${lg3dLabel(r)}` } });
 }

@@ -283,10 +283,6 @@ function renderPID(opts = {}) {
   });
   spoolTags.forEach(({ sec, a }) => labS.push(placeBlock(PL, [{ t: `SPOOL ${sec.id}: ${sec.from} to ${sec.to}`, fs: 9.5, b: true, col: '#c2410c' }], [a[0] + 4, a[1] - 38], 'start', 190)));
   s.push(`<g pointer-events="none">${labS.join('')}</g>`);
-  if (callout && callout.p) {         // move handles: arrows around the selected item (click = 10, Shift-click = 50, hold to repeat)
-    const q = callout.p, H = [['left', -1, 0, -54, 0, '-8,0 8,-8 8,8'], ['right', 1, 0, 54, 0, '8,0 -8,-8 -8,8'], ['up', 0, -1, 0, -54, '0,-8 -8,8 8,8'], ['down', 0, 1, 0, 54, '0,8 -8,-8 8,-8']];
-    s.push('<g class="mvh-grp">' + H.map(h => `<g class="mvh" data-mx="${h[1]}" data-my="${h[2]}" style="cursor:pointer"><circle cx="${q[0] + h[3]}" cy="${q[1] + h[4]}" r="13" fill="#2563eb" stroke="#fff" stroke-width="2"/><polygon points="${h[5]}" transform="translate(${q[0] + h[3]},${q[1] + h[4]})" fill="#fff"/></g>`).join('') + '</g>');
-  }
   if (callout) { const tx = callout.text.length > 58 ? callout.text.slice(0, 57) + '…' : callout.text, w = tx.length * 5.6 + 16;
     s.push(`<g pointer-events="none"><rect x="${callout.x - w / 2}" y="${callout.y - 14}" width="${w}" height="20" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="${callout.x}" y="${callout.y}" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#7c2d12">${esc(tx)}</text></g>`); }
   // legend, notes, title block
@@ -314,7 +310,7 @@ function renderPID(opts = {}) {
   s.push(`<text x="${tx + 8}" y="${ty + 52}" font-size="10">PIPING AND INSTRUMENTATION DIAGRAM</text>`);
   s.push(`<text x="${tx + 8}" y="${ty + 72}" font-size="10" font-weight="bold" fill="${S.issued ? '#0a7a3b' : '#c00'}">${esc(stampMain())}${S.issued ? ' - ISSUED FOR REVIEW' : ''} - NOT FOR CONSTRUCTION${S.example ? ' - EXAMPLE' : ''}</text>`);
   s.push('</svg>');
-  return { svg: s.join('\n'), w: W, h: H, mode: lay.mode, stats: lay.stats };
+  return { svg: s.join('\n'), w: W, h: H, mode: lay.mode, stats: lay.stats, lay: { dir: lay.dir } };
 }
 
 /* ---------- Isometric ---------- */

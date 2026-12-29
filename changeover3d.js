@@ -88,6 +88,7 @@ function dmMake(host, o) {
   canvas.onwheel = e => { e.preventDefault(); goal.d = Math.max(6, Math.min(D0 * 2.2, goal.d + e.deltaY * .03 * Math.max(8, goal.d) / 14)); };
   // buttons
   const ui = document.createElement('div'); ui.style.cssText = 'position:absolute;left:8px;top:8px;display:flex;gap:6px;flex-wrap:wrap;max-width:96%'; host.appendChild(ui); const opt = { glass: true, spin: false }, btns = {};
+  setTimeout(() => v3PanBind(canvas, ui, (dx, dy) => { const k = st.dist * .0016, cy = Math.cos(st.ry), sy = Math.sin(st.ry), sx = Math.sin(st.rx), cx = Math.cos(st.rx); goal.t.x += -cy * dx * k + (-sx * sy) * dy * k; goal.t.z += sy * dx * k + (-sx * cy) * dy * k; goal.t.y += cx * dy * k; tc.copy(goal.t); }), 0);
   const btn = (t, k) => { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = t; b.style.width = 'auto'; b.onclick = ev => { ev.stopPropagation(); if (k === 'top') { st.rx = 1.5; st.ry = 0; } else if (k === 'reset') { st.ry = .35; st.rx = .8; goal.d = D0; goal.t.copy(ctr); sel.value = ''; opt.spin = false; } else if (k === 'spin') { opt.spin = !opt.spin; } else opt[k] = !opt[k]; paint(); }; ui.appendChild(b); btns[k] = b; return b; };
   const paint = () => { ['glass', 'spin'].forEach(k => { btns[k].style.opacity = opt[k] ? 1 : .6; btns[k].style.outline = opt[k] ? '2px solid #4f8df5' : 'none'; }); glassMats.forEach(m => { m.opacity = opt.glass ? .28 : .92; m.depthWrite = !opt.glass; }); };
   btn('See-through', 'glass'); btn('Spin 360', 'spin'); btn('Top view', 'top'); btn('Reset view', 'reset');

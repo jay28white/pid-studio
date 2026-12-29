@@ -115,7 +115,9 @@ function fixLayout(pos) {
   // 1b. every pump train (pump, check valve, isolation valve ...) is spaced the same way, in line with the pump, so bore 1, 2 and 3 look identical
   S.elements.filter(e => e.type === 'pump' && pos[e.id] && !isMoved(e)).forEach(pu => {
     const chain = []; let cur = pu;
-    for (;;) { const o = outs(cur.id); if (o.length !== 1) break; const n = E(o[0].to); if (!n || !isStrict(n) || n.type === 'pump' || isMoved(n) || ins(n.id).length !== 1 || outs(n.id).length !== 1 || !pos[n.id]) break; chain.push(n); cur = n; }
+    for (;;) { const o = outs(cur.id); if (o.length !== 1) break; const n = E(o[0].to); if (!n || !isStrict(n) || n.type === 'pump' || isMoved(n) || n.facing || ins(n.id).length !== 1 || outs(n.id).length !== 1 || !pos[n.id]) break;
+      { const q0 = pos[pu.id], q1 = pos[n.id], q2 = pos[outs(n.id)[0].to]; const ax0 = chain.length ? axisOf(pos[chain[0].id][0] - q0[0], pos[chain[0].id][1] - q0[1]) : axisOf(q1[0] - q0[0], q1[1] - q0[1]); const al = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; return ax0[0] ? Math.abs(dy) < 0.3 * (Math.abs(dx) + 1) : Math.abs(dx) < 0.3 * (Math.abs(dy) + 1); }; if (!al(q0, q1)) break; if (!q2 || !al(q1, q2)) { chain.push(n); break; } }
+      chain.push(n); cur = n; }
     if (!chain.length) return;
     const J = outs(cur.id)[0] && E(outs(cur.id)[0].to); if (!J || !pos[J.id]) return;
     const pp = pos[pu.id], a = axisOf(pos[chain[0].id][0] - pp[0], pos[chain[0].id][1] - pp[1]), nrm = [-a[1], a[0]];
@@ -198,6 +200,7 @@ function finishLayout(base, mode) {
     } else if (isMainTee(e)) { const mo = mainOut(e)[0]; dir[e.id] = pos[mo.to] ? axisOf(pos[mo.to][0] - p[0], pos[mo.to][1] - p[1]) : (a || [1, 0]); }
     else dir[e.id] = a || b || [1, 0];
     if (mode === 'auto' && base.dir && base.dir[e.id] && e.type !== 'bend') dir[e.id] = base.dir[e.id];
+    if (e.facing && DIRS[e.facing] && isStrict(e)) dir[e.id] = DIRS[e.facing];      // the designer set the direction by hand
   });
   if (mode === 'auto') st.onBend = [];              // the auto layout never turns at a symbol
   const routes = {};
@@ -225,11 +228,11 @@ function finishLayout(base, mode) {
       if (!isStrict(e) || !pos[e.id]) return;
       const i = ins(e.id), o = outs(e.id); if (i.length !== 1 || o.length !== 1) return;
       const ri = out.routes[i[0].id], ro = out.routes[o[0].id], d = out.dir[e.id]; if (!ri || !ro || !d) return;
-      const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+      const segLen = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]), sdir = (a, b) => axisOf(b[0] - a[0], b[1] - a[1]);
       const lastSeg = ri.length > 2 ? segLen(ri[ri.length - 2], ri[ri.length - 1]) : 1e9, firstSeg = ro.length > 2 ? segLen(ro[0], ro[1]) : 1e9;
       const need = CLR - 1;
-      if (lastSeg < need) shifts.push({ e, d, n: need - lastSeg, whole: true });
-      else if (firstSeg < need) shifts.push({ e, d, n: need - firstSeg, whole: false });
+      if (lastSeg < need) shifts.push({ e, d: sdir(ri[ri.length - 2], ri[ri.length - 1]), n: need - lastSeg, whole: true });     // corner behind: carry the item (and what follows) further along the pipe it sits on
+      else if (firstSeg < need) shifts.push({ e, d: sdir(ro[0], ro[1]), n: need - firstSeg, whole: false });                     // corner ahead: push what follows further along
     });
     if (!shifts.length) break;
     const done = new Set();

@@ -271,7 +271,7 @@ tr.vsel td{box-shadow:inset 0 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:fi
 .iso3key { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
 .iso3chip { display: inline-flex; align-items: center; gap: 6px; color: var(--muted, #667); }
 .iso3chip i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; border: 1px solid rgba(0,0,0,.25); }
-.iso3host { border-radius: 8px; overflow: hidden; background: #0f1b33; min-height: 300px; }
+.iso3host { border-radius: 8px; overflow: hidden; background: #fff; border: 1px solid #d5dbe8; min-height: 300px; }
 .lg3 { margin: 10px 0 4px; }
 .lg3 .iso3host { min-height: 340px; }
 .lg3cap { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; font-size: 12.5px; }

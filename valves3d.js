@@ -3,6 +3,20 @@
 function v3Supported() { try { const c = document.createElement('canvas'); return !!(window.THREE && (c.getContext('webgl') || c.getContext('experimental-webgl'))); } catch (x) { return false; } }
 const V3 = { live: [] };
 function v3Dispose(id) { V3.live = V3.live.filter(o => { if (!id || o.id === id || !document.body.contains(o.host)) { o.dispose(); return false; } return true; }); }
+
+/* Shift the view sideways / up / down in a 3D viewer: 'Move view' toggle (then drag), Shift-drag, right-drag, sideways wheel / trackpad swipe, and four arrow buttons.
+   panBy(dx, dy) moves the picture by that many screen pixels. */
+function v3PanBind(canvas, ui, panBy, white) {
+  let mode = false, pd = null; const od = canvas.onpointerdown, om = canvas.onpointermove, ou = canvas.onpointerup, ow = canvas.onwheel;
+  const mk = (t, title, fn) => { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = t; b.title = title; b.onclick = ev => { ev.stopPropagation(); fn(b); }; ui.appendChild(b); return b; };
+  const tg = mk('Move view', 'Turn on, then drag to slide the model left, right, up or down (Shift-drag or right-drag does the same)', b => { mode = !mode; b.style.outline = mode ? '2px solid #4f8df5' : 'none'; b.style.opacity = mode ? 1 : .8; });
+  [['\u25C0', 'left', -70, 0], ['\u25B6', 'right', 70, 0], ['\u25B2', 'up', 0, -70], ['\u25BC', 'down', 0, 70]].forEach(q => { const b = mk(q[0], 'Shift the view ' + q[1], () => { }); let tm = null, iv = null; const go = () => panBy(q[2], q[3]); b.onpointerdown = ev => { ev.stopPropagation(); go(); tm = setTimeout(() => { iv = setInterval(go, 70); }, 350); }; b.onpointerup = b.onpointerleave = () => { clearTimeout(tm); clearInterval(iv); }; b.onclick = ev => ev.stopPropagation(); });
+  canvas.oncontextmenu = e => e.preventDefault();
+  canvas.onpointerdown = e => { if (mode || e.shiftKey || e.button === 2 || e.button === 1) { pd = { x: e.clientX, y: e.clientY }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { } canvas.style.cursor = 'move'; return; } od && od(e); };
+  canvas.onpointermove = e => { if (pd) { panBy(e.clientX - pd.x, e.clientY - pd.y); pd.x = e.clientX; pd.y = e.clientY; return; } om && om(e); };
+  canvas.onpointerup = e => { if (pd) { pd = null; canvas.style.cursor = 'grab'; return; } ou && ou(e); };
+  canvas.onwheel = e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * .6 && Math.abs(e.deltaX) > 2) { e.preventDefault(); panBy(-e.deltaX * .6, 0); return; } ow && ow(e); };
+}
 function v3Color(p, rating) { const T = THREE, c = new T.Color(); if (p < -20) c.setHSL(.78, .7, .5); else { const f = Math.max(0, Math.min(1.2, p / Math.max(100, rating))); c.setHSL(.6 - .6 * Math.min(1, f), .8, .5); } return c; }
 /* the parts list: [number, name, what it does] shared by the 3D call-outs, the 2D drawing and the legend */
 function vPartList(s) {
@@ -108,6 +122,7 @@ function v3Make(host, s, id) {
   let down = null; canvas.onpointerdown = e => { down = [e.clientX, e.clientY, st.ry, st.rx]; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }; canvas.onpointerup = () => { down = null; canvas.style.cursor = 'grab'; };
   canvas.onpointermove = e => { if (!down) return; st.ry = down[2] + (e.clientX - down[0]) * .008; st.rx = Math.max(-1.5, Math.min(1.5, down[3] + (e.clientY - down[1]) * .006)); };
   canvas.onwheel = e => { e.preventDefault(); st.dist = Math.max(4, Math.min(20, st.dist + e.deltaY * .006)); };
+  const vpan = { x: 0, y: 0, z: 0 }; { v3PanBind(canvas, ui, (dx, dy) => { const k = st.dist * .0016; vpan.x -= dx * k; vpan.y += Math.cos(st.rx) * dy * k; vpan.z -= Math.sin(st.rx) * dy * k; }); }
   const S0 = { th: .6, pu: 300, pd: 200, q: 20, qmax: 40, rating: 1600, rev: false, alarm: '', wave: null, text: '' };
   let raf = 0, clock = 0, last = performance.now(), dead = false, cur = S0; const wv = new T.Vector3();
   function frame(now) {
@@ -125,7 +140,7 @@ function v3Make(host, s, id) {
     for (let i = 0; i < NP; i++) { let u = (seed[i][0] + clock * speed) % 1; if (!isFinite(u)) u = 0; if (u < 0) u += 1; const p = pc.getPointAt(Math.min(.9999, Math.max(.0001, u))), rad = s.body === 'globe' ? .3 : .42; const f = Math.abs(p.x) < .7 ? (s.body === 'globe' ? 1 : Math.max(.25, th)) : 1; pos[i * 3] = p.x; pos[i * 3 + 1] = p.y + seed[i][1] * rad * f * .9; pos[i * 3 + 2] = p.z + seed[i][2] * rad * f * .9; }
     geo.attributes.position.needsUpdate = true; pm.visible = open && opt.flow && exK < .1; pm.color.setHex(d.rev ? 0xff7b6b : 0x9fd0ff);
     G.rotation.y = st.ry; G.updateMatrixWorld(); plane.normal.set(0, 0, -1).applyQuaternion(G.quaternion); plane.constant = 0;
-    cam.position.set(0, Math.sin(st.rx) * st.dist, Math.cos(st.rx) * st.dist); cam.up.set(0, 1, 0); cam.lookAt(tall ? 1.4 : 0, tall ? 1.3 : .9, 0);
+    cam.position.set(vpan.x, Math.sin(st.rx) * st.dist + vpan.y, Math.cos(st.rx) * st.dist + vpan.z); cam.up.set(0, 1, 0); cam.lookAt((tall ? 1.4 : 0) + vpan.x, (tall ? 1.3 : .9) + vpan.y, vpan.z);
     R.render(sc, cam); tags.forEach(t => { wv.copy(t.p.a).addScaledVector(t.p.ex, exK).applyMatrix4(G.matrixWorld).project(cam); t.d.style.left = ((wv.x * .5 + .5) * canvas.clientWidth) + 'px'; t.d.style.top = ((-wv.y * .5 + .5) * canvas.clientHeight) + 'px'; t.d.style.display = wv.z < 1 ? '' : 'none'; });
     info.innerHTML = (alarm ? '<b style="color:#ff8a7a">' + d.alarm + '</b><br>' : '') + (d.rev ? '<b style="color:#ff8a7a">FLOW REVERSED</b><br>' : '') + d.text;
   }

@@ -7,14 +7,14 @@ function isoKeyHTML() {
 function isoRender() {
   const pane = $('#isoPane'); if (!pane) return;
   const pumps = (S.elements || []).filter(e => e.type === 'pump').length;
-  pane.innerHTML = `<div class="iso3bar"><div><b>Isometric check view, 3D</b> <span class="hint">Drag to turn through a full 360 degrees (it keeps gliding), right-drag or Shift-drag to pan, wheel to zoom, double-click to reset.</span></div><div class="row" style="gap:6px"><button class="btn sm" id="btnIso2D" title="The flat isometric drawing (for printing and SVG download)">Isometric drawing (2D)</button></div></div>${isoKeyHTML()}<div id="iso3host" class="iso3host"></div><div id="iso3leg" class="small"></div>`;
+  pane.innerHTML = `<div class="iso3bar"><div><b>Isometric check view, 3D</b> <span class="hint">Drag to turn through a full 360 degrees (it keeps gliding). To slide the model left, right, up or down use the arrow buttons, turn on <b>Move view</b> and drag, or Shift-drag. Wheel zooms, double-click resets.</span></div><div class="row" style="gap:6px"><button class="btn sm" id="btnIso2D" title="The flat isometric drawing (for printing and SVG download)">Isometric drawing (2D)</button></div></div>${isoKeyHTML()}<div id="iso3host" class="iso3host"></div><div id="iso3leg" class="small"></div>`;
   $('#btnIso2D').onclick = () => { view.isoMode = 'draw'; renderDrawing(); };
   const host = $('#iso3host');
   if (!v3Supported() || typeof p3Make !== 'function') { host.innerHTML = '<div class="hint" style="padding:20px">3D needs WebGL, which this browser does not offer here. Use the 2D isometric drawing.</div>'; return; }
   if (!(S.elements || []).length) { host.innerHTML = '<div class="hint" style="padding:20px">Nothing to show yet: recognise a sketch or add items first.</div>'; return; }
   try {
     const H = Math.max(520, Math.min(900, (window.innerHeight || 800) - 250));
-    const api = p3Make(host, 0, 'iso3d', { n: Math.max(1, pumps), h: H });
+    const api = p3Make(host, 0, 'iso3d', { n: Math.max(1, pumps), h: H, white: true });
     $('#iso3leg').innerHTML = '<b>Numbers on the model</b> (same order as the item list)<div class="pm3dleg">' + api.legend.map(r => `<span class="pm3item"><b>${r[0]}</b> ${esc(r[1])}${r[2] ? ' <i>' + esc(r[2]) + '</i>' : ''}</span>`).join('') + '</div>';
   } catch (e) { console.error(e); host.innerHTML = '<div class="hint" style="padding:20px">The 3D model could not be built: ' + esc(e.message || String(e)) + '</div>'; }
 }

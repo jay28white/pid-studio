@@ -252,3 +252,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - P&ID: control valves keep their actuator on top (never upside down); every valve, check valve, pump and instrument gets at least 30 units of straight pipe before any corner (nothing sits on a bend); pump trains (pump, check valve, isolation valve) are spaced identically on every bore.
 - P&ID moving: select an item and use the four blue arrow handles on the drawing (click = 10, Shift-click = 50, hold to repeat) or the arrow keys; dragging has a lower threshold, bigger grab area, 10-unit snap, Shift locks to one axis.
 - Diagram logic: new section 3 with a 3D view of every option (pumps running, route lit, valves OPEN green / CLOSED red, other pipes greyed).
+
+## Build 10s – bore pumps, rectangular turkey's nest, pan, direction control
+- Bore / submersible pumps are drawn as a bore pump in all 3D views: headworks plate, discharge elbow, rising main inside the casing, stacked bowls and the motor at the bottom (light brown). Other pumps stay horizontal centrifugal.
+- Turkey's nest is a rectangular earth dam (sloped embankment, liner, water). The isometric and Diagram-logic 3D views have a white background.
+- Every 3D view (isometric, Diagram logic, pump station, changeover demo, valve model) can be slid left / right / up / down: arrow buttons, "Move view" then drag, Shift-drag or right-drag, or a sideways trackpad swipe. Left-drag still turns the model through 360 degrees.
+- P&ID: new "Symbol direction" control in the Item tab (Auto, right, down, left, up, Rotate 90) so the designer can fix any valve, pump or instrument drawn the wrong way round. Pump trains are only evenly spaced while the items really are in line with the pump (a valve on the riser stays on the riser). Blue move arrows removed; arrow keys still nudge the selected item.
