@@ -329,7 +329,7 @@ function copyData(fromId, toIds, over) {
 }
 function addLine(a, b) {
   if (S.lines.some(l => l.from === a && l.to === b)) return toast('That line already exists.');
-  const id = nextLineId(); S.lines.push({ id, from: a, to: b }); touch(); renderSide(); toast(`Added ${id}: ${a} → ${b}`);
+  const id = nextLineId(); S.lines.push({ id, from: a, to: b }); touch(); renderSide(); renderDrawing(); toast(`Added ${id}: ${a} → ${b}`); connCheck(a, 'joined'); connCheck(b, 'joined');
 }
 
 /* ================= drawing viewer ================= */
@@ -471,14 +471,16 @@ function updateMarkButtons() {
 const SYM_MENU = [
   ['Valves', [['isolation_valve', 'Isolation valve'], ['check_valve', 'Check valve (NRV)'], ['control_valve', 'Control valve (plain)'], ['cv_prv', 'Pressure reducing valve (PRV)'], ['cv_psv', 'Pressure sustaining valve (PSV)'], ['cv_fcv', 'Flow control valve (FCV)'], ['air_valve', 'Air valve / anti-surge'], ['relief_valve', 'Pressure relief valve'], ['scour_valve', 'Scour valve']]],
   ['Pumps and equipment', [['pump', 'Pump'], ['bladder_vessel', 'Bladder surge vessel']]],
+  ['Tanks', [['tank', 'Storage tank'], ['turkeys_nest', "Turkey's nest (dam)"]]],
+  ['Pipework', [['bend', 'Bend (elbow)'], ['tee', 'T-piece'], ['__pipe', 'Pipeline: join two items']]],
   ['Instruments', [['flowmeter', 'Flowmeter']]]];
 function symMenu() {
   let m = document.getElementById('symMenu'); if (m) { m.remove(); return; }
   const b = $('#btnMark'), r = b.getBoundingClientRect(); m = document.createElement('div'); m.id = 'symMenu';
-  m.style.cssText = `position:fixed;left:${Math.min(r.left, window.innerWidth - 300)}px;top:${r.bottom + 4}px;width:290px;max-height:70vh;overflow:auto;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 8px 24px #0004;z-index:60;padding:6px`;
-  m.innerHTML = `<div class="hint" style="padding:2px 6px">Pick a symbol, then click the pipe where it goes. Several can be added; Esc stops. Then press Accept changes.</div>` + SYM_MENU.map(([g, items]) => `<div style="font-weight:700;font-size:11px;color:#475569;padding:6px 6px 2px">${g}</div>` + items.map(([k, n]) => `<button class="btn sm" data-sym="${k}" style="display:flex;gap:8px;align-items:center;width:100%;justify-content:flex-start;margin:1px 0;color:#0f172a;background:#f8fafc"><span style="width:30px;display:inline-block">${symIcon(/^cv_/.test(k) ? 'control_valve' : k, 26)}</span>${n}</button>`).join('')).join('') + `<hr><button class="btn sm" data-sym="__pen" style="width:100%;color:#0f172a;background:#f8fafc">Draw corrections with the pen instead</button>`;
+  m.style.cssText = `position:fixed;left:${Math.min(r.left, window.innerWidth - 300)}px;top:${r.bottom + 4}px;width:290px;max-height:${Math.max(220, window.innerHeight - r.bottom - 16)}px;overflow:auto;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 8px 24px #0004;z-index:60;padding:6px`;
+  m.innerHTML = `<div class="hint" style="padding:2px 6px">Pick a symbol, then click the pipe where it goes (tanks: click an empty spot). Several can be added; Esc stops. Then press Accept changes.</div>` + SYM_MENU.map(([g, items]) => `<div style="font-weight:700;font-size:11px;color:#475569;padding:6px 6px 2px">${g}</div>` + items.map(([k, n]) => `<button class="btn sm" data-sym="${k}" style="display:flex;gap:8px;align-items:center;width:100%;justify-content:flex-start;margin:1px 0;color:#0f172a;background:#f8fafc"><span style="width:30px;display:inline-block">${symIcon(/^cv_/.test(k) ? 'control_valve' : k, 26)}</span>${n}</button>`).join('')).join('') + `<hr><button class="btn sm" data-sym="__pen" style="width:100%;color:#0f172a;background:#f8fafc">Draw corrections with the pen instead</button>`;
   document.body.appendChild(m);
-  m.onclick = ev => { const x = ev.target.closest('[data-sym]'); if (!x) return; const k = x.dataset.sym; m.remove(); if (k === '__pen') { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); } else { if (view.mark) { view.mark = false; $('#drStage').classList.remove('marking'); updateMarkButtons(); } insStart(k); } };
+  m.onclick = ev => { const x = ev.target.closest('[data-sym]'); if (!x) return; const k = x.dataset.sym; m.remove(); if (k === '__pipe') { if (view.mark) { view.mark = false; $('#drStage').classList.remove('marking'); updateMarkButtons(); } view.ins = null; updateInsBar(); view.conn = true; view.connFrom = null; toast('Pipeline: click the upstream item, then the downstream item. Esc to stop.'); } else if (k === '__pen') { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); } else { if (view.mark) { view.mark = false; $('#drStage').classList.remove('marking'); updateMarkButtons(); } insStart(k); } };
   setTimeout(() => document.addEventListener('click', function f(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', f); } }), 0);
 }
 function bindMarkupButtons() {
@@ -1198,11 +1200,11 @@ function bindSide() {
     if (a === 'ltab') { view.listTab = id; renderSide(); }
     else if (a === 'stTog') { stToggle(id); renderSide(); }
     if (a === 'okEl') { E(id).confirmed = true; touch(); renderSide(); }
-    if (a === 'delEl') { delEl(id); touch(); renderSide(); }
+    if (a === 'delEl') { delElSmart(id); touch(); renderSide(); }
     if (a === 'addNode') addNode(id);
     if (a === 'addBranch') { const e = addBranchOnLine(id, ($('#addBrType') || {}).value || 'relief_valve', .5); if (e) { touch(); select(e.id); toast(`${e.id} added on a new tee. Set its set pressure and size in the Item tab.`); } else toast('Could not add a branch on this line.'); }
     if (a === 'delNode') { const l = S.lines.find(x => x.id === id); if (l) { l.nodes = lineNodes(l).filter(n => n.id !== t.dataset.nid); if (!l.nodes.length) delete l.nodes; touch(); renderSide(); } }
-    if (a === 'delLine') { S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); }
+    if (a === 'delLine') { connDelLine(id); view.sel = null; touch(); renderSide(); }
     if (a === 'addEl') { let ty = $('#addType').value, kind = ''; if (ty === 'storage_tank' || ty === 'turkeys_nest') { kind = ty; ty = 'tank'; } const e2 = { id: nextTag(ty), type: ty, confirmed: true }; if (kind) { e2.tank_kind = kind; if (kind === 'turkeys_nest') e2.tank_material = 'turkeys_nest_lined'; } S.elements.push(e2); view.sel = e2.id; view.tab = 'item'; touch(); renderSide(); }
     if (a === 'lineTo') { addLine(id, $('#newLineTo').value); }
     if (a === 'addFluid') { let n = 1; while (S.fluids['F' + n]) n++; S.fluids['F' + n] = { preset: 'raw_fresh', name: REF.fluidPresets.raw_fresh.name }; if (!S.defaults.fluid) S.defaults.fluid = 'F' + n; touch(); renderSide(); }
@@ -1264,3 +1266,39 @@ async function init() {
   try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { if (d) view.dl = d; }).catch(() => {}); } catch {}
 }
 document.addEventListener('DOMContentLoaded', init);
+
+
+/* ================= connection confirmations: is an added item joined up, and what was left behind when one is removed ================= */
+view.connLog = view.connLog || [];
+function connPush(kind, msg) { view.connLog.unshift({ kind, msg, t: Date.now() }); view.connLog = view.connLog.slice(0, 6); connRender(); }
+function connRender() {
+  let b = document.getElementById('connBox'); const L = view.connLog || [];
+  if (!L.length) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'connBox'; b.style.cssText = 'position:fixed;left:12px;bottom:12px;width:430px;max-width:calc(100vw - 24px);max-height:42vh;overflow:auto;background:#fff;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 6px 20px #0004;z-index:55;padding:6px 8px;font-size:12px;color:#0f172a'; document.body.appendChild(b); b.onclick = ev => { if (ev.target.closest('[data-cclr]')) { view.connLog = []; connRender(); } }; }
+  b.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><b>Connections</b><button class="btn sm" data-cclr="1">Clear</button></div>` + L.map(x => `<div style="padding:3px 0;border-top:1px solid #e2e8f0;color:${x.kind === 'ok' ? '#166534' : x.kind === 'bad' ? '#b91c1c' : '#475569'}">${esc(x.msg)}</div>`).join('');
+  b.hidden = view.dtab !== 'pid' && view.dtab !== 'iso';
+}
+function connRole(e) { const t = e.type; return t === 'tank' || t === 'terminal' ? 'end' : t === 'pump' || t === 'bend' || INLINE.has(t) ? 'inline' : t === 'tee' ? 'tee' : ['air_valve', 'relief_valve', 'bladder_vessel', 'scour_valve'].includes(t) ? 'branch' : 'inline'; }
+function connCheck(id, verb) {
+  const e = E(id); if (!e) return; const li = ins(id), lo = outs(id), r = connRole(e), nm = l => `${l.id} (${l.from === id ? l.to : l.from})`;
+  const up = li.map(nm).join(', '), dn = lo.map(nm).join(', '), miss = [];
+  if (r === 'end') { if (!li.length && !lo.length) miss.push('no pipe attached'); }
+  else if (r === 'branch') { if (!li.length) miss.push('no pipe in'); }
+  else if (r === 'tee') { if (!li.length) miss.push('no pipe in'); else if (!lo.length) miss.push('no pipe out'); else if (li.length + lo.length < 3) miss.push('no branch pipe yet (a T-piece needs three pipes)'); }
+  else { if (!li.length) miss.push('no pipe in'); if (!lo.length) miss.push('no pipe out'); }
+  if (miss.length) connPush('bad', `⚠ ${id} is NOT connected: ${miss.join(' and ')}.${li.length ? ` In: ${up}.` : ''}${lo.length ? ` Out: ${dn}.` : ''} Use Mark up → Pipeline, then click ${id} and the item it joins.`);
+  else connPush('ok', `✔ ${id} is connected${verb ? ' (' + verb + ')' : ''}: ${li.length ? 'in from ' + li.map(l => `${l.from} via ${l.id}`).join(', ') : 'no inlet needed'}${lo.length ? '; out to ' + lo.map(l => `${l.to} via ${l.id}`).join(', ') : '; no outlet needed'}.`);
+}
+function connSnap(id) { return { ins: ins(id).map(l => ({ ...l })), outs: outs(id).map(l => ({ ...l })) }; }
+function connRemoved(id, snap) {
+  const before = S.lines.length; const gone = [...snap.ins, ...snap.outs].filter(l => !S.lines.some(x => x.id === l.id));
+  const joined = snap.ins.length === 1 && snap.outs.length === 1 && S.lines.some(x => x.id === snap.ins[0].id && x.to === snap.outs[0].to);
+  if (joined) connPush('info', `✖ ${id} removed. ${snap.ins[0].id} now runs ${snap.ins[0].from} → ${snap.outs[0].to}: the pipe is still continuous.`);
+  else { const left = []; snap.ins.forEach(l => { if (E(l.from) && !outs(l.from).length && connRole(E(l.from)) !== 'end') left.push(`${l.from} has no outlet`); }); snap.outs.forEach(l => { if (E(l.to) && !ins(l.to).length && connRole(E(l.to)) !== 'end') left.push(`${l.to} has no inlet`); });
+    connPush(left.length ? 'bad' : 'info', `✖ ${id} removed${gone.length ? ' with line ' + gone.map(l => l.id).join(', ') : ''}.${left.length ? ' DETACHED: ' + left.join('; ') + '.' : ''}`); }
+}
+function connDelLine(id) {
+  const l = S.lines.find(x => x.id === id); S.lines = S.lines.filter(x => x.id !== id); if (!l) return;
+  const left = []; if (E(l.from) && !outs(l.from).length && connRole(E(l.from)) !== 'end') left.push(`${l.from} has no outlet`); if (E(l.to) && !ins(l.to).length && connRole(E(l.to)) !== 'end') left.push(`${l.to} has no inlet`);
+  connPush(left.length ? 'bad' : 'info', `✖ Line ${id} (${l.from} → ${l.to}) deleted.${left.length ? ' DETACHED: ' + left.join('; ') + '.' : ' Both ends are still joined to other lines.'}`);
+}

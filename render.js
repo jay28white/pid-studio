@@ -231,7 +231,7 @@ function renderPID(opts = {}) {
       [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${mk}${pnS}`), ...(t2 ? [R2] : [])],
       [R1(`${l.id}  ${dnS} ${matAbbr(mat)}${mk}${pnS}`)], [R1(`${l.id}  ${dnS}`)], [R1(l.id)]];
     const lab = placeLineLabel(PL, pts, tiers, l.id, 2 + Math.min(2, (num(dn) || 100) / 150));
-    if (lab) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
+    if (lab && !opts.hideLineLabels) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
     if (paint && paint.lines[l.id]) { const pc = paint.lines[l.id], br = pc === '#8b5a2b'; s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${pc}" stroke-width="${br ? 12 : 14}" opacity="${br ? .75 : .5}" ${br ? 'stroke-dasharray="14 8"' : ''} stroke-linecap="round" stroke-linejoin="round"/>`); if (br) { const mp = pts[Math.floor(pts.length / 2)], mp2 = pts[Math.max(0, Math.floor(pts.length / 2) - 1)]; s.push(`<text x="${(mp[0] + mp2[0]) / 2}" y="${(mp[1] + mp2[1]) / 2 - 12}" font-size="13" font-weight="800" fill="#8b5a2b" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">ADD</text>`); } }
     if (!paint && S.hydSec && S.hydSec.includes(l.id) && !(view.sec || []).includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2563eb" stroke-width="14" opacity=".42" stroke-linecap="round" stroke-linejoin="round"/>`);
@@ -251,6 +251,8 @@ function renderPID(opts = {}) {
         if (cl) s.push(`<line x1="${p[0] - 14}" y1="${p[1] - 14}" x2="${p[0] + 14}" y2="${p[1] + 14}" stroke="#dc2626" stroke-width="3"/><line x1="${p[0] + 14}" y1="${p[1] - 14}" x2="${p[0] - 14}" y2="${p[1] + 14}" stroke="#dc2626" stroke-width="3"/>`); } }
     if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { p: p, x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
+    if ((e.type === 'bend' || e.type === 'tee') && !forExport) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${e.type === 'bend' ? 9 : 12}" fill="#fff" fill-opacity=".9" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="3 2" style="cursor:grab"><title>${e.type === 'bend' ? 'Bend' : 'T-piece'} ${esc(e.id)}: drag to move</title></circle>`);
+    if (e.type === 'bend') s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="3.2" fill="${INK}"/>`);
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
       const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });
       const seen = new Set(); pd.forEach(q => { const k = q.join(','); if (seen.has(k)) return; seen.add(k); const c = [p[0] + q[0] * 10, p[1] + q[1] * 10], nn = [-q[1], q[0]]; s.push(`<line x1="${c[0] + nn[0] * 5.5}" y1="${c[1] + nn[1] * 5.5}" x2="${c[0] - nn[0] * 5.5}" y2="${c[1] - nn[1] * 5.5}" stroke="${INK}" stroke-width="2"/>`); });

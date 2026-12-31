@@ -340,21 +340,29 @@ function mitDlg() {
 }
 
 /* ================= manual insertion of the mitigation devices + Delete key ================= */
-const INS_NAMES = { pump: 'Pump', flowmeter: 'Flowmeter', control_valve: 'Control valve', scour_valve: 'Scour valve', isolation_valve: 'Isolation valve', check_valve: 'Check valve', relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel', cv_prv: 'Pressure reducing valve', cv_psv: 'Pressure sustaining valve', cv_fcv: 'Flow control valve' };
+const INS_NAMES = { tank: 'Storage tank', turkeys_nest: "Turkey's nest", bend: 'Bend', tee: 'T-piece', pump: 'Pump', flowmeter: 'Flowmeter', control_valve: 'Control valve', scour_valve: 'Scour valve', isolation_valve: 'Isolation valve', check_valve: 'Check valve', relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel', cv_prv: 'Pressure reducing valve', cv_psv: 'Pressure sustaining valve', cv_fcv: 'Flow control valve' };
 function updateInsBar() {
   const bar = $('#insBar'); if (!bar) return;
   if (view.dtab !== 'pid') view.ins = null;
-  bar.hidden = view.dtab !== 'pid';
+  bar.hidden = view.dtab !== 'pid'; try { connRender(); } catch (e) { }
   bar.querySelectorAll('[data-ins]').forEach(b => { b.classList.toggle('on', view.ins === b.dataset.ins); b.onclick = () => insStart(view.ins === b.dataset.ins ? null : b.dataset.ins); });
   const st = $('#drStage'); if (st) st.classList.toggle('inserting', !!view.ins);
 }
 function insStart(type) {
   if (type && view.dtab !== 'pid') { const t = document.querySelector('.dtab[data-d=pid]'); if (t) t.click(); }
   view.ins = type; updateInsBar();
-  if (type) toast(`${INS_NAMES[type]}: now click the pipe on the P&ID where it goes (Esc to cancel).`);
+  if (type) { view.conn = false; view.connFrom = null; toast(type === 'tank' || type === 'turkeys_nest' ? `${INS_NAMES[type]}: click an empty spot on the P&ID to place it, then join it with Mark up → Pipeline (Esc to cancel).` : `${INS_NAMES[type]}: now click the pipe on the P&ID where it goes (Esc to cancel).`); }
+}
+function placeTank(ev) {
+  let q = null; try { const sv = $('#drStage').querySelector('svg'), pt = sv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; q = pt.matrixTransform(sv.getScreenCTM().inverse()); } catch (e) { q = null; }
+  const kind = view.ins, e = { id: nextTag('tank'), type: 'tank', tank_kind: kind === 'turkeys_nest' ? 'turkeys_nest' : 'storage_tank', conf: 1, manual: true, confirmed: true };
+  S.elements.push(e); touch(); renderDrawing();
+  try { const p = computeLayout(view.layoutMode).pos[e.id]; if (p && q) { e.mx = Math.round((q.x - p[0]) / 10) * 10; e.my = Math.round((q.y - p[1]) / 10) * 10; } } catch (x) { console.error(x); }
+  view.ins = null; updateInsBar(); touch(); renderDrawing(); select(e.id); connCheck(e.id, 'added'); toast(`${e.id} placed. Join it with Mark up → Pipeline, set its levels in the Item tab, then press Accept changes.`); return true;
 }
 function insClick(ev) {
   if (!view.ins || view.dtab !== 'pid') return false;
+  if (view.ins === 'tank' || view.ins === 'turkeys_nest') return placeTank(ev);
   const g = ev.target.closest('[data-id]'), l = g && S.lines.find(x => x.id === g.dataset.id);
   if (!l) { toast('Click on a pipe (a line) to place the ' + INS_NAMES[view.ins].toLowerCase() + ', or press Esc to cancel.'); return true; }
   let f = .5;
@@ -370,7 +378,7 @@ function insClick(ev) {
   insDlg(view.ins, l, f); return true;
 }
 async function insDlg(type, l, f) {
-  if (['isolation_valve', 'check_valve', 'control_valve', 'pump', 'flowmeter', 'scour_valve'].includes(type)) { const e = type === 'scour_valve' ? addBranchOnLine(l.id, type, f) : addInline(l.id, type, f); touch(); renderDrawing(); if (e) { select(e.id); toast(`${e.id} added to ${l.id}. Click another pipe to add another, Esc to stop. Set its data in the Item tab, then press Accept changes.`); } return; }
+  if (['isolation_valve', 'check_valve', 'control_valve', 'pump', 'flowmeter', 'scour_valve', 'bend', 'tee'].includes(type)) { const e = type === 'scour_valve' ? addBranchOnLine(l.id, type, f) : addInline(l.id, type, f); touch(); renderDrawing(); if (e) { select(e.id); try { connCheck(e.id, 'added'); } catch (x) { console.error(x); } toast(`${e.id} added to ${l.id}. Click another pipe to add another, Esc to stop. Set its data in the Item tab, then press Accept changes.`); } return; }
   if (/^cv_/.test(type)) return vcvInsDlg(type, l, f);
   const mainDn = num(lget(l, 'dn')) || 100, pn = num(lget(l, 'pressure_class')) || 16, nm = INS_NAMES[type];
   const fld = (k, lab, v, unit, hint) => `<div class="fld"><label>${lab}${unit ? ' (' + unit + ')' : ''}</label><input data-mf="${k}" value="${esc(v)}">${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
@@ -399,19 +407,20 @@ async function insDlg(type, l, f) {
 }
 function delElSmart(id) {
   const e = E(id); if (!e) return false;
-  const li = ins(id), lo = outs(id);
+  const li = ins(id), lo = outs(id), sn = typeof connSnap === 'function' ? connSnap(id) : null;
   if (li.length === 1 && !lo.length && E(li[0].from) && E(li[0].from).type === 'tee') { mitRemoveEl(e); }   // a branch device: remove it and close up the tee
   else if (li.length === 1 && lo.length === 1) { const a = li[0], b = lo[0]; if (num(a.length_m) > 0 && num(b.length_m) > 0) a.length_m = +(a.length_m + b.length_m).toFixed(1); a.to = b.to; S.lines = S.lines.filter(x => x !== b); S.elements = S.elements.filter(x => x !== e); }   // in-line item: the pipe stays continuous
   else delEl(id);
-  if (view.sel === id) view.sel = null; return true;
+  if (view.sel === id) view.sel = null; try { if (sn) connRemoved(id, sn); } catch (x) { console.error(x); } return true;
 }
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && view.ins) { insStart(null); return; }
+  if (ev.key === 'Escape' && view.conn && view.dtab === 'pid') { view.conn = false; view.connFrom = null; toast('Pipeline mode off.'); return; }
   if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target, typing = /^(input|textarea|select)$/i.test(t.tagName || '') || t.isContentEditable;
   if (typing || $('#modalRoot').innerHTML.trim() || !['pid', 'iso'].includes(view.dtab) || !view.sel) return;
   const id = view.sel;
   if (E(id)) { ev.preventDefault(); delElSmart(id); touch(); renderSide(); toast(`${id} deleted (Ctrl+Z brings it back).`); }
-  else if (S.lines.some(l => l.id === id)) { ev.preventDefault(); S.lines = S.lines.filter(l => l.id !== id); view.sel = null; touch(); renderSide(); toast(`Line ${id} deleted (Ctrl+Z brings it back).`); }
+  else if (S.lines.some(l => l.id === id)) { ev.preventDefault(); connDelLine(id); view.sel = null; touch(); renderSide(); toast(`Line ${id} deleted (Ctrl+Z brings it back).`); }
 });

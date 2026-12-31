@@ -298,3 +298,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 10z
 - P&ID: the Mark up button now opens a symbol menu (valves, PRV / PSV / FCV, air valve, relief valve, scour valve, pump, surge vessel, flowmeter). Pick one, click the pipe where it goes (repeat for more, Esc stops), then press Accept changes. Pen markup is still available from the same menu.
 - Lists tab: new "Open / closed, on / off" list. Valves open / closed and pumps on / off with one click, plus the status of every pipeline (flowing, no flow, isolated). The Item tab has the same state button for the selected valve or pump.
+
+## Build 11a
+- Mark up menu: added Storage tank, Turkey's nest (click an empty spot), Bend, T-piece and Pipeline (click the upstream then the downstream item; Esc stops). The menu now fits the screen height.
+- Connection confirmations: every added or joined item reports whether it is connected (which lines in and out) or NOT connected. Removing an item or a line reports what was rejoined or left detached. Shown in the Connections box (bottom left of the P&ID tab).
+- Bends and T-pieces are now visible, draggable elements on the P&ID (dashed handle ring); bends were previously invisible so could not be grabbed.
+- Hydraulics: the P&ID copy is replaced by a link to the P&ID tab. The Results by line table is replaced by a zoomable P&ID showing flow, velocity and operating pressure (plus surge envelope after a transient run) on each line, colour coded green / amber / red (out of range). The table stays under a collapsed heading.

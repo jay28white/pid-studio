@@ -363,7 +363,7 @@ function hydPane() {
       h += `<div class="sec"><h3>Air valves ON vs OFF <span class="hint">same event, same data</span></h3><div class="tw"><table class="t"><thead><tr><th></th><th>Air valves ON</th><th>Air valves OFF</th></tr></thead><tbody><tr><td>Maximum pressure (kPa)</td><td class="n">${hydFmt(on.mx)}</td><td class="n">${hydFmt(off.mx)}</td></tr><tr><td>Minimum pressure (kPa)</td><td class="n">${hydFmt(on.mn)}</td><td class="n">${hydFmt(off.mn)}</td></tr><tr><td>Vapour-clamp steps (column separation)</td><td class="n">${on.cav}</td><td class="n">${off.cav}</td></tr><tr><td>Peak air admitted (L)</td><td class="n">${on.air.toFixed(1)}</td><td class="n">&ndash;</td></tr><tr><td>Peak air inflow (${fL()})</td><td class="n">${fr(on.inn, 1)}</td><td class="n">&ndash;</td></tr></tbody></table></div><p class="hint">Air valve model: orifice flow in and out at the tee, air volume tracked, no air-pocket compressibility. Indicative: confirm with the valve supplier's air-flow curves.</p></div>`; }
     h += hydCharts(r);
     try { h += avAnimHTML(r); } catch (e) { console.error(e); }
-    h += `<div class="sec"><h3>P&amp;ID with the warnings and errors <span class="hint">red = error, orange = warning${Array.isArray(S.hydSec) && S.hydSec.length ? '; blue = the section being simulated' : ''}</span></h3><div class="lgpid" id="hydPid"></div></div>`;
+    h += `<div class="sec"><h3>P&amp;ID with the warnings and errors <button class="btn sm" data-hact="gopid">→ Open the P&amp;ID tab</button></h3><div class="hint">The drawing now lives on the P&amp;ID tab (red = error, orange = warning). Results by line are shown on the diagram below.</div></div>`;
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.filter(f => !secIds || !f.ids.length || f.ids.some(inSec)).map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
     const nds = hydNodes(r).filter(n => inSec(n.line));
@@ -371,10 +371,11 @@ function hydPane() {
     h += hydNodeForm(r);
     // per-line table
     const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
-    h += `<div class="sec"><h3>Results by line</h3><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q ${fL()}</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
+    h += hydResHTML(r, inSec);
+    h += `<details class="sec"><summary><strong>Table of the same results</strong> (for copying)</summary><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q ${fL()}</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
     st.pipes.filter(x => inSec(x.id)).forEach(x => { const q = tp[x.id], bad = (q && (q.pmax > q.rating * q.surge || q.pmin <= -95)) || x.pS > x.p.ratingKPa;
       h += `<tr class="${bad ? 'rowbad' : ''}" data-hsel="${esc(x.id)}"><td>${esc(x.id)}</td><td>DN${x.p.dn} ${esc(x.p.mat)} PN${x.p.pn}</td><td class="n">${(x.p.D * 1000).toFixed(0)}</td><td class="n">${x.p.L}</td><td class="n">${fr(x.Q, 1)}</td><td class="n">${Math.abs(x.V).toFixed(2)}</td><td class="n">${x.hfkm.toFixed(2)}</td><td class="n">${x.f.toFixed(4)}</td><td class="n">${hydFmt(x.pS)}</td><td class="n">${hydFmt(x.pT)}</td><td class="n">${hydFmt(x.p.ratingKPa)}</td>${q ? `<td class="n">${hydFmt(q.pmax)}</td><td class="n">${hydFmt(q.pmin)}</td><td class="n">${hydFmt(q.a)}</td>` : ''}</tr>`; });
-    h += `</tbody></table></div></div>`;
+    h += `</tbody></table></div></details>`;
     if (r.assume.length || r.warn.length) h += `<details class="sec" ${r.assume.length < 6 ? 'open' : ''}><summary><strong>Assumptions used (${r.assume.length + r.warn.length})</strong>: replace with real data</summary><ul class="alist">${[...r.warn, ...r.assume].map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>`;
     h += `<details class="sec"><summary><strong>Method and limits</strong></summary><ul class="alist"><li>Steady state: Darcy-Weisbach with Colebrook-White friction (laminar below Re 2000), minor losses as K v²/2g, solved with the global gradient algorithm over the whole network (parallel pump trains included).</li><li>Transients: method of characteristics with explicit quasi-steady friction, fixed-speed pump with rotating inertia, check valve with optional closing delay, valve closing curve (opening^1.5), tanks as constant-head reservoirs. Wave speed from fluid bulk modulus and pipe modulus/wall (starter material table in hydro.js).</li><li>Not modelled: air valves (admission or release), column separation and rejoining, unsteady friction, pump reverse rotation and turbine mode, tank level change, VSD ramps. Pressure is clamped at vapour pressure and flagged.</li><li>Check against a recognised surge package and the pipe/valve supplier ratings before design use. Every number here is a draft estimate.</li></ul></details>`;
     h += `</div>`;
@@ -400,6 +401,8 @@ function hydRender() {
       else if (a === 'grpOn' || a === 'grpOff') { const g = b.dataset.g; S.elements.filter(e => e.type === 'pump' && (g === 'bores' ? lgIsBore(e) : e.id === g)).forEach(e => { HYD.p.off[e.id] = a === 'grpOff'; }); }
       else if (a === 'all') { busyRun('Running all five cases...', () => { Object.keys(SCEN).forEach(k => hydDo(k)); HYD.p.scenario = 'steady'; hydDo('steady'); }, 1400).then(() => { hydRender(); toast('All five cases run.'); }); return; }
       else if (a === 'all0') { toast('All five cases run. Results shown for the last (steady) case; switch case to view each. Summary in the Excel export.'); }
+      else if (a === 'gopid') { const t = $$('.dtab').find(x => x.dataset.d === 'pid'); if (t) t.click(); return; }
+      else if (a === 'resz') { hydResZoom(b.dataset.k); return; }
       else if (a === 'chart') HYD.p.chart = b.dataset.k;
       else if (a === 'xs') HYD.p.xs = b.dataset.k;
       else if (a === 'xlsx') { hydExport(); return; }
@@ -421,7 +424,7 @@ function hydRender() {
     const tk = ev.target.dataset.htk; if (tk) { const [tid, key] = tk.split('.'), te = E(tid); if (te) { const v = ev.target.value; if (key === 'hyd_lvl') te.hyd_lvl = v; else if (v === '') delete te[key]; else te[key] = +v; touch(); hydRender(); } }
     if (ev.target.dataset.hav) { HYD.p[ev.target.dataset.hav] = ev.target.checked; }
   };
-  try { hydPidInit(); } catch (e) { console.error(e); }
+  try { hydResInit(); } catch (e) { console.error(e); }
   if (!HYD.p.valve) { const v = S.elements.find(e => e.type === 'isolation_valve'); if (v) HYD.p.valve = v.id; }
   if (HYD.anim && HYD.anim.raf) cancelAnimationFrame(HYD.anim.raf);
   if (HYD.last && HYD.last.tr) try { hydAnimBind(HYD.last); } catch (e) { console.error(e); }
@@ -441,4 +444,73 @@ function hydExport() {
   if (HYD.all) add('All cases', [['Case', 'Max pressure (kPa)', 'Min pressure (kPa)', 'Errors', 'Warnings'], ...Object.entries(HYD.all).map(([k, v]) => [v.label, v.gmax ? +v.gmax.v.toFixed(0) : '', v.gmin ? +v.gmin.v.toFixed(0) : '', v.err, v.warn])]);
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   saveFile(`${S.project.drawing_no}_hydraulics_${r.kind}_rev${S.project.revision}.xlsx`, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+}
+
+
+/* ================= Results diagram: flow, velocity and pressure on the P&ID, colour coded against the acceptable ranges ================= */
+const HRES = { vLo: 0.3, vAmb: 0.9, pAmb: 0.8, qAmb: 0.10, qRed: 0.25, pLo: 0 };
+const HRC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
+function hydResStat(x, q, l, vmax) {
+  const out = {}, V = Math.abs(x.V), Q = x.Q, rat = x.p.ratingKPa;
+  // velocity
+  out.v = V > vmax ? 'bad' : V > vmax * HRES.vAmb || (Math.abs(Q) > 1e-6 && V < HRES.vLo) ? 'amb' : Math.abs(Q) < 1e-6 ? 'none' : 'ok';
+  // pressure: steady (and the transient envelope when it has been run)
+  const pHi = Math.max(x.pS, x.pT), pLo = Math.min(x.pS, x.pT); let st = 'ok';
+  if (has(rat) && pHi > rat) st = 'bad'; else if (pLo < HRES.pLo) st = 'bad'; else if (has(rat) && pHi > rat * HRES.pAmb) st = 'amb';
+  if (q) { if (has(q.rating) && q.pmax > q.rating * (q.surge || 1)) st = 'bad'; else if (q.pmin <= -95) st = 'bad'; else if (st === 'ok' && has(q.rating) && q.pmax > q.rating * (q.surge || 1) * HRES.pAmb) st = 'amb'; }
+  out.p = st;
+  // flow: against the design flow on the line (or the pump duty) when one is given
+  const dq = l ? num(lget(l, 'flow_ls')) : null; let fs = Math.abs(Q) < 1e-6 ? 'none' : Q < 0 ? 'amb' : 'ok';
+  if (has(dq) && dq > 0 && Math.abs(Q) >= 1e-6) { const dev = Math.abs(Math.abs(Q) - dq) / dq; fs = dev > HRES.qRed ? 'bad' : dev > HRES.qAmb ? 'amb' : 'ok'; }
+  out.q = fs; out.dq = dq;
+  const rank = { none: 0, ok: 1, amb: 2, bad: 3 }; out.w = [out.q, out.v, out.p].reduce((a, b) => rank[b] > rank[a] ? b : a, 'none');
+  return out;
+}
+function hydResHTML(r, inSec) {
+  const vmax = REF.criteria.vMax;
+  return `<div class="sec" id="hydResSec"><h3>Results on the P&amp;ID <span class="hint">flow, velocity and operating pressure on every line</span></h3>
+  <div class="chips" style="align-items:center"><button class="chip" data-hact="resz" data-k="in">Zoom +</button><button class="chip" data-hact="resz" data-k="out">Zoom −</button><button class="chip" data-hact="resz" data-k="fit">Fit</button><span class="muted small">Wheel zooms, drag pans. Click a line for its detail.</span></div>
+  <div class="chips" style="gap:12px;font-size:12px"><span><b style="color:${HRC.ok}">■</b> in range</span><span><b style="color:${HRC.amb}">■</b> near the limit</span><span><b style="color:${HRC.bad}">■</b> OUT OF RANGE</span><span><b style="color:${HRC.none}">■</b> no flow</span></div>
+  <div class="muted small">Ranges: velocity ${HRES.vLo}–${vmax} m/s (amber above ${(vmax * HRES.vAmb).toFixed(2)} or below ${HRES.vLo}); pressure from 0 kPa up to the pipe rating (amber above ${HRES.pAmb * 100}% of rating; with a transient run also the surge envelope against rating × surge allowance, and vacuum); flow within ±${HRES.qAmb * 100}% of the line's design flow (amber), ±${HRES.qRed * 100}% (red), when a design flow is set on the line. Red on the line = any of the three is out of range.</div>
+  <div class="lgpid" id="hydRes" style="min-height:360px;cursor:grab"></div></div>`;
+}
+const HZ = { z: 0 };
+function hydResZoom(k) {
+  const host = $('#hydRes'), sv = host && host.querySelector('svg'); if (!sv) return;
+  if (k === 'fit') { HZ.z = 0; hydResInit(); return; }
+  const f = k === 'in' ? 1.3 : 1 / 1.3; HZ.apply && HZ.apply(HZ.z * f, host.clientWidth / 2, host.clientHeight / 2);
+}
+function hydResInit() {
+  const host = $('#hydRes'); if (!host) return; const r = HYD.last; if (!r || !r.steady || !r.net) { host.innerHTML = '<div class="hint">Run the simulation to see the results here.</div>'; return; }
+  const vmax = REF.criteria.vMax, tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {}, sec = Array.isArray(S.hydSec) && S.hydSec.length ? new Set(S.hydSec) : null;
+  const paint = { lines: {}, els: {}, badge: {} }, stat = {};
+  r.steady.pipes.forEach(x => { const l = S.lines.find(y => y.id === x.id); if (!l) return; const st = hydResStat(x, tp[x.id], l, vmax); stat[x.id] = { st, x }; paint.lines[x.id] = HRC[st.w]; });
+  let rw = 1000, rh = 600, svg = '';
+  try { const o = renderPID({ mode: view.layoutMode, findings: [], selected: null, dots: false, paint, hideLineLabels: true }); svg = o.svg; rw = o.w; rh = o.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&amp;ID.</div>'; return; }
+  const lay = computeLayout(view.layoutMode), lab = [], placed = [];
+  Object.keys(stat).forEach(id => {
+    const rt = lay.routes[id]; if (!rt || rt.length < 2) return; const { st, x } = stat[id], q = tp[id], faded = sec && !sec.has(id);
+    let bi = 0, bl = -1; for (let i = 0; i < rt.length - 1; i++) { const d = Math.hypot(rt[i + 1][0] - rt[i][0], rt[i + 1][1] - rt[i][1]); if (d > bl) { bl = d; bi = i; } }
+    const a = rt[bi], b = rt[bi + 1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1; let nx = -dy / len, ny = dx / len; if (ny > 0 || (Math.abs(ny) < .01 && nx < 0)) { nx = -nx; ny = -ny; }
+    const r1 = `${id}  ${fr(Math.abs(x.Q), 1)} ${fL()}`, r2 = `${Math.abs(x.V).toFixed(2)} m/s`, r3 = `${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, r4 = q ? `surge ${hydFmt(q.pmin)} … ${hydFmt(q.pmax)} kPa` : '';
+    const rows = [[r1, st.q, true], [r2, st.v, false], [r3, st.p, false]]; if (r4) rows.push([r4, st.p, false]);
+    const w = Math.max(...rows.map(t => t[0].length)) * 5 + 8, h = rows.length * 11 + 6, base = Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2 + 7;
+    let cx = 0, cy = 0, tries = 0; const hit = (x, y) => placed.some(q => Math.abs(q[0] - x) < (q[2] + w) / 2 + 3 && Math.abs(q[1] - y) < (q[3] + h) / 2 + 3);
+    for (; tries < 14; tries++) { const side = tries % 2 ? -1 : 1, k = 1 + Math.floor(tries / 2) * 0.9, along = Math.floor(tries / 4) * (w * .55) * (tries % 4 < 2 ? 1 : -1); cx = mx + side * nx * base * k + (dx / len) * along; cy = my + side * ny * base * k + (dy / len) * along; if (!hit(cx, cy)) break; }
+    placed.push([cx, cy, w, h]);
+    lab.push(`<g data-id="${esc(id)}" class="hit" opacity="${faded ? .35 : 1}"><rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="#fff" fill-opacity=".94" stroke="${HRC[st.w]}" stroke-width="${st.w === 'bad' ? 2.4 : 1.2}"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - h / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${t[2] || t[1] === 'bad' ? 700 : 500}" fill="${HRC[t[1]]}">${esc(t[0])}</text>`).join('')}</g>`);
+  });
+  host.innerHTML = svg.replace(/<\/svg>\s*$/, lab.join('') + '</svg>');
+  const sv = host.querySelector('svg'); if (!sv) return;
+  const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1;
+  sv.removeAttribute('style'); sv.style.maxWidth = 'none'; sv.style.minWidth = '0';
+  const apply = (z, cx, cy) => { const old = HZ.z || 1, ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; HZ.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * HZ.z); sv.setAttribute('height', rh * HZ.z); host.scrollLeft = ax * HZ.z - cx; host.scrollTop = ay * HZ.z - cy; };
+  HZ.apply = apply; if (!HZ.z) HZ.z = Math.max(.3, Math.min(1.2, host.clientWidth / rw));
+  sv.setAttribute('width', rw * HZ.z); sv.setAttribute('height', rh * HZ.z);
+  host.style.height = Math.min(720, Math.max(380, rh * HZ.z + 14)) + 'px';
+  host.onwheel = ev => { ev.preventDefault(); const b = host.getBoundingClientRect(); apply(HZ.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), ev.clientX - b.left, ev.clientY - b.top); };
+  let dr = null; host.onpointerdown = ev => { dr = { x: ev.clientX, y: ev.clientY, sl: host.scrollLeft, st: host.scrollTop, m: false }; };
+  host.onpointermove = ev => { if (!dr) return; const dx = ev.clientX - dr.x, dy = ev.clientY - dr.y; if (!dr.m && Math.hypot(dx, dy) < 4) return; if (!dr.m) { dr.m = true; try { host.setPointerCapture(ev.pointerId); } catch {} host.style.cursor = 'grabbing'; } host.scrollLeft = dr.sl - dx; host.scrollTop = dr.st - dy; };
+  host.onpointerup = host.onpointercancel = () => { if (dr && dr.m) HZ.noClick = true; dr = null; host.style.cursor = 'grab'; };
+  host.onclick = ev => { if (HZ.noClick) { HZ.noClick = false; return; } const g = ev.target.closest('[data-id]'); if (g) select(g.dataset.id); };
 }
