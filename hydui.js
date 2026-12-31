@@ -139,6 +139,7 @@ function hydProfile(r) {
   });
   mk.filter(q => q.e.type === 'pump').forEach(q => { const hu = st.H[q.id + ':u'], hd = st.H[q.id + ':d']; if (hu === undefined || hd === undefined) return; const x = X(q.x);
     o.push(`<line x1="${x}" y1="${Y(hu)}" x2="${x}" y2="${Y(hd)}" stroke="${HC.g}" stroke-width="3"/><polygon points="${x - 5},${Y(hd) + 8} ${x + 5},${Y(hd) + 8} ${x},${Y(hd)}" fill="${HC.g}"/><text x="${x + 8}" y="${(Y(hu) + Y(hd)) / 2}" font-size="10.5" font-weight="700" fill="${HC.g}">${q.id} lift ${(hd - hu).toFixed(1)} m</text>`); });
+  mk.filter(q => q.e.type === 'check_valve').forEach(q => { const hu = st.H[q.id + ':u'], hd = st.H[q.id + ':d']; if (hu === undefined || hd === undefined) return; const x = X(q.x), cl = (hd - hu) > 1; o.push(`<line x1="${x}" y1="${Y(hu)}" x2="${x}" y2="${Y(hd)}" stroke="${cl ? HC.r : HC.g}" stroke-width="3"/>${cl ? `<text x="${x + 6}" y="${Math.min(Y(hu), Y(hd)) - 6}" font-size="10.5" font-weight="700" fill="${HC.r}">${q.id} CLOSED: pump not delivering, the pipe beyond is held up by the tank</text>` : ''}`); });
   // peak annotations on the path
   if (tr) {
     let pk = null, mn = null;
@@ -289,7 +290,12 @@ function hydCharts(r) {
 }
 
 function hydFmt(v, d = 0) { return v === undefined || v === null || !isFinite(v) ? '' : (+v).toFixed(d); }
+function hydNodeForm(r) {   // pressure check points: pick a line and a distance, or put one on every line
+  const ids = (typeof hydMainPath === 'function' ? hydMainPath(r.net) : []).filter(id => S.lines.some(l => l.id === id)), all = ids.length ? ids : S.lines.map(l => l.id);
+  return `<div class="sec"><h3>Pressure check points <span class="hint">read the pressure at any point on a pipe</span></h3><div class="hform" style="flex-wrap:wrap;gap:8px;align-items:center"><label>Pipe <select class="in" style="width:auto" id="hnLine">${all.map(id => `<option>${esc(id)}</option>`).join('')}</select></label><label>Distance from the start of the pipe (m) <input class="in" style="width:90px" id="hnAt" type="number" min="0" step="1" placeholder="half way"></label><button class="btn sm pri" style="width:auto" data-hact="nodeAdd">Add check point</button><button class="btn sm" style="width:auto" data-hact="nodeMid">One on every pipe shown</button>${hydNodes(r).length ? '<button class="btn sm" style="width:auto" data-hact="nodeClr">Remove all</button>' : ''}</div></div>`;
+}
 function hydPane() {
+  try { if (typeof pmAuto === 'function') pmAuto(pmData()); } catch (e) { console.error(e); }   // linked: pump duties follow System information and the P&ID
   const p = HYD.p, r = HYD.last, net = r ? r.net : null;
   const pumps = S.elements.filter(e => e.type === 'pump'), valves = S.elements.filter(e => e.type === 'isolation_valve' || e.type === 'control_valve');
   const sc = Object.keys(SCEN);
@@ -331,7 +337,7 @@ function hydPane() {
     h += `<div class="flist">${r.findings.filter(f => !secIds || !f.ids.length || f.ids.some(inSec)).map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
     const nds = hydNodes(r).filter(n => inSec(n.line));
     if (nds.length) h += `<div class="sec"><h3>Hydraulic nodes <span class="hint">pressures at the points you picked</span></h3><div class="tw"><table class="t"><thead><tr><th>Node</th><th>Line</th><th>Chainage m</th><th>Elev m</th><th>Steady HGL m</th><th>Steady P kPa</th>${r.tr ? '<th>Max surge P kPa</th><th>Min P kPa</th>' : ''}<th>Rating kPa</th></tr></thead><tbody>${nds.map(n => `<tr class="${r.tr && (n.pmax > n.rating * 1.0 || n.pmin <= -95) ? 'rowbad' : ''}" data-hsel="${esc(n.line)}"><td>${esc(n.id)}</td><td>${esc(n.line)}</td><td class="n">${hydFmt(n.at, 1)}</td><td class="n">${hydFmt(n.z, 1)}</td><td class="n">${hydFmt(n.H, 1)}</td><td class="n">${hydFmt(n.pS)}</td>${r.tr ? `<td class="n">${hydFmt(n.pmax)}</td><td class="n">${hydFmt(n.pmin)}</td>` : ''}<td class="n">${hydFmt(n.rating)}</td></tr>`).join('')}</tbody></table></div></div>`;
-    else h += `<p class="hint">Add hydraulic nodes on a pipe (Item tab, pipe line, "Add node") to read pressures at specific points.</p>`;
+    h += hydNodeForm(r);
     // per-line table
     const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
     h += `<div class="sec"><h3>Results by line</h3><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q ${fL()}</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
@@ -362,8 +368,11 @@ function hydRender() {
       else if (a === 'chart') HYD.p.chart = b.dataset.k;
       else if (a === 'xs') HYD.p.xs = b.dataset.k;
       else if (a === 'xlsx') { hydExport(); return; }
+      else if (a === 'nodeAdd') { const lid = ($('#hnLine') || {}).value, l = S.lines.find(x => x.id === lid); if (l) { const at = num($('#hnAt').value); if (at === null) addNode(lid); else { const used = new Set(S.lines.flatMap(x => lineNodes(x).map(n => n.id))); let k = 1; while (used.has('N-' + String(k).padStart(2, '0'))) k++; (l.nodes = l.nodes || []).push({ id: 'N-' + String(k).padStart(2, '0'), at_m: at }); } touch(); hydDo(); hydRender(); } return; }
+      else if (a === 'nodeMid') { const net0 = HYD.last && HYD.last.net; (net0 ? hydMainPath(net0) : []).forEach(id => { const l = S.lines.find(x => x.id === id); if (l && !lineNodes(l).length) addNode(id); }); touch(); hydDo(); hydRender(); return; }
+      else if (a === 'nodeClr') { S.lines.forEach(l => { delete l.nodes; }); touch(); hydDo(); hydRender(); return; }
       else if (a === 'secAll') { delete S.hydSec; touch(); renderDrawing(); }
-      else if (a === 'secPick') { const t = $$('.dtab').find(x => x.dataset.d === 'pid'); if (t) t.click(); view.secMode = false; const sb = $('#btnSec'); if (sb) sb.click(); toast('Click the first line, then the last line of the section, then press Show in Hydraulics.'); return; }
+      else if (a === 'secPick') { const t = $$('.dtab').find(x => x.dataset.d === 'pid'); if (t) t.click(); view.secMode = false; if (!view.hydMode) { const sb = $('#btnHyd'); if (sb) sb.click(); } return; }
       hydRender(); return;
     }
     if (row && ev.target.tagName !== 'INPUT') { select(row.dataset.hsel); }

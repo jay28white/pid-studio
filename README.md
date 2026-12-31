@@ -263,3 +263,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - **Hydraulics section from the P&ID**: Select section on the P&ID tab, then "Show in Hydraulics". The whole system is still solved (so boundary conditions are right); the Hydraulics tab shows only the picked section (profile, charts, tables, findings). Blue halo on the P&ID marks it. "Show the whole system" resets.
 - **Pump selection is linked to System information, the P&ID and Hydraulics (on by default)**: pumps are grouped by destination, pipework/levels/design flow are read from the P&ID, the curves are labelled with the P&ID pump tags, and the curve/speed/pumps running are sent to the Hydraulics tab automatically. A supplier/library curve is kept and sent to the P&ID pumps.
 - **Changeover demo** now runs on the same 3D pump station as the P&ID (the group's real pumps, check valves, tank).
+
+## Build 10u
+- Pump selection: pumps grouped by the tank they feed (all bores to one tank = one group); the design flow is shared out by pump, so one bore with a 10 L/s duty shows 10 L/s, not the whole 30 L/s.
+- Hydraulics: pump duties sync from System information before every run; closed check valves are labelled on the profile (a closed NRV is not a pump lift); "Pressure check points" form (pick pipe and distance, or one on every pipe).
+- P&ID: new "Hydraulics sections" button. Click pipe lines (Shift+click = a whole run); picked lines turn blue; "Show in Hydraulics" opens the tab.
+- Changeover demo: simple schematic (pump, check valve OPEN/SHUT, flow) with the 3D model and chart folded away.

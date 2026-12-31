@@ -75,6 +75,20 @@ function dmText(st) {
   }
   function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 }
+function dmSimpleHTML(st) {   // one row per pump: pump > check valve > header > tank, with plain colours
+  const nm = DM.nm, n = DM.Ntr, rh = 84, W = 760, H = 50 + n * rh, hx = 520, yc = i => 36 + i * rh;
+  let o = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;display:block;background:#fff;border:1px solid #d5dbe8;border-radius:8px" font-family="IBM Plex Sans,Arial">`;
+  o += `<rect x="12" y="${H / 2 - 28}" width="70" height="56" rx="8" fill="#cfe4ff" stroke="#2457b5" stroke-width="2"/><text x="47" y="${H / 2 + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#14213d">${esc(nm.tank)}</text><text x="47" y="${H / 2 + 20}" text-anchor="middle" font-size="9" fill="#475569">suction</text>`;
+  const anyQ = st.Q > .05; o += `<line x1="${hx}" y1="${yc(0)}" x2="${hx}" y2="${yc(n - 1)}" stroke="${anyQ ? '#2f80ed' : '#9aa7bd'}" stroke-width="8"/><line x1="${hx}" y1="${H / 2}" x2="690" y2="${H / 2}" stroke="${anyQ ? '#2f80ed' : '#9aa7bd'}" stroke-width="8"/><rect x="690" y="${H / 2 - 28}" width="60" height="56" rx="8" fill="#e8f3e4" stroke="#3b8f3b" stroke-width="2"/><text x="720" y="${H / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#14213d">Delivery</text><text x="${(hx + 690) / 2}" y="${H / 2 - 12}" text-anchor="middle" font-size="12" font-weight="700" fill="#14213d">${fr(st.Q, 1)} ${fL()}</text>`;
+  for (let i = 0; i < n; i++) {
+    const y = yc(i), on = st.sf[i] > .03, op = st.open[i], q = st.q[i] || 0;
+    o += `<line x1="82" y1="${H / 2}" x2="140" y2="${y}" stroke="#9aa7bd" stroke-width="5"/><line x1="140" y1="${y}" x2="${hx}" y2="${y}" stroke="${op ? '#2f80ed' : '#9aa7bd'}" stroke-width="6"/>`;
+    o += `<circle cx="190" cy="${y}" r="22" fill="${on ? '#bfe8c8' : '#e3e7ef'}" stroke="${on ? '#2e9d57' : '#7b879c'}" stroke-width="2.5"/><polygon points="182,${y - 10} 182,${y + 10} 202,${y}" fill="${on ? '#2e9d57' : '#7b879c'}"/><text x="190" y="${y + 37}" text-anchor="middle" font-size="11" font-weight="700" fill="#14213d">${esc(nm.pumps[i])}${nm.demo[i] ? ' (demo)' : ''}</text><text x="190" y="${y + 51}" text-anchor="middle" font-size="10" fill="#475569">${on ? 'running ' + Math.round(st.sf[i] * 100) + '%' : 'stopped'}</text>`;
+    const cx = 340; o += `<rect x="${cx - 22}" y="${y - 16}" width="44" height="32" rx="6" fill="${op ? '#c9f0d3' : '#fbd5d0'}" stroke="${op ? '#2e9d57' : '#d6453b'}" stroke-width="2.5"/><text x="${cx}" y="${y + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="${op ? '#1b6b3a' : '#a3261d'}">${op ? 'OPEN' : 'SHUT'}</text><text x="${cx}" y="${y + 36}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14213d">${esc(nm.nrv[i])}</text>`;
+    if (q > .05) o += `<text x="430" y="${y - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#1b4fb8">${fr(q, 1)} ${fL()}</text>`;
+  }
+  return o + '</svg>';
+}
 function dmLiveHTML(st) {
   const c = DM.c, nm = DM.nm, sub = st.sub, push = st.push[sub], open = st.open[sub], off = st.sf[sub] < .005, mx = Math.max(DM.hmax, st.H * 1.05), f1 = v => v.toFixed(1);
   const bar = (lab, v, col) => `<div class="dmbar"><span>${lab}</span><div><i style="width:${Math.min(100, v / mx * 100).toFixed(1)}%;background:${col}"></i></div><b>${f1(v)} m</b></div>`;
@@ -126,10 +140,10 @@ function dmHTML(c, d) {
       <label class="chk"><input type="checkbox" data-dm="loop" ${DM.loop ? 'checked' : ''}> Repeat</label>
       <input type="range" id="dmScrub" data-dm="scrub" min="0" max="${Math.round(tl.T * 100)}" value="0" style="flex:1;min-width:160px"><span class="mono small" id="dmClock">0.0 s</span></div>
     <div class="dmstages" id="dmStages">${tl.st.map((s, i) => `<button class="dmchip" data-dm="stage" data-i="${i}">${i + 1}. ${esc(s.name)}</button>`).join('')}</div>
-    <div class="dmrow3"><div class="dmleft"><div id="dm3d"></div><div class="small" style="margin-top:4px"><span class="dmscale"></span> pipe pressure, low to high &nbsp;|&nbsp; <b>Tank</b> &rarr; suction valves &rarr; <b>pumps</b> &rarr; <b>check valves</b> &rarr; discharge valves &rarr; header &rarr; <b>flow meter</b>. ${sup} Drag to turn it, wheel to zoom.</div></div>
-    <div class="dmright" id="dmLive"></div></div>
-    <div class="chartbox" id="dmChart" style="margin-top:8px">${dmChartHTML()}</div>
-    <div class="muted small">The pressure line the pump has to beat is the dark one. The orange line is a pressure gauge at the pump's outlet, just before its check valve: it rises with the pump's speed until it meets the dark line, and that meeting point is the moment the check valve opens. The same thing happens in reverse when the pump stops. Each moment is solved as a steady balance of the pump curves and the system curve at the speeds shown, so the pipeline's inertia is ignored: the Hydraulics tab does the real surge. Real starts take as long as your soft-starter or VSD ramp.</div></div>`;
+    <div class="dmrow3"><div class="dmleft"><div id="dmSimple"></div></div><div class="dmright" id="dmLive"></div></div>
+    <details id="dmDet3d" style="margin-top:8px"><summary><b>Show the 3D model</b> (the P&amp;ID pump station, same pumps and valves)</summary><div id="dm3d"></div><div class="small" style="margin-top:4px">${sup} Drag to turn it, wheel to zoom.</div></details>
+    <details style="margin-top:8px"><summary><b>Show the pressure and flow chart</b></summary><div class="chartbox" id="dmChart" style="margin-top:8px">${dmChartHTML()}</div>
+    <div class="muted small">Dark line = pressure the pumps must beat. Orange = pressure at the pump outlet, before its check valve: when it meets the dark line the check valve opens. Quasi-steady (no pipeline inertia): the Hydraulics tab does the real surge.</div></details></div>`;
 }
 
 /* ---------- run / bind ---------- */
@@ -137,15 +151,17 @@ function dmHTML(c, d) {
 function dmPid(host) {
   const gp = typeof pmGroupPumps === 'function' ? pmGroupPumps(S.pumpSel) : []; if (gp.length < 2 || typeof p3Make !== 'function') return null;
   const ids = gp.slice(0, DM.Ntr).map(p => p.id), lines = new Set(); let sink = '';
-  try { const g = pmGroup(S.pumpSel); sink = g && g.sink ? g.sink.id : ''; lgRoutes(hydBuild()).forEach(r => { if ((!sink || r.sink.id === sink) && r.pumps.some(p => ids.includes(p.id))) r.lines.forEach(l => lines.add(l.id)); }); } catch (e) { return null; }
+  try { const g = pmGroup(S.pumpSel); sink = g && g.sink ? g.sink.id : ''; gp.slice(0, DM.Ntr).forEach(pp => { const r = pmDown(pp); if (r) r.lines.forEach(l => lines.add(l.id)); }); } catch (e) { return null; }
   if (!lines.size) return null;
   const api = p3Make(host, ids.length, 'dm3d', { n: ids.length, h: 540, white: false, demo: { pumps: ids }, route: { pumps: ids, lines: [...lines], open: [], closed: [], title: 'Changeover demo: ' + ids.join(' + ') + (sink ? ' to ' + sink : '') } });
   const up = api.update; api.update = st => up({ sf: st.sf, open: st.open, head: st.H, qp: st.Q, qb: Math.max(1, DM.qmax / 1.5), speed: 100, n: ids.length }); return api;
 }
 function dmInit(c, d) {
   cancelAnimationFrame(DM.raf); DM.playing = false; DM.t = 0; DM.ui = 0; const sec = $('#dmSec'); if (!sec || !DM.tl) return;
-  const host = $('#dm3d'); DM.d3 = null;
-  if (host) { if (!v3Supported() || typeof dmMake !== 'function') host.innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>'; else { try { DM.d3 = dmPid(host) || dmMake(host, { Ntr: DM.Ntr, nm: DM.nm, hmax: DM.hmax, qmax: DM.qmax, Hz: DM.c, hp0: DM.c.r * DM.c.r * DM.c.fit.hp(0) }); } catch (x) { console.error(x); host.innerHTML = '<div class="hint">3D view could not start: ' + esc(x.message) + '</div>'; } } }
+  const host = $('#dm3d'); DM.d3 = null; DM.mk3 = () => { if (DM.d3 || !host) return; host.innerHTML = '';
+  { if (!v3Supported() || typeof dmMake !== 'function') host.innerHTML = '<div class="hint">3D view needs WebGL, which this browser does not offer here.</div>'; else { try { DM.d3 = dmPid(host) || dmMake(host, { Ntr: DM.Ntr, nm: DM.nm, hmax: DM.hmax, qmax: DM.qmax, Hz: DM.c, hp0: DM.c.r * DM.c.r * DM.c.fit.hp(0) }); } catch (x) { console.error(x); host.innerHTML = '<div class="hint">3D view could not start: ' + esc(x.message) + '</div>'; } } }
+  };
+  const dt = $('#dmDet3d'); if (dt) dt.addEventListener('toggle', () => { if (dt.open) { DM.mk3(); if (DM.d3) DM.d3.update(dmState(DM.c, DM.tl, DM.t)); } });
   sec.addEventListener('click', ev => { const b = ev.target.closest('[data-dm]'); if (!b) return; const a = b.dataset.dm;
     if (a === 'play') { if (!DM.playing && DM.t >= DM.tl.T - .05) DM.t = 0; DM.playing = !DM.playing; DM.last = performance.now(); dmPaint(true); }
     else if (a === 'restart') { DM.t = 0; DM.playing = true; DM.last = performance.now(); dmPaint(true); }
@@ -166,6 +182,7 @@ function dmTick(now) {
 function dmPaint(force) {
   const st = dmState(DM.c, DM.tl, DM.t), now = performance.now();
   if (DM.d3) DM.d3.update(st);
+  { const sm = $('#dmSimple'); if (sm && (force || now - DM.ui > 90)) sm.innerHTML = dmSimpleHTML(st); }
   const cur = $('#dmCur'); if (cur && DM.xf) { const x = DM.xf(DM.t); cur.setAttribute('x1', x); cur.setAttribute('x2', x); }
   const clk = $('#dmClock'); if (clk) clk.textContent = DM.t.toFixed(1) + ' s'; const sc = $('#dmScrub'); if (sc && (force || DM.playing)) sc.value = Math.round(DM.t * 100);
   if (force || now - DM.ui > 90) { DM.ui = now; const lv = $('#dmLive'); if (lv) lv.innerHTML = dmLiveHTML(st); document.querySelectorAll('#dmStages .dmchip').forEach((b, i) => b.classList.toggle('on', i === st.i)); }

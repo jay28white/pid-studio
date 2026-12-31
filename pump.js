@@ -420,7 +420,7 @@ function pmPush(quiet) {   // pump tab -> P&ID pumps (so the Hydraulics steady s
 function pmFromModel(quiet) {
   const d = pmData(); let net; try { net = hydBuild(); } catch (e) { if (!quiet) toast('Could not read the model: ' + e.message); return; }
   const grp = pmGroup(d), gp = grp ? grp.pumps : S.elements.filter(e => e.type === 'pump'); d.group = grp ? grp.key : '';
-  const path = grp && grp.route ? grp.route.lines.map(l => l.id) : hydMainPath(net, true); if (!path.length) { if (!quiet) toast('No path from the pumps to a destination in the model yet.'); return; }
+  const path = grp && grp.route ? pmUp(gp[0]).concat(grp.route.lines).map(l => l.id) : hydMainPath(net, true); if (!path.length) { if (!quiet) toast('No path from the pumps to a destination in the model yet.'); return; }
   const secs = []; let Ks = 0; path.forEach(id => { const l = S.lines.find(x => x.id === id), to = net.elems && net.elems[l.to]; secs.push({ name: l.id, mat: lget(l, 'material') || 'PE100', dn: num(lget(l, 'dn')) || 100, pn: num(lget(l, 'pressure_class')) || 16, len: num(lget(l, 'length_m')) || 10, k: 0 }); const from = net.elems && net.elems[l.from]; const k = (from && from.K) || 0; if (k) secs[secs.length - 1].k += k; if (!from && E(l.from) && E(l.from).type === 'tee') secs[secs.length - 1].k += .3; });
   const lastL = S.lines.find(x => x.id === path[path.length - 1]); const lastEl = net.elems && net.elems[lastL.to]; if (lastEl && lastEl.K) secs[secs.length - 1].k += lastEl.K;
   // merge consecutive sections with the same material and DN
@@ -437,7 +437,8 @@ function pmFromModel(quiet) {
     d.curve = fx.map((f, i) => [+(Qd * f).toFixed(1), +Math.max(0, Hs - kp * Qd * Qd * f * f).toFixed(1), +(eta * ef[i]).toFixed(0)]); }
   try { const u = d.suct || (d.suct = pmSuctDefault()), pe2 = gp[0], f0 = E(S.lines.find(x => x.id === path[0]).from); if (f0 && f0.type === 'tank') { const a = tankGeom(f0, 'src'); u.lvl_lo = +(a.base + a.minL).toFixed(2); u.lvl_hi = +(a.base + a.maxL).toFixed(2); } if (pe2 && num(elevOf(pe2)) !== null) u.pump_rl = +num(elevOf(pe2)).toFixed(2); } catch (e) { /* keep suction defaults */ }
   try { const ps = gp; if (ps.length) { d.nInst = Math.max(1, Math.min(6, ps.length)); d.speed = num(ps[0].speed_pct) || 100; PM.n = Math.max(1, Math.min(d.nInst, ps.filter(e => !HYD.p.off[e.id]).length || ps.length)); } } catch (e) { /* keep */ }
-  if (desg) { try { d.resid = 0; const Qd = num(sysData().flow_ls), c0 = pmCalc(d); d.static_lo = d.static_hi = +(desg.Hreq - c0.hsys(Qd, 0).h).toFixed(2); } catch (e) { /* keep */ } }   // system curve passes through the hydraulic duty point (back pressure included)
+  d.designQ = null; if (desg) { const gi = new Set(gp.map(e => e.id)); let Qg = desg.pumps.filter(x => gi.has(x.id)).reduce((a, x) => a + x.Q, 0); if (!(Qg > 0)) Qg = num(sysData().flow_ls) * gp.length / Math.max(1, desg.pumps.length); d.designQ = +Qg.toFixed(2); }
+  if (desg) { try { d.resid = 0; const Qd = d.designQ, c0 = pmCalc(d); d.static_lo = d.static_hi = +(desg.Hreq - c0.hsys(Qd, 0).h).toFixed(2); } catch (e) { /* keep */ } }   // system curve passes through the hydraulic duty point (back pressure included)
   if (d.src !== 'vendor') d.src = 'model'; if (!quiet) toast('Filled from the P&ID model. Check the static head, K values and replace the pump curve with the supplier\'s.');
 }
 function pmExport(c) {
@@ -464,10 +465,10 @@ function pmGroupHTML(d) {
     <p class="muted small">Pipework: ${g.route ? esc(g.route.lines.map(l => l.id).join(' > ')) + ' to ' + esc(g.route.sink.id) : 'no route found yet'}. Curve: ${d.src === 'vendor' ? 'the supplier / library curve chosen below, sent to these P&amp;ID pumps' : 'built from the P&amp;ID pump data (shut-off head, duty flow and head); choose a real pump below to replace it'}. The pumps are treated as identical, in parallel. ${others.length ? 'Not in this group: ' + others.map(x => esc(x.label)).join('; ') + ' (see the group selector).' : ''}</p></div>`;
 }
 function pmFlowCheckHTML(c, d) {   // the design flow, this tab's operating flow and the Hydraulics steady flow must agree
-  const Qd = num(sysData().flow_ls), pumps = pmGroupPumps(d), nRun = pumps.filter(e => !HYD.p.off[e.id]).length || pumps.length || 1;
+  const Qd = d.designQ > 0 && d.link !== false ? d.designQ : num(sysData().flow_ls), pumps = pmGroupPumps(d), nRun = pumps.filter(e => !HYD.p.off[e.id]).length || pumps.length || 1;
   const op = c.ops.lo[Math.max(0, Math.min(c.N, nRun) - 1)], Qp = op && !op.none ? op.Q : 0, gset = new Set(pumps.map(e => e.id));
   let Qh = null; try { const st = HYD.last && HYD.last.steady; if (st) Qh = st.elems.filter(e => e.el.run && gset.has(e.id)).reduce((a, e) => a + Math.max(0, e.Q), 0); } catch (e) { Qh = null; }
-  const ok = (a, b) => a > 0 && b > 0 && Math.abs(a - b) / b < .03, rows = [['Design flow (System information)', Qd > 0 ? fr(Qd, 1) : 'not set'], [`This tab: ${nRun} pump(s) on the system curve`, fr(Qp, 1)], ['Hydraulics tab, steady state', Qh === null ? 'run it' : fr(Qh, 1)]];
+  const ok = (a, b) => a > 0 && b > 0 && Math.abs(a - b) / b < .03, rows = [[d.designQ > 0 && d.link !== false ? 'Design flow for these pumps (System information share)' : 'Design flow (System information)', Qd > 0 ? fr(Qd, 1) : 'not set'], [`This tab: ${nRun} pump(s) on the system curve`, fr(Qp, 1)], ['Hydraulics tab, steady state', Qh === null ? 'run it' : fr(Qh, 1)]];
   const good = (!(Qd > 0) || ok(Qp, Qd)) && (Qh === null || ok(Qp, Qh));
   return `<div class="banner ${good ? 'ok' : 'err'}" style="margin:6px 0"><b>Flow check (${fL()}):</b> ${rows.map(r => `${esc(r[0])}: <b>${esc(r[1])}</b>`).join(' &nbsp;|&nbsp; ')} ${good ? '&nbsp; The tabs agree.' : '<br>These differ. This tab follows the P&amp;ID and System information automatically, so the gap means the pump curve does not meet the design flow on the system curve (or the Hydraulics tab has not been run since the last change). <button class="btn sm" style="width:auto" data-pma="model">Re-fill from the P&amp;ID now</button> then press Run on the Hydraulics tab.'}</div>`;
 }
@@ -484,21 +485,23 @@ function pmP3Upd(c) {
 
 /* ---- pump groups read from the P&ID: pumps that deliver to the same destination share one system curve ---- */
 const PMGC = { sig: '', groups: [] };
+function pmDown(pump) {   // shortest line path from a pump to the first tank (or terminal) downstream; other pumps end a branch
+  const seen = new Set([pump.id]); let q = [{ id: pump.id, ls: [] }], term = null;
+  while (q.length) { const nq = []; for (const n of q) for (const l of outs(n.id)) { const e = E(l.to); if (!e || seen.has(e.id)) continue; seen.add(e.id); const ls = n.ls.concat([l]); if (e.type === 'tank') return { sink: e, lines: ls }; if (e.type === 'terminal' && !term) term = { sink: e, lines: ls }; if (e.type === 'pump') continue; nq.push({ id: e.id, ls }); } q = nq; }
+  return term;
+}
+function pmUp(pump) {   // line path from the suction tank down to the pump (first source found)
+  const seen = new Set([pump.id]); let q = [{ id: pump.id, ls: [] }];
+  while (q.length) { const nq = []; for (const n of q) for (const l of ins(n.id)) { const e = E(l.from); if (!e || seen.has(e.id)) continue; seen.add(e.id); const ls = [l].concat(n.ls); if (e.type === 'tank') return ls; nq.push({ id: e.id, ls }); } q = nq; }
+  return [];
+}
 function pmGroups() {
   const sig = JSON.stringify([S.elements.map(e => e.id + e.type), S.lines.map(l => l.id + l.from + l.to)]);
   if (PMGC.sig === sig) return PMGC.groups;
-  const pumps = S.elements.filter(e => e.type === 'pump'); let groups = [];
-  try {
-    const net = hydBuild(), rts = lgRoutes(net), per = new Map(); pumps.forEach(p => per.set(p.id, []));
-    rts.forEach(r => r.pumps.forEach(p => { if (per.has(p.id)) per.get(p.id).push(r); }));
-    const cnt = new Map(); rts.forEach(r => { if (lgIsStore(r.sink)) cnt.set(r.sink.id, (cnt.get(r.sink.id) || 0) + r.pumps.length); });
-    const duty = (typeof lgAns === 'function' && lgAns('duty', '')) || [...cnt.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-    const m = new Map();
-    pumps.forEach(p => { const rs = per.get(p.id) || []; if (!rs.length) return; const rd = rs.filter(r => r.sink.id === duty).sort((a, b) => a.lines.length - b.lines.length)[0] || rs.filter(r => lgIsStore(r.sink)).sort((a, b) => a.lines.length - b.lines.length)[0] || rs[0]; let g = m.get(rd.sink.id); if (!g) { g = { key: rd.sink.id, sink: rd.sink, pumps: [], route: rd }; m.set(rd.sink.id, g); } g.pumps.push(p); if (g.pumps.length === 1) g.route = rd; });
-    groups = [...m.values()]; groups.forEach(g => { g.label = `${g.pumps.map(p => p.id).join(' + ')} to ${g.sink.id}`; });
-    const loose = pumps.filter(p => !groups.some(g => g.pumps.includes(p))); if (loose.length) groups.push({ key: 'loose', sink: null, pumps: loose, route: null, label: `${loose.map(p => p.id).join(' + ')} (no route to a tank or delivery point yet)` });
-  } catch (e) { groups = []; }
-  if (!groups.length && pumps.length) groups = [{ key: 'all', sink: null, pumps, route: null, label: 'All pumps' }];
+  const pumps = S.elements.filter(e => e.type === 'pump'), m = new Map(), loose = [];
+  pumps.forEach(p => { const r = pmDown(p); if (!r) { loose.push(p); return; } let g = m.get(r.sink.id); if (!g) { g = { key: r.sink.id, sink: r.sink, pumps: [], paths: [], route: null }; m.set(r.sink.id, g); } g.pumps.push(p); g.paths.push(r.lines); if (!g.route) g.route = { lines: r.lines, sink: r.sink }; });
+  const groups = [...m.values()]; groups.forEach(g => { g.label = `${g.pumps.map(p => p.id).join(' + ')} to ${g.sink.id}`; });
+  if (loose.length) groups.push({ key: 'loose', sink: null, pumps: loose, paths: [], route: null, label: `${loose.map(p => p.id).join(' + ')} (no route to a tank yet)` });
   groups.sort((a, b) => b.pumps.length - a.pumps.length);
   PMGC.sig = sig; PMGC.groups = groups; return groups;
 }

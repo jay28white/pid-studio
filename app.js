@@ -239,8 +239,33 @@ function pick(ev) {
     if (view.connFrom !== id) { addLine(view.connFrom, id); }
     view.connFrom = null; return;
   }
+  if (view.hydMode && S.lines.some(l => l.id === id)) { hydToggle(id, ev.shiftKey); return; }
   if (view.secMode && S.lines.some(l => l.id === id)) { secClick(id); return; }
   select(id);
+}
+/* ---- Hydraulics sections: click pipe lines on the P&ID to choose what the Hydraulics tab shows ---- */
+function hydSecOrdered(set) {   // keep the order of the main path so the profile reads source to destination
+  let full = []; try { full = hydMainPath(hydBuild(), true); } catch (e) { /* no net */ }
+  const a = full.filter(id => set.has(id)); return a.concat([...set].filter(id => !a.includes(id)));
+}
+function hydToggle(id, range) {
+  const cur = new Set(Array.isArray(S.hydSec) ? S.hydSec : []); let add = [id];
+  if (range && view.hydAnchor && view.hydAnchor !== id) { const a = S.lines.find(x => x.id === view.hydAnchor), b = S.lines.find(x => x.id === id); if (a && b) add = linePath(a, b); }
+  const on = add.every(x => cur.has(x)); add.forEach(x => on ? cur.delete(x) : cur.add(x)); view.hydAnchor = id;
+  if (cur.size) S.hydSec = hydSecOrdered(cur); else delete S.hydSec;
+  touch(); renderDrawing(); hydBarRender();
+}
+function hydBarRender() {
+  const b = $('#hydBar'); if (!b) return; b.hidden = !view.hydMode; const bt = $('#btnHyd'); if (bt) { bt.classList.toggle('on', !!view.hydMode); bt.setAttribute('aria-pressed', !!view.hydMode); }
+  if (!view.hydMode) return; const n = Array.isArray(S.hydSec) ? S.hydSec.length : 0;
+  b.innerHTML = `<span class="small"><b>Click pipe lines</b> to add or remove them (Shift+click = whole run). ${n ? `<b>${n} line(s)</b> are blue = simulated.` : 'Nothing picked: the whole system is shown.'}</span> <button class="btn sm" data-hb="main">Main path</button><button class="btn sm" data-hb="all">Whole system</button><button class="btn sm" data-hb="clear">Clear</button><button class="btn sm pri" data-hb="go">Show in Hydraulics</button>`;
+}
+function hydBarClick(ev) {
+  const a = ev.target.dataset && ev.target.dataset.hb; if (!a) return;
+  if (a === 'main') { try { S.hydSec = hydMainPath(hydBuild(), true).slice(); } catch (e) { toast('No main path yet.'); return; } }
+  else if (a === 'all' || a === 'clear') delete S.hydSec;
+  else if (a === 'go') { view.hydMode = false; hydBarRender(); renderDrawing(); const t = $$('.dtab').find(x => x.dataset.d === 'hyd'); if (t) t.click(); return; }
+  touch(); renderDrawing(); hydBarRender();
 }
 /* ---- section select: pick the first and last line of a run to change material / PN together ---- */
 function linePath(a, b) {
@@ -618,7 +643,7 @@ function bindDrawing() {
     nudge(view.sel, m[0], m[1]); clearTimeout(view._nt); view._nt = setTimeout(nudgeEnd, 350);
   });
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
     const g = e.target.closest('g.el[data-id]'); const el = g && E(g.dataset.id); if (!el) return;
     const svg = stg.querySelector('svg'); if (!svg) return;
     mv = { id: el.id, x: e.clientX, y: e.clientY, k: svg.getScreenCTM().a || view.drZoom || 1, mx: +el.mx || 0, my: +el.my || 0, moved: false, pid: e.pointerId };
@@ -642,7 +667,7 @@ function bindDrawing() {
   // ---- drag a bend (pipe corner) on the P&ID ----
   let bd = null;
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
     const g = e.target.closest('g.bendh'); if (!g) return; const l = S.lines.find(x => x.id === g.dataset.id); if (!l) return;
     e.stopPropagation(); bd = { l, moved: false, x: e.clientX, y: e.clientY };
   }, true);
@@ -660,7 +685,7 @@ function bindDrawing() {
   // ---- drag a hydraulic node along its pipe (P&ID tab only); its chainage (m) updates ----
   let nd = null;
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
     const g = e.target.closest('g.node[data-nid]'); if (!g) return;
     const l = S.lines.find(x => x.id === g.dataset.id), n = l && lineNodes(l).find(q => q.id === g.dataset.nid); if (!n) return;
     const svg = stg.querySelector('svg'); if (!svg) return;
@@ -696,7 +721,9 @@ function bindDrawing() {
   let spinT = null; $('#btnSpin').onclick = () => { if (spinT) { clearInterval(spinT); spinT = null; $('#btnSpin').classList.remove('pri'); return; } $('#btnSpin').classList.add('pri'); spinT = setInterval(() => { if (view.dtab !== 'iso' || drag) { return; } ISO.yaw = (ISO.yaw + 2) % 360; renderDrawing(); }, 90); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
   $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; if (view.dtab !== 'iso') flowPause(); renderDrawing(); updateMarkButtons(); });
-  $('#btnSec').onclick = () => { view.secMode = !view.secMode; const b = $('#btnSec'); b.classList.toggle('on', view.secMode); b.setAttribute('aria-pressed', view.secMode); if (view.secMode) { view.secAnchor = null; view.sec = []; toast('Select section: click the first line, then the last line of the run.'); } else { view.sec = []; view.secAnchor = null; } renderDrawing(); renderSide(); };
+  $('#btnHyd').onclick = () => { view.hydMode = !view.hydMode; view.secMode = false; view.conn = false; const sb = $('#btnSec'); if (sb) { sb.classList.remove('on'); sb.setAttribute('aria-pressed', 'false'); } if (view.hydMode) toast('Hydraulics sections: click the pipe lines you want simulated. They turn blue.'); hydBarRender(); renderDrawing(); };
+  $('#hydBar').onclick = hydBarClick; hydBarRender();
+  $('#btnSec').onclick = () => { view.hydMode = false; hydBarRender(); view.secMode = !view.secMode; const b = $('#btnSec'); b.classList.toggle('on', view.secMode); b.setAttribute('aria-pressed', view.secMode); if (view.secMode) { view.secAnchor = null; view.sec = []; toast('Select section: click the first line, then the last line of the run.'); } else { view.sec = []; view.secAnchor = null; } renderDrawing(); renderSide(); };
   $('#selLayout').onchange = e => { view.layoutMode = e.target.value; renderDrawing(); };
   $('#selScale').onchange = e => { view.isoScale = e.target.value; renderDrawing(); };
   $('#chkDots').onchange = e => { view.dots = e.target.checked; renderDrawing(); };
