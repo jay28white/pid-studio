@@ -49,12 +49,16 @@ function lgRouteCalc(net, rt) {
 }
 
 /* ---------- routes: every way a pump can reach a sink ---------- */
-function lgRoutes(net) {
+function lgRawRoutes() {
   const raw = [], isDrain = e => e.type === 'terminal' && (e.kind === 'drain' || e.kind === 'atmosphere');
   S.elements.filter(e => e.type === 'pump').forEach(p => {
     const walk = (id, els, lns, seen) => outs(id).forEach(l => { const nx = E(l.to); if (!nx || seen.has(nx.id)) return; const e2 = els.concat([nx]), l2 = lns.concat([l]); if (lgIsSink(nx)) { if (!isDrain(nx)) raw.push({ pump: p, els: e2, lines: l2, sink: nx }); } else walk(nx.id, e2, l2, new Set([...seen, nx.id])); });
     walk(p.id, [p], [], new Set([p.id]));
   });
+  return raw;
+}
+function lgRoutes(net) {
+  const raw = lgRawRoutes();
   const groups = new Map();   // pumps sharing a manifold give the same route: keep one, count the pumps
   raw.forEach(r => { let j = r.els.findIndex((e, i) => i > 0 && ins(e.id).length >= 2); const key = r.sink.id + '|' + r.els.slice(j > 0 ? j : 1).map(e => e.id).join(','); if (!groups.has(key)) { r.key = key; r.pumps = [r.pump]; groups.set(key, r); } else groups.get(key).pumps.push(r.pump); });
   const out = [...groups.values()]; out.forEach(r => { r.n = Math.max(1, r.pumps.filter(p => net.elems[p.id] && net.elems[p.id].run).length || r.pumps.length); });
@@ -62,6 +66,78 @@ function lgRoutes(net) {
 }
 const lgValves = r => r.els.filter(e => ['isolation_valve', 'check_valve', 'control_valve', 'scour_valve'].includes(e.type));
 function lgPath(r) { return r.els.map(e => e.id).join(' → '); }
+
+
+/* ---------- pathways: every pump combination on every route variant ---------- */
+const lgIsBore = e => /bore|submers/i.test((e.subtype || '') + ' ' + (e.pump_type || ''));
+const lgGroupOf = p => lgIsBore(p) ? 'bores' : p.id;
+function lgVerdict(c) { return c.none ? ['#c62828', 'Pump cannot deliver', 'fail'] : c.pct > 120 ? ['#d97706', 'Pump runs out', 'warn'] : c.pct < 70 ? ['#d97706', 'Pump heavily throttled', 'warn'] : ['#17794a', 'Pump can drive it', 'pass']; }
+function lgPaths(net, dutyId) {
+  const raw = lgRawRoutes(), bk = new Map();
+  raw.forEach(r => { let j = -1; r.els.forEach((e, i) => { if (i > 0 && i < r.els.length - 1 && ins(e.id).length >= 2) j = i; }); const tail = r.els.slice(j > 0 ? j : 1).map(e => e.id).join(','), k = lgGroupOf(r.pump) + '|' + r.sink.id + '|' + tail; if (!bk.has(k)) bk.set(k, { group: lgGroupOf(r.pump), sink: r.sink, raws: new Map() }); const b = bk.get(k); if (!b.raws.has(r.pump.id)) b.raws.set(r.pump.id, r); });
+  const out = [];
+  bk.forEach((b, k) => {
+    const pumps = [...b.raws.keys()].map(id => E(id)), n = pumps.length, subs = [];
+    if (n <= 5) for (let m = 1; m < (1 << n); m++) subs.push(pumps.filter((_, i) => m & (1 << i))); else { pumps.forEach(p => subs.push([p])); subs.push(pumps); }
+    subs.sort((a, c) => a.length - c.length);
+    subs.forEach(S0 => { const r0 = b.raws.get(S0[0].id), rt = { pump: S0[0], pumps: S0, n: S0.length, els: r0.els, lines: r0.lines, sink: b.sink, raws: S0.map(p => b.raws.get(p.id)), group: b.group, key: k };
+      rt.c = lgRouteCalc(net, rt); rt.v = lgVerdict(rt.c); rt.kind = b.group !== 'bores' ? (lgIsStore(b.sink) && E(S0[0].id) ? 'Transfer pump (bores off)' : 'Pump') : (b.sink.id === dutyId ? 'Primary feed' : 'Secondary / by-pass feed');
+      const via = r0.els.filter(e => e.type === 'control_valve' || e.type === 'isolation_valve').slice(-1)[0]; rt.via = via ? via.id : ''; rt.label = `${S0.map(p => p.id).join(' + ')} to ${b.sink.id}${via ? ' via ' + via.id : ''}`; out.push(rt); });
+  });
+  out.sort((a, c) => (a.kind === 'Primary feed' ? 0 : a.kind === 'Secondary / by-pass feed' ? 1 : 2) - (c.kind === 'Primary feed' ? 0 : c.kind === 'Secondary / by-pass feed' ? 1 : 2) || a.sink.id.localeCompare(c.sink.id) || (a.via || '').localeCompare(c.via || '') || a.n - c.n);
+  out.forEach((r, i) => { r.no = i + 1; }); return out;
+}
+/* things the diagram is missing, drawn brown */
+function lgSuggest(R) {
+  const sg = [], add = (kind, id, text, topic) => { if (!sg.some(x => x.id === id && x.text === text)) sg.push({ kind, id, text, topic }); };
+  R.pumps.forEach(p => { const o = outs(p.id)[0]; const hasNRV = (function w(id, d) { if (d > 4) return false; return outs(id).some(l => { const e = E(l.to); return e && (e.type === 'check_valve' || (!['tee', 'tank', 'terminal'].includes(e.type) && w(e.id, d + 1))); }); })(p.id, 0);
+    if (!hasNRV && o) add('line', o.id, `Add a check valve on the discharge of ${p.id}.`, 'Pump protection'); });
+  R.splits.forEach(sp => sp.branches.forEach(b => { if (!b.first && b.lines[0]) add('line', b.lines[0].id, `Add an isolating or control valve at the start of the branch from ${sp.tee.id} to ${b.sink.id}, so it can be shut or opened.`, 'Diversion'); }));
+  const bores = R.paths.filter(x => x.group === 'bores'), reach = new Set(bores.map(x => x.sink.id));
+  if (bores.length) R.stores.forEach(st => { if (reach.has(st.id) || !ins(st.id).length) return; const last = bores[0].els.filter(e => e.type === 'tee').slice(-1)[0], c = bores[0].els.filter(e => e.type === 'control_valve').slice(-1)[0];
+    add('el', st.id, `The bore pumps cannot reach ${st.id} on the drawing. To feed it when ${bores[0].sink.id} is full, draw a by-pass from ${last ? last.id : 'the bore header'} (upstream of ${c ? c.id : 'the inlet'}) to ${st.id}, with an isolating valve at the tee and an inlet valve at ${st.id}.`, 'By-pass'); if (last) add('el', last.id, `Tee for the by-pass to ${st.id}.`, 'By-pass'); });
+  R.routes.forEach(r => { const c = r.c; if (!c.none && c.minP.p < 5 && !c.psv && r.lines.length) add('line', r.lines[r.lines.length - 1].id, `Add a pressure sustaining valve near ${r.sink.id}: the line only keeps ${lgM(c.minP.p, 1)} m of pressure at ${c.minP.id} and may not stay full.`, 'Valve selection'); });
+  return sg;
+}
+function lgPaint(R, pw) {
+  const P = { lines: {}, els: {}, badge: {}, notes: [] }, GRN = '#16a34a', RED = '#f28b82', BRN = '#8b5a2b', GRY = '#9aa3b5';
+  if (pw) {
+    const onL = new Set(), onE = new Set(); pw.raws.forEach(r => { r.lines.forEach(l => onL.add(l.id)); r.els.forEach(e => onE.add(e.id)); });
+    onL.forEach(id => { P.lines[id] = GRN; });
+    onE.forEach(id => { const e = E(id); if (!e) return; P.els[id] = GRN; if (e.type === 'pump') P.badge[id] = 'RUN'; else if (['isolation_valve', 'control_valve'].includes(e.type)) P.badge[id] = 'OPEN'; else if (e.type === 'check_valve') P.badge[id] = 'OPEN'; });
+    const redLine = id => { if (!onL.has(id)) P.lines[id] = RED; }, shut = new Set();
+    const walkOff = (l, depth) => { redLine(l.id); let cur = E(l.to), g = 0; const seen = new Set(); while (cur && g++ < 25 && !seen.has(cur.id) && !onE.has(cur.id)) { seen.add(cur.id); if (!shut.size || true) { if (['isolation_valve', 'control_valve'].includes(cur.type) && !P.badge[cur.id]) { P.els[cur.id] = RED; P.badge[cur.id] = 'CLOSED'; shut.add(cur.id); return; } } if (lgIsSink(cur)) return; const nx = outs(cur.id); if (!nx.length) return; if (nx.length > 1) { nx.forEach(l2 => walkOff(l2, depth + 1)); return; } redLine(nx[0].id); cur = E(nx[0].to); } };
+    onE.forEach(id => { const e = E(id); if (!e || lgIsSink(e) && id === pw.sink.id) return; outs(id).forEach(l => { if (!onL.has(l.id)) walkOff(l, 0); }); });
+    // pumps of the same group not in this pathway: stopped, their branch up to the manifold is shut off
+    R.pumps.forEach(p => { if (onE.has(p.id)) return; if (lgGroupOf(p) !== pw.group && !onE.has(p.id)) { const r = lgRawRoutes().find(x => x.pump.id === p.id); if (!r) return; P.els[p.id] = GRY; P.badge[p.id] = 'OFF'; return; }
+      const r = lgRawRoutes().find(x => x.pump.id === p.id); P.els[p.id] = RED; P.badge[p.id] = 'STOPPED'; if (r) for (let i = 0; i < r.lines.length; i++) { if (onE.has(r.els[i + 1].id)) break; if (!onL.has(r.lines[i].id)) P.lines[r.lines[i].id] = RED; const e2 = r.els[i + 1]; if (e2 && e2.type === 'check_valve') { P.els[e2.id] = RED; P.badge[e2.id] = 'SHUT'; } } });
+  }
+  R.sug.forEach(x => { if (x.kind === 'line') { P.lines[x.id] = BRN; P.notes.push({ line: x.id, text: 'ADD' }); } else P.els[x.id] = P.els[x.id] === GRN ? GRN : BRN; if (x.kind === 'el' && !P.badge[x.id]) P.badge[x.id] = 'ADD'; });
+  return P;
+}
+const LGP = { i: 0 };
+function lgPathTable(R) {
+  if (!R.paths.length) return '<p class="muted small">No complete pathway from a pump to a tank or delivery point is drawn yet.</p>';
+  const rows = R.paths.map(r => { const c = r.c, v = r.v; return `<tr class="${r.no - 1 === LGP.i ? 'sel' : ''}"><td>${r.no}</td><td><b>${esc(r.pumps.map(p => p.id).join(' + '))}</b></td><td>${esc(r.sink.id)} <span class="hint">${esc(lgSinkKind(r.sink))}</span></td><td>${esc(r.via || '-')}</td><td>${esc(r.kind)}</td><td class="n">${c.none ? '-' : fr(c.Q, 1)}</td><td class="n">${c.none ? '-' : lgM(c.Hp, 0)}</td><td class="n">${c.none ? '-' : lgM(c.pct, 0) + '%'}</td><td><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span></td><td><button class="btn sm" style="width:auto" data-lgp="${r.no - 1}">Show on P&amp;ID</button></td></tr>`; }).join('');
+  return `<div class="tw"><table class="t lgpt"><thead><tr><th>#</th><th>Pumps running</th><th>Destination</th><th>Via</th><th>Duty</th><th>${fL()}</th><th>Pump head m</th><th>% of duty per pump</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">Bore pumps may run together (every combination is listed). Other pumps run on their own, because they take over when the bores are off.</p>`;
+}
+function lgPidHTML(R) {
+  if (!R.paths.length) return '<p class="muted small">No pathways to draw.</p>';
+  if (LGP.i >= R.paths.length) LGP.i = 0;
+  const pw = R.paths[LGP.i], c = pw.c, v = pw.v;
+  return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label><b>Pathway</b> <select class="in" style="width:auto;max-width:720px" id="lgPathSel">${R.paths.map(r => `<option value="${r.no - 1}" ${r.no - 1 === LGP.i ? 'selected' : ''}>${r.no}. ${esc(r.label)} (${esc(r.kind)}): ${esc(r.v[1])}</option>`).join('')}</select></label>
+    <button class="btn sm" data-lgp="prev">&lsaquo; Previous</button><button class="btn sm" data-lgp="next">Next &rsaquo;</button></div>
+  <div class="lgkey"><span><i style="background:#16a34a"></i>Open / running: the water path</span><span><i style="background:#f28b82"></i>Closed or stopped</span><span><i style="background:#8b5a2b"></i>Missing: add this</span><span><i style="background:#9aa3b5"></i>Not part of this pathway</span></div>
+  <div class="lg3cap"><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span><span><b>${esc(pw.label)}</b></span>${c.none ? `<span>Needs ${lgM(c.hstat, 1)} m static head; pump shut-off ${lgM(c.Hs, 0)} m.</span>` : `<span>${fr(c.Q, 1)} ${fL()} total at ${lgM(c.Hp, 1)} m pump head</span><span>${lgM(c.pct, 0)}% of duty per pump</span><span>lowest pressure ${lgM(c.minP.p, 1)} m at ${esc(c.minP.id)}</span>`}</div>
+  <div class="lgpid" id="lgPid"></div>`;
+}
+function lgPidInit(R) {
+  const host = $('#lgPid'); if (!host || !R.paths.length) return; const pw = R.paths[LGP.i];
+  try { const r = renderPID({ mode: view.layoutMode, findings: [], selected: null, dots: false, paint: lgPaint(R, pw) }); host.innerHTML = r.svg; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
+  const el = $('#logicPane'), go = i => { LGP.i = ((i % R.paths.length) + R.paths.length) % R.paths.length; logicRender(); const t = $('#lgPidSec'); if (t) t.scrollIntoView({ block: 'nearest' }); };
+  const sel = $('#lgPathSel'); if (sel) sel.onchange = () => go(+sel.value);
+  el.querySelectorAll('[data-lgp]').forEach(b => b.onclick = () => { const a = b.dataset.lgp; go(a === 'next' ? LGP.i + 1 : a === 'prev' ? LGP.i - 1 : +a); });
+}
 
 /* ---------- diversion points: a tee whose branches reach more than one storage / delivery point ---------- */
 function lgSplits(net, routes) {
@@ -131,7 +207,8 @@ function lgReview() {
   const sustained = routes.filter(r => r.c.minP.p < 5 && !r.c.psv); if (sustained.length && !routes.some(r => r.c.psv)) add('ASK', 'Valve selection', '', 'There is no pressure sustaining valve anywhere on the pumped routes. It is needed where the line runs downhill past the pressure the pump gives, or when a bypass delivers to a lower sink; see the pressure findings.');
   const seenF = new Set(); const F2 = F.filter(f => { const k = f.sev + f.topic + f.id + f.text.replace(/^[^:]*: /, ''); if (seenF.has(k)) return false; seenF.add(k); return true; });
   routes.forEach(r => { const c = r.c; if (c.psv && c.hold !== null && !c.none) { const U = lgLoss(net, r.els.slice(0, r.els.indexOf(c.psv) + 1), r.lines.slice(0, r.els.indexOf(c.psv)), c.Q / 1000), need = c.hold - c.hs + U.tot, nat = c.hsink - c.hs + c.L.tot; F2.push({ sev: need > nat ? 'INFO' : 'WARN', topic: 'Valve selection', id: c.psv.id, text: need > nat ? `${c.psv.id} (pressure sustaining, ${num(c.psv.cv_set)} m) is controlling on the route to ${r.sink.id}: the pump has to deliver ${lgM(need, 1)} m instead of the ${lgM(nat, 1)} m the line needs on its own, so the line stays full and the pump cannot run out.` : `${c.psv.id}'s set point (${num(c.psv.cv_set)} m) is below what the route to ${r.sink.id} already needs, so it holds nothing at this flow. Raise it if you want it to keep the line full.` }); } });
-  return { net, routes, splits, F: F2, duty: dutyRt, stores, pumps, Qdes };
+  const R0 = { net, routes, splits, F: F2, duty: dutyRt, stores, pumps, Qdes }; R0.paths = lgPaths(net, dutyRt ? dutyRt.sink.id : ''); R0.sug = lgSuggest(R0);
+  return R0;
 }
 
 /* ---------- questions ---------- */
@@ -177,6 +254,12 @@ function lgRegimeHTML(R) {
         <li>${hrs !== null ? `${esc(b.sink.id)} has room for about <b>${lgM(hrs, 1)} h</b> at that flow, so the bypass only buys time. Decide what happens after (swap back, trip pumps, or overflow).` : 'Capacity of the alternative sink is not known: enter its volume and levels.'}</li></ol></li>`); });
     o.push(`<li><b>If both branches are left open</b> at ${esc(sp.tee.id)}: ${sp.Q > 0 ? bs.map(b => `${esc(b.sink.id)} takes ${fq(b.q, 1)} (${lgM(b.share, 0)}%)`).join(', ') + ' (total ' + fq(sp.Q, 1) + ')' : 'no flow'}.</li>`);
   });
+  const pf = R.paths.filter(x => x.kind === 'Primary feed'), sf = R.paths.filter(x => x.kind === 'Secondary / by-pass feed'), tf = R.paths.filter(x => x.kind.startsWith('Transfer'));
+  const cnt = a => `${a.length} pathway${a.length === 1 ? '' : 's'} (${a.filter(x => x.v[2] === 'pass').length} pass, ${a.filter(x => x.v[2] === 'warn').length} to check, ${a.filter(x => x.v[2] === 'fail').length} fail)`;
+  o.push(`<li><b>Primary feed.</b> ${pf.length ? `The bore pumps fill <b>${esc(pf[0].sink.id)}</b> when it calls for water: ${cnt(pf)}, one for each combination of the bore pumps and each valve route. Choose them in section 3.` : 'No pathway from the bore pumps to a tank is drawn.'}</li>`);
+  o.push(`<li><b>Secondary feed.</b> ${sf.length ? `When the primary tank is full the bores can by-pass it to <b>${esc(sf[0].sink.id)}</b>: ${cnt(sf)}.` : '<span class="lgbrown">The bore pumps have no drawn pathway to a second tank.</span> If the primary tank must be by-passed when it is full, the by-pass line and its valves are missing (brown on the P&amp;ID).'}</li>`);
+  if (tf.length) o.push(`<li><b>Transfer.</b> ${tf.map(x => esc(x.label)).join('; ')}: these run when the bores are off (${cnt(tf)}). They must not run together with the bores unless the changeover sequence allows it.</li>`);
+  if (R.sug && R.sug.length) o.push(`<li><b class="lgbrown">Suggested additions</b> (shown brown on the P&amp;ID in section 3):<ul>${R.sug.map(x => `<li><span class="lgbrown">${esc(x.id)}</span> ${esc(x.text)}</li>`).join('')}</ul></li>`);
   return `<ol class="lgreg">${o.join('')}</ol>`;
 }
 function lgChokeHTML(R) {
@@ -201,19 +284,19 @@ function logicRender() {
   const bySev = ['ERR', 'WARN', 'ASK', 'INFO', 'OK'], findings = bySev.flatMap(s => R.F.filter(f => f.sev === s)).filter(f => f.sev !== 'OK');
   el.innerHTML = `<div class="pmpane"><div class="sec"><h3>Diagram logic <span class="hint">flow regime review of the P&amp;ID</span></h3>
     <p class="muted small">This tab reads the drawn diagram the way a commissioning engineer would: where the water starts, every place it can end up, which valves decide that, whether the pumps can actually drive each route, and where the line chokes. It is a steady-state screening check using the pump curves, pipes and levels in the model. Anything it cannot know becomes a question at the bottom, and your answers feed the review.</p>
-    <div class="banner ${cnt('ERR') ? 'err' : cnt('WARN') ? '' : 'ok'}" style="margin:6px 0"><b>${cnt('ERR')}</b> to fix &middot; <b>${cnt('WARN')}</b> to check &middot; <b>${open}</b> question${open === 1 ? '' : 's'} open &middot; ${R.routes.length} route${R.routes.length === 1 ? '' : 's'}, ${R.splits.length} diversion point${R.splits.length === 1 ? '' : 's'}</div></div>
+    <div class="banner ${cnt('ERR') ? 'err' : cnt('WARN') ? '' : 'ok'}" style="margin:6px 0"><b>${cnt('ERR')}</b> to fix &middot; <b>${cnt('WARN')}</b> to check &middot; <b>${open}</b> question${open === 1 ? '' : 's'} open &middot; ${R.paths.length} pathway${R.paths.length === 1 ? '' : 's'}, ${R.splits.length} diversion point${R.splits.length === 1 ? '' : 's'}</div></div>
     <div class="sec"><h3>1. Where the water starts and ends</h3>
       <div class="lgroles"><div><b>Sources</b>${R.pumps.length ? R.pumps.map(p => `<div>${esc(p.id)} <span class="hint">${esc(p.pump_type || p.subtype || 'pump')}, duty ${fq(num(p.duty_flow_ls), 1)} at ${num(p.duty_head_m) ?? '?'} m</span></div>`).join('') : '<div class="hint">none</div>'}</div>
       <div><b>Places the water can go</b>${S.elements.filter(lgIsSink).map(s => `<div>${esc(s.id)} <span class="hint">${esc(lgSinkKind(s))}${s.type === 'tank' ? '' : ''}</span></div>`).join('') || '<div class="hint">none</div>'}</div>
       <div><b>Diversion points</b>${R.splits.length ? R.splits.map(s => `<div>${esc(s.tee.id)} <span class="hint">to ${s.branches.map(b => esc(b.sink.id)).join(' / ')}</span></div>`).join('') : '<div class="hint">none drawn</div>'}</div></div></div>
-    <div class="sec"><h3>2. Routes the pumps can take</h3>${R.routes.map(r => lgRouteHTML(r, R)).join('') || '<p class="muted small">No routes found.</p>'}</div>
-    <div class="sec"><h3>3. 3D view of each option <span class="hint">check that the logic flows</span></h3>${lg3dHTML(R)}</div>
+    <div class="sec"><h3>2. Pathways the pumps can take <span class="hint">${R.paths.length} pathways: every pump combination on every route</span></h3>${lgPathTable(R)}</div>
+    <div class="sec" id="lgPidSec"><h3>3. P&amp;ID check of each pathway <span class="hint">green = open, light red = closed, brown = missing</span></h3>${lgPidHTML(R)}</div>
     <div class="sec"><h3>4. Flow regime logic <span class="hint">in order</span></h3>${lgRegimeHTML(R)}</div>
     <div class="sec"><h3>5. Are these the right valves for the job?</h3>${lgValveHTML(R)}</div>
     <div class="sec"><h3>6. Choke points</h3>${lgChokeHTML(R)}</div>
     <div class="sec"><h3>7. Findings</h3>${findings.length ? `<div class="lgfind">${findings.map(f => `<div>${lgTag(f.sev)} <span class="hint">${esc(f.topic)}${f.id ? ' &middot; ' + esc(f.id) : ''}</span><br>${f.text}</div>`).join('')}</div>` : '<p class="muted small">Nothing to flag.</p>'}</div>
     <div class="sec"><h3>8. Questions for you <span class="hint">${open} open</span></h3><div id="lgQs">${lgQuestionHTML(Qs)}</div></div></div>`;
-  try { lg3dInit(R); } catch (e) { console.error(e); }
+  try { lgPidInit(R); } catch (e) { console.error(e); }
   el.onchange = ev => { const t = ev.target; if (!t.dataset.lg) return; lgData().ans[t.dataset.lg] = t.type === 'number' ? (t.value === '' ? '' : +fin(t.value)) : t.value; touch(); };
 }
 

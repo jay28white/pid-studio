@@ -294,6 +294,23 @@ function hydNodeForm(r) {   // pressure check points: pick a line and a distance
   const ids = (typeof hydMainPath === 'function' ? hydMainPath(r.net) : []).filter(id => S.lines.some(l => l.id === id)), all = ids.length ? ids : S.lines.map(l => l.id);
   return `<div class="sec"><h3>Pressure check points <span class="hint">read the pressure at any point on a pipe</span></h3><div class="hform" style="flex-wrap:wrap;gap:8px;align-items:center"><label>Pipe <select class="in" style="width:auto" id="hnLine">${all.map(id => `<option>${esc(id)}</option>`).join('')}</select></label><label>Distance from the start of the pipe (m) <input class="in" style="width:90px" id="hnAt" type="number" min="0" step="1" placeholder="half way"></label><button class="btn sm pri" style="width:auto" data-hact="nodeAdd">Add check point</button><button class="btn sm" style="width:auto" data-hact="nodeMid">One on every pipe shown</button>${hydNodes(r).length ? '<button class="btn sm" style="width:auto" data-hact="nodeClr">Remove all</button>' : ''}</div></div>`;
 }
+
+function hydPumpGroupsHTML(pumps) {
+  const p = HYD.p, bores = pumps.filter(lgIsBore), others = pumps.filter(e => !lgIsBore(e)), chk = e => `<label class="chk"><input type="checkbox" data-hpump="${esc(e.id)}" ${p.off[e.id] ? '' : 'checked'}> <b>${esc(e.id)}</b></label>`;
+  const dest = e => { try { const r = pmDown(e); return r ? r.sink.id : ''; } catch (x) { return ''; } };
+  const grp = (title, list, sub, key) => `<div class="hpg"><div class="hpgh"><b>${esc(title)}</b><span class="hint">${esc(sub)}</span>${list.length > 1 ? `<button class="btn sm" style="width:auto" data-hact="grpOn" data-g="${key}">all on</button><button class="btn sm" style="width:auto" data-hact="grpOff" data-g="${key}">all off</button>` : ''}</div><div>${list.map(chk).join('')}</div></div>`;
+  const mixed = bores.length && others.some(o => dest(o) && dest(o) === dest(bores[0]));
+  return `<fieldset class="inl hpgs"><legend>Pumps running</legend>${bores.length ? grp('Bore pumps (run together)', bores, 'duty feed to ' + (dest(bores[0]) || '?'), 'bores') : ''}${others.map(o => grp(o.id, [o], dest(o) ? 'delivers to ' + dest(o) : '', o.id)).join('')}${mixed ? `<label class="chk small"><input type="checkbox" data-hmix ${p.allowMix ? 'checked' : ''}> Allow a changeover (bore pumps and a pump delivering to the same tank running together)</label>` : ''}</fieldset>`;
+}
+function hydTankHTML() {
+  const tanks = S.elements.filter(e => e.type === 'tank'); if (!tanks.length) return '';
+  const opt = (e, v, t) => `<option value="${v}" ${(e.hyd_lvl || 'init') === v ? 'selected' : ''}>${t}</option>`;
+  return `<fieldset class="inl hpgs"><legend>Tank levels and back pressure for this run</legend><div class="tw"><table class="t"><thead><tr><th>Tank</th><th>Water level used</th><th>Custom level (m above floor)</th><th>Extra back pressure (kPa)</th></tr></thead><tbody>${tanks.map(e => { const g = tankGeom(e, ins(e.id).length ? 'dst' : 'src'); return `<tr><td><b>${esc(e.id)}</b> <span class="hint">${esc(lgSinkKind(e))}, ${ins(e.id).length ? 'receives' : 'supplies'}</span></td><td><select class="in" style="width:auto" data-htk="${esc(e.id)}.hyd_lvl">${opt(e, 'init', 'As entered (initial) ' + g.init.toFixed(1) + ' m')}${opt(e, 'min', 'Minimum ' + g.minL.toFixed(1) + ' m')}${opt(e, 'mid', 'Mid ' + ((g.minL + g.maxL) / 2).toFixed(1) + ' m')}${opt(e, 'max', 'Maximum ' + g.maxL.toFixed(1) + ' m')}${opt(e, 'custom', 'Custom')}</select></td><td><input class="in" type="number" step="any" style="width:90px" data-htk="${esc(e.id)}.hyd_lvl_m" value="${esc(e.hyd_lvl_m ?? '')}" ${e.hyd_lvl === 'custom' ? '' : 'disabled'}></td><td><input class="in" type="number" step="any" style="width:90px" data-htk="${esc(e.id)}.hyd_back_kpa" value="${esc(e.hyd_back_kpa ?? '')}" placeholder="0"></td></tr>`; }).join('')}</tbody></table></div><div class="muted small">A high level in the receiving tank and any pressure on it are the back pressure the pumps must beat. The run uses these; the tank data on the P&amp;ID is not changed.</div></fieldset>`;
+}
+function hydPidInit() {
+  const host = $('#hydPid'); if (!host) return; const r = HYD.last;
+  try { const o = renderPID({ mode: view.layoutMode, findings: r && r.findings ? r.findings : [], selected: null, dots: true }); host.innerHTML = o.svg; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&amp;ID.</div>'; }
+}
 function hydPane() {
   try { if (typeof pmAuto === 'function') pmAuto(pmData()); } catch (e) { console.error(e); }   // linked: pump duties follow System information and the P&ID
   const p = HYD.p, r = HYD.last, net = r ? r.net : null;
@@ -305,8 +322,8 @@ function hydPane() {
       ${p.scenario !== 'steady' ? `<label>Simulate (s) <input type="number" min="5" step="5" data-hk="tsim" value="${p.tsim}"></label><label>Event at (s) <input type="number" min="0" step="0.5" data-hk="tEvent" value="${p.tEvent}"></label>` : ''}
       ${p.scenario === 'valve' ? `<label>Valve <select data-hk="valve">${valves.map(v => `<option ${p.valve === v.id ? 'selected' : ''}>${esc(v.id)}</option>`).join('')}</select></label><label>Closing time (s) <input type="number" min="0.05" step="0.5" data-hk="closeT" value="${p.closeT}"></label>` : ''}
       ${p.scenario === 'slam' ? `<label>Check valve closes (s) after flow reverses <input type="number" min="0" step="0.1" data-hk="cvDelay" value="${p.cvDelay}"></label>` : ''}
-      ${pumps.length > 1 ? `<div style="flex-basis:100%">${hydPumpChips()}</div>` : ''}
-      ${pumps.length ? `<fieldset class="inl"><legend>Pumps running</legend>${pumps.map(e => `<label class="chk"><input type="checkbox" data-hpump="${esc(e.id)}" ${p.off[e.id] ? '' : 'checked'}> ${esc(e.id)}</label>`).join('')}</fieldset>` : ''}
+      ${pumps.length ? hydPumpGroupsHTML(pumps) : ''}
+      ${hydTankHTML()}
       ${p.scenario !== 'steady' && S.elements.some(e => e.type === 'air_valve') ? `<fieldset class="inl"><legend>Air valves</legend><label class="chk"><input type="checkbox" data-hav="av" ${p.av !== false ? 'checked' : ''}> Active in simulation</label><label class="chk"><input type="checkbox" data-hav="compare" ${p.compare ? 'checked' : ''}> Also run the other way and compare</label></fieldset>` : ''}
       <button class="btn pri" data-hact="run">Run ${p.scenario === 'steady' ? 'steady state' : 'simulation'}</button><button class="btn" data-hact="all" title="Run all five cases and compare">Run all five</button>
       ${r && !r.error ? `<button class="btn" data-hact="xlsx">Export results (Excel)</button>` : ''}
@@ -333,6 +350,7 @@ function hydPane() {
       h += `<div class="sec"><h3>Air valves ON vs OFF <span class="hint">same event, same data</span></h3><div class="tw"><table class="t"><thead><tr><th></th><th>Air valves ON</th><th>Air valves OFF</th></tr></thead><tbody><tr><td>Maximum pressure (kPa)</td><td class="n">${hydFmt(on.mx)}</td><td class="n">${hydFmt(off.mx)}</td></tr><tr><td>Minimum pressure (kPa)</td><td class="n">${hydFmt(on.mn)}</td><td class="n">${hydFmt(off.mn)}</td></tr><tr><td>Vapour-clamp steps (column separation)</td><td class="n">${on.cav}</td><td class="n">${off.cav}</td></tr><tr><td>Peak air admitted (L)</td><td class="n">${on.air.toFixed(1)}</td><td class="n">&ndash;</td></tr><tr><td>Peak air inflow (${fL()})</td><td class="n">${fr(on.inn, 1)}</td><td class="n">&ndash;</td></tr></tbody></table></div><p class="hint">Air valve model: orifice flow in and out at the tee, air volume tracked, no air-pocket compressibility. Indicative: confirm with the valve supplier's air-flow curves.</p></div>`; }
     h += hydCharts(r);
     try { h += avAnimHTML(r); } catch (e) { console.error(e); }
+    h += `<div class="sec"><h3>P&amp;ID with the warnings and errors <span class="hint">red = error, orange = warning${Array.isArray(S.hydSec) && S.hydSec.length ? '; blue = the section being simulated' : ''}</span></h3><div class="lgpid" id="hydPid"></div></div>`;
     h += `<div class="chips"><span class="sv ERROR">${cnt('ERROR')} errors</span><span class="sv WARN">${cnt('WARN')} warnings</span></div>`;
     h += `<div class="flist">${r.findings.filter(f => !secIds || !f.ids.length || f.ids.some(inSec)).map(f => `<div class="fi ${f.sev}" ${f.ids[0] ? `data-hsel="${esc(f.ids[0])}"` : ''}><span class="sv ${f.sev === 'INFO' ? 'low' : f.sev}">${f.sev}</span> ${esc(f.msg)}</div>`).join('')}</div>`;
     const nds = hydNodes(r).filter(n => inSec(n.line));
@@ -363,8 +381,10 @@ function hydRender() {
     if (b) {
       const a = b.dataset.hact;
       if (a === 'scen') { HYD.p.scenario = b.dataset.k; HYD.last = null; }
-      else if (a === 'run') hydDo(HYD.p.scenario);
-      else if (a === 'all') { Object.keys(SCEN).forEach(k => hydDo(k)); HYD.p.scenario = 'steady'; hydDo('steady'); toast('All five cases run. Results shown for the last (steady) case; switch case to view each. Summary in the Excel export.'); }
+      else if (a === 'run') { busyRun('Solving the hydraulic model...', () => hydDo(HYD.p.scenario)).then(() => hydRender()); return; }
+      else if (a === 'grpOn' || a === 'grpOff') { const g = b.dataset.g; S.elements.filter(e => e.type === 'pump' && (g === 'bores' ? lgIsBore(e) : e.id === g)).forEach(e => { HYD.p.off[e.id] = a === 'grpOff'; }); }
+      else if (a === 'all') { busyRun('Running all five cases...', () => { Object.keys(SCEN).forEach(k => hydDo(k)); HYD.p.scenario = 'steady'; hydDo('steady'); }, 1400).then(() => { hydRender(); toast('All five cases run.'); }); return; }
+      else if (a === 'all0') { toast('All five cases run. Results shown for the last (steady) case; switch case to view each. Summary in the Excel export.'); }
       else if (a === 'chart') HYD.p.chart = b.dataset.k;
       else if (a === 'xs') HYD.p.xs = b.dataset.k;
       else if (a === 'xlsx') { hydExport(); return; }
@@ -381,9 +401,12 @@ function hydRender() {
     if (mitChange(ev)) return;
     const k = ev.target.dataset.hk, pm = ev.target.dataset.hpump;
     if (k) HYD.p[k] = ev.target.type === 'number' ? +ev.target.value : ev.target.value;
-    if (pm) HYD.p.off[pm] = !ev.target.checked;
+    if (pm) { HYD.p.off[pm] = !ev.target.checked; if (ev.target.checked && !HYD.p.allowMix) { try { const pe = E(pm), dp = pmDown(pe), sk = dp && dp.sink.id, fam = lgIsBore(pe); const gone = S.elements.filter(q => q.type === 'pump' && q.id !== pm && lgIsBore(q) !== fam && !HYD.p.off[q.id] && (pmDown(q) || {}).sink && pmDown(q).sink.id === sk); gone.forEach(q => { HYD.p.off[q.id] = true; }); if (gone.length) toast(`${gone.map(q => q.id).join(', ')} switched off: ${pm} and ${gone.map(q => q.id).join(', ')} deliver to the same tank and only run together in a changeover (tick "Allow a changeover" to test that).`); } catch (e) { console.error(e); } } hydRender(); }
+    if (ev.target.dataset.hmix !== undefined) { HYD.p.allowMix = ev.target.checked; }
+    const tk = ev.target.dataset.htk; if (tk) { const [tid, key] = tk.split('.'), te = E(tid); if (te) { const v = ev.target.value; if (key === 'hyd_lvl') te.hyd_lvl = v; else if (v === '') delete te[key]; else te[key] = +v; touch(); hydRender(); } }
     if (ev.target.dataset.hav) { HYD.p[ev.target.dataset.hav] = ev.target.checked; }
   };
+  try { hydPidInit(); } catch (e) { console.error(e); }
   if (!HYD.p.valve) { const v = S.elements.find(e => e.type === 'isolation_valve'); if (v) HYD.p.valve = v.id; }
   if (HYD.anim && HYD.anim.raf) cancelAnimationFrame(HYD.anim.raf);
   if (HYD.last && HYD.last.tr) try { hydAnimBind(HYD.last); } catch (e) { console.error(e); }

@@ -174,7 +174,7 @@ const nodeSVG = (x, y, col = INK) => `<circle cx="${x}" cy="${y}" r="6.5" fill="
 
 /* ---------- P&ID ---------- */
 function renderPID(opts = {}) {
-  const { mode = 'sketch', findings = [], selected = null, dots = true, forExport = false } = opts;
+  const { mode = 'sketch', findings = [], selected = null, dots = true, forExport = false } = opts, paint = opts.paint || null;
   const lay = computeLayout(mode), pos = lay.pos, dir = lay.dir;
   const ids = Object.keys(pos);
   const xs = ids.map(i => pos[i][0]), ys = ids.map(i => pos[i][1]);
@@ -233,7 +233,8 @@ function renderPID(opts = {}) {
     const lab = placeLineLabel(PL, pts, tiers, l.id, 2 + Math.min(2, (num(dn) || 100) / 150));
     if (lab) labS.push(lab.placed.map(q => rotText(q, lab.a)).join(''));
     if (selected === l.id) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#f59e0b" stroke-width="10" opacity=".5" class="sel-pulse"/>`);
-    if (S.hydSec && S.hydSec.includes(l.id) && !(view.sec || []).includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2563eb" stroke-width="14" opacity=".42" stroke-linecap="round" stroke-linejoin="round"/>`);
+    if (paint && paint.lines[l.id]) { const pc = paint.lines[l.id], br = pc === '#8b5a2b'; s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${pc}" stroke-width="${br ? 12 : 14}" opacity="${br ? .75 : .5}" ${br ? 'stroke-dasharray="14 8"' : ''} stroke-linecap="round" stroke-linejoin="round"/>`); if (br) { const mp = pts[Math.floor(pts.length / 2)], mp2 = pts[Math.max(0, Math.floor(pts.length / 2) - 1)]; s.push(`<text x="${(mp[0] + mp2[0]) / 2}" y="${(mp[1] + mp2[1]) / 2 - 12}" font-size="13" font-weight="800" fill="#8b5a2b" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">ADD</text>`); } }
+    if (!paint && S.hydSec && S.hydSec.includes(l.id) && !(view.sec || []).includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2563eb" stroke-width="14" opacity=".42" stroke-linecap="round" stroke-linejoin="round"/>`);
     if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#16a34a" stroke-width="12" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
     s.push('</g>');
   });
@@ -243,7 +244,8 @@ function renderPID(opts = {}) {
     const p = pos[e.id], d = dir[e.id]; if (!p) return;
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
     s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title><rect x="${p[0] - 26}" y="${p[1] - 26}" width="52" height="52" fill="#000" fill-opacity="0" style="cursor:grab"/>`);
-    if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { p: p, x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
+    if (paint && paint.els[e.id]) { const pc = paint.els[e.id], bd = paint.badge[e.id]; s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="30" fill="${pc}" fill-opacity=".4" stroke="${pc}" stroke-width="2.5"/>`); if (bd) s.push(`<text x="${p[0]}" y="${p[1] - 36}" text-anchor="middle" font-size="12" font-weight="800" fill="${pc === '#f28b82' ? '#c62828' : pc === '#16a34a' ? '#0d6b3a' : pc === '#8b5a2b' ? '#8b5a2b' : '#475569'}" stroke="#fff" stroke-width="3" paint-order="stroke">${bd}</text>`); }
+    if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { p: p, x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
       const pd = []; S.lines.forEach(l => { const r = lay.routes[l.id]; if (!r) return; if (l.from === e.id && r.length > 1) pd.push(axisOf(r[1][0] - r[0][0], r[1][1] - r[0][1])); if (l.to === e.id && r.length > 1) { const n = r.length; pd.push(axisOf(r[n - 2][0] - r[n - 1][0], r[n - 2][1] - r[n - 1][1])); } });

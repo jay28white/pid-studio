@@ -105,6 +105,7 @@ function hydBuild() {
       if (!(outs(e.id).length === 1)) warn.push(`${e.id}: pump must have exactly one discharge line.`);
     }
     if (t === 'tank') { const role = !ins(e.id).length ? 'src' : 'dst', g = tankGeom(e, role); o.head = g.base + g.init; o.geom = g; o.role = role; if (role === 'dst' && num(sysData().backp_m) !== null) { o.head = elevOf(e) + num(sysData().backp_m); assume.push(`${e.id}: discharge back pressure of ${num(sysData().backp_m)} m H2O from System information is used in place of the tank water level.`); } }
+    if (t === 'tank' && o.geom) { const gg = o.geom, md = e.hyd_lvl; if (md && md !== 'init') { const lv = md === 'min' ? gg.minL : md === 'max' ? gg.maxL : md === 'mid' ? (gg.minL + gg.maxL) / 2 : num(e.hyd_lvl_m); if (lv !== null && lv !== undefined) { o.head = gg.base + lv; assume.push(`${e.id}: water level ${lv.toFixed(1)} m above the floor (${md}) chosen for this run.`); } } if (num(e.hyd_back_kpa)) { o.head += num(e.hyd_back_kpa) / 9.81; assume.push(`${e.id}: ${num(e.hyd_back_kpa)} kPa of extra back pressure applied.`); } }
     if (t === 'terminal') { o.head = elevOf(e); if (num(sysData().backp_m) !== null && !outs(e.id).length) { o.head += num(sysData().backp_m); assume.push(`${e.id}: discharge back pressure of ${num(sysData().backp_m)} m H2O from System information applied at this point.`); } }
     elems[e.id] = o;
   });

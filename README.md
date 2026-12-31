@@ -269,3 +269,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Hydraulics: pump duties sync from System information before every run; closed check valves are labelled on the profile (a closed NRV is not a pump lift); "Pressure check points" form (pick pipe and distance, or one on every pipe).
 - P&ID: new "Hydraulics sections" button. Click pipe lines (Shift+click = a whole run); picked lines turn blue; "Show in Hydraulics" opens the tab.
 - Changeover demo: simple schematic (pump, check valve OPEN/SHUT, flow) with the 3D model and chart folded away.
+
+## Build 10v
+- Diagram logic: every pump combination on every route variant is listed (bores can run together, other pumps run alone); the 3D view is replaced by a P&ID check with a pathway dropdown: green = open/running, light red = closed/stopped, brown = missing items to add (by-pass to a second tank, valves, check valves, pressure sustaining valve). Route text contrast fixed.
+- Pump selection: 3D station replaced by an installation detail of the pump type; changeover demo replaced by a pipeline performance profile (head along the pipe for each number of pumps); recommendation section for steady state and transient (runs start-up, power failure, check-valve slam for the pumps shown).
+- Hydraulics: P&ID copy with warning/error markers; tank level and back pressure per tank before the run; pumps shown as groups (bores, P-104, P-105) with a changeover option; hour glass while solving.
