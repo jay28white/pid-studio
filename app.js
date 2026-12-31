@@ -467,8 +467,22 @@ function updateMarkButtons() {
   $('#mkPen').classList.toggle('on', view.markTool === 'pen'); $('#mkErase').classList.toggle('on', view.markTool === 'erase');
   $('#mkClear').disabled = !has; $('#mkApply').disabled = !has;
 }
+
+const SYM_MENU = [
+  ['Valves', [['isolation_valve', 'Isolation valve'], ['check_valve', 'Check valve (NRV)'], ['control_valve', 'Control valve (plain)'], ['cv_prv', 'Pressure reducing valve (PRV)'], ['cv_psv', 'Pressure sustaining valve (PSV)'], ['cv_fcv', 'Flow control valve (FCV)'], ['air_valve', 'Air valve / anti-surge'], ['relief_valve', 'Pressure relief valve'], ['scour_valve', 'Scour valve']]],
+  ['Pumps and equipment', [['pump', 'Pump'], ['bladder_vessel', 'Bladder surge vessel']]],
+  ['Instruments', [['flowmeter', 'Flowmeter']]]];
+function symMenu() {
+  let m = document.getElementById('symMenu'); if (m) { m.remove(); return; }
+  const b = $('#btnMark'), r = b.getBoundingClientRect(); m = document.createElement('div'); m.id = 'symMenu';
+  m.style.cssText = `position:fixed;left:${Math.min(r.left, window.innerWidth - 300)}px;top:${r.bottom + 4}px;width:290px;max-height:70vh;overflow:auto;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 8px 24px #0004;z-index:60;padding:6px`;
+  m.innerHTML = `<div class="hint" style="padding:2px 6px">Pick a symbol, then click the pipe where it goes. Several can be added; Esc stops. Then press Accept changes.</div>` + SYM_MENU.map(([g, items]) => `<div style="font-weight:700;font-size:11px;color:#475569;padding:6px 6px 2px">${g}</div>` + items.map(([k, n]) => `<button class="btn sm" data-sym="${k}" style="display:flex;gap:8px;align-items:center;width:100%;justify-content:flex-start;margin:1px 0;color:#0f172a;background:#f8fafc"><span style="width:30px;display:inline-block">${symIcon(/^cv_/.test(k) ? 'control_valve' : k, 26)}</span>${n}</button>`).join('')).join('') + `<hr><button class="btn sm" data-sym="__pen" style="width:100%;color:#0f172a;background:#f8fafc">Draw corrections with the pen instead</button>`;
+  document.body.appendChild(m);
+  m.onclick = ev => { const x = ev.target.closest('[data-sym]'); if (!x) return; const k = x.dataset.sym; m.remove(); if (k === '__pen') { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); } else { if (view.mark) { view.mark = false; $('#drStage').classList.remove('marking'); updateMarkButtons(); } insStart(k); } };
+  setTimeout(() => document.addEventListener('click', function f(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', f); } }), 0);
+}
 function bindMarkupButtons() {
-  $('#btnMark').onclick = () => { view.mark = !view.mark; $('#drStage').classList.toggle('marking', view.mark); updateMarkButtons(); };
+  $('#btnMark').onclick = ev => { ev.stopPropagation(); symMenu(); };
   $('#mkPen').onclick = () => { view.markTool = 'pen'; updateMarkButtons(); };
   $('#mkErase').onclick = () => { view.markTool = 'erase'; updateMarkButtons(); };
   $('#mkUndo').onclick = undo;
@@ -877,7 +891,7 @@ function tabItem0() {
     const peers = S.elements.filter(x => x.id !== id && x.type === e.type && gapFrom(e, x).length);
     let h = `<div class="sec"><h3>${esc(id)} <span class="hint">${esc(t.name)}</span></h3>
       <p class="desc">${esc(descOf(e))}</p>
-      <div class="row"><button class="btn sm" data-act="locate" data-id="${esc(id)}">Find on drawing</button></div>
+      <div class="row"><button class="btn sm" data-act="locate" data-id="${esc(id)}">Find on drawing</button>${e.type === 'pump' || VALVES.has(e.type) ? `<button class="btn sm ${(e.type === 'pump' ? !HYD.p.off[id] : e.state !== 'closed') ? '' : 'danger'}" data-act="stTog" data-id="${esc(id)}" title="Click to change">${e.type === 'pump' ? (HYD.p.off[id] ? 'Pump OFF' : 'Pump ON') : (e.state === 'closed' ? 'Valve CLOSED' : 'Valve OPEN')}</button>` : ''}</div>
       ${isStrict(e) ? `<div class="fld"><label>Symbol direction on the P&amp;ID</label><div class="row" style="gap:4px;flex-wrap:wrap">${[['auto', 'Auto'], ['right', '&rarr;'], ['down', '&darr;'], ['left', '&larr;'], ['up', '&uarr;']].map(f => `<button class="btn sm ${(e.facing || 'auto') === f[0] ? 'pri' : ''}" data-act="face" data-id="${esc(id)}" data-v="${f[0]}">${f[1]}</button>`).join('')}<button class="btn sm" data-act="face" data-id="${esc(id)}" data-v="rot90" title="Turn the symbol a quarter turn">Rotate 90&deg;</button></div><p class="hint">If the symbol is drawn the wrong way round or across the pipe, set its direction here.</p></div>` : ''}
       ${need && best ? `<div class="banner copy"><span><b>${esc(best.x.id)}</b> (${esc(descOf(best.x))}) already has data. Copy its ${best.gain} missing value(s) into ${esc(id)}?</span><span class="row"><button class="btn sm pri" data-act="copyFrom" data-id="${esc(id)}" data-from="${esc(best.x.id)}">Copy from ${esc(best.x.id)}</button></span></div>` : ''}
       <div class="fld"><label>Description</label><input data-sc="element" data-id="${esc(id)}" data-at="desc" value="${esc(e.desc ?? '')}" placeholder="${esc(autoDesc(e))}"></div>
@@ -971,11 +985,20 @@ function tabChecks() {
 }
 
 /* ---- Lists ---- */
+
+function stListHTML() {
+  const q = {}; try { const r = HYD.last || null; if (r && r.steady) { r.steady.pipes.forEach(p => { q[p.id] = Math.abs(p.Q); }); } } catch (e) { /* no run yet */ }
+  const items = S.elements.filter(e => e.type === 'pump' || VALVES.has(e.type)), tg = (id, on, a, b) => `<button class="btn sm ${on ? '' : 'danger'}" data-act="stTog" data-id="${esc(id)}" style="min-width:76px">${on ? a : b}</button>`;
+  const rows = items.map(e => { const pump = e.type === 'pump', on = pump ? !HYD.p.off[e.id] : e.state !== 'closed'; return `<tr><td><b>${esc(e.id)}</b></td><td>${esc(tdef(e).name)}</td><td>${tg(e.id, on, pump ? 'ON' : 'OPEN', pump ? 'OFF' : 'CLOSED')}</td></tr>`; }).join('');
+  const lr = S.lines.map(l => { const f = q[l.id]; const closedEnd = [E(l.from), E(l.to)].find(x => x && x.state === 'closed'); return `<tr><td><b>${esc(l.id)}</b></td><td>${esc(l.from)} &rarr; ${esc(l.to)}</td><td>${closedEnd ? `<span style="color:#c62828"><b>isolated</b> by ${esc(closedEnd.id)}</span>` : f === undefined ? '<span class="hint">run Hydraulics</span>' : f > 1e-3 ? `<span style="color:#15803d"><b>flowing</b> ${fr(f, 1)} ${fL()}</span>` : '<span style="color:#6b7280"><b>no flow</b></span>'}</td></tr>`; }).join('');
+  return `<div class="sec"><h3>Valves and pumps</h3><p class="hint">Click to open / close a valve or switch a pump on / off. The same states are used by Hydraulics, Diagram logic and Water balance. Press <b>Accept changes</b> on the P&amp;ID tab to carry them through.</p><div class="tw"><table class="t"><thead><tr><th>Tag</th><th>Item</th><th>State</th></tr></thead><tbody>${rows || '<tr><td colspan="3">No valves or pumps.</td></tr>'}</tbody></table></div></div>
+  <div class="sec"><h3>Pipelines</h3><div class="tw"><table class="t"><thead><tr><th>Line</th><th>From &rarr; to</th><th>Status</th></tr></thead><tbody>${lr}</tbody></table></div></div>`;
+}
 function tabLists() {
-  const L = buildLists(), tabs = [['equipment', 'Equipment'], ['valves', 'Valves'], ['instruments', 'Instruments'], ['lines', 'Lines'], ['mto', 'MTO']];
+  const L = buildLists(), tabs = [['equipment', 'Equipment'], ['valves', 'Valves'], ['instruments', 'Instruments'], ['lines', 'Lines'], ['states', 'Open / closed, on / off'], ['mto', 'MTO']];
   const tbl = o => `<div class="tw"><table class="t"><thead><tr>${o.head.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${o.rows.map(r => `<tr>${r.map(v => `<td class="${typeof v === 'number' ? 'n' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.head.length}" class="hint">Empty</td></tr>`}</tbody></table></div>`;
   let h = `<div class="row sp"><div class="chips">${tabs.map(([k, l]) => `<button class="chip ${view.listTab === k ? 'on' : ''}" data-act="ltab" data-id="${k}">${l}</button>`).join('')}</div><button class="btn pri sm" data-act="excel">Excel</button></div>`;
-  if (view.listTab === 'mto') h += L.mto.map(s => `<div class="sec"><h3>${esc(s.title)}</h3>${tbl(s)}</div>`).join(''); else h += tbl(L[view.listTab]);
+  if (view.listTab === 'states') h += stListHTML(); else if (view.listTab === 'mto') h += L.mto.map(s => `<div class="sec"><h3>${esc(s.title)}</h3>${tbl(s)}</div>`).join(''); else h += tbl(L[view.listTab]);
   return h + `<p class="hint">These are built from the drawing. The Excel file has all of them, plus findings and open items.</p>`;
 }
 
@@ -1173,6 +1196,7 @@ function bindSide() {
     if (a === 'selF') { if (id && (E(id) || S.lines.find(l => l.id === id))) { view.sel = id; renderSketchOverlay(); renderDrawing(); toast('Selected ' + id + ' on the drawings.'); } }
     if (a === 'chip') { view.fchip = id; renderSide(); }
     if (a === 'ltab') { view.listTab = id; renderSide(); }
+    else if (a === 'stTog') { stToggle(id); renderSide(); }
     if (a === 'okEl') { E(id).confirmed = true; touch(); renderSide(); }
     if (a === 'delEl') { delEl(id); touch(); renderSide(); }
     if (a === 'addNode') addNode(id);

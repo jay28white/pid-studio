@@ -294,3 +294,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - New tab **Water balance**: extended-period simulation of every tank and pump group using the network-solver flow of each pathway. Rules per tank: call level, stop / divert level, high alarm (inlet valve starts to close), inlet closed level, draw-off, minimum. Bores feed the primary tank, divert to the secondary when it is at its stop level, transfer pumps run only when the bores are off. Level chart with a play cursor, pump strips, buffer to alarm and time to alarm / full, summary and event log.
 - Isometric check view: the 2D drawing now has the same handedness and default view as the 3D model (south toward the viewer, 45 degrees, 28 degrees tilt).
 - 3D view: **Play** button runs the water balance in the model: pumps start and stop, tank water rises and falls, with a clock and levels.
+
+## Build 10z
+- P&ID: the Mark up button now opens a symbol menu (valves, PRV / PSV / FCV, air valve, relief valve, scour valve, pump, surge vessel, flowmeter). Pick one, click the pipe where it goes (repeat for more, Esc stops), then press Accept changes. Pen markup is still available from the same menu.
+- Lists tab: new "Open / closed, on / off" list. Valves open / closed and pumps on / off with one click, plus the status of every pipeline (flowing, no flow, isolated). The Item tab has the same state button for the selected valve or pump.

@@ -340,7 +340,7 @@ function mitDlg() {
 }
 
 /* ================= manual insertion of the mitigation devices + Delete key ================= */
-const INS_NAMES = { isolation_valve: 'Isolation valve', check_valve: 'Check valve', relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel', cv_prv: 'Pressure reducing valve', cv_psv: 'Pressure sustaining valve', cv_fcv: 'Flow control valve' };
+const INS_NAMES = { pump: 'Pump', flowmeter: 'Flowmeter', control_valve: 'Control valve', scour_valve: 'Scour valve', isolation_valve: 'Isolation valve', check_valve: 'Check valve', relief_valve: 'Spring-loaded relief valve', air_valve: 'Anti-surge air valve', bladder_vessel: 'Bladder vessel', cv_prv: 'Pressure reducing valve', cv_psv: 'Pressure sustaining valve', cv_fcv: 'Flow control valve' };
 function updateInsBar() {
   const bar = $('#insBar'); if (!bar) return;
   if (view.dtab !== 'pid') view.ins = null;
@@ -370,7 +370,7 @@ function insClick(ev) {
   insDlg(view.ins, l, f); return true;
 }
 async function insDlg(type, l, f) {
-  if (type === 'isolation_valve' || type === 'check_valve') { const e = addInline(l.id, type, f); view.ins = null; updateInsBar(); touch(); renderDrawing(); if (e) { select(e.id); toast(`${e.id} inserted in ${l.id}. Set its size in the Item tab, then press Accept changes.`); } return; }
+  if (['isolation_valve', 'check_valve', 'control_valve', 'pump', 'flowmeter', 'scour_valve'].includes(type)) { const e = type === 'scour_valve' ? addBranchOnLine(l.id, type, f) : addInline(l.id, type, f); touch(); renderDrawing(); if (e) { select(e.id); toast(`${e.id} added to ${l.id}. Click another pipe to add another, Esc to stop. Set its data in the Item tab, then press Accept changes.`); } return; }
   if (/^cv_/.test(type)) return vcvInsDlg(type, l, f);
   const mainDn = num(lget(l, 'dn')) || 100, pn = num(lget(l, 'pressure_class')) || 16, nm = INS_NAMES[type];
   const fld = (k, lab, v, unit, hint) => `<div class="fld"><label>${lab}${unit ? ' (' + unit + ')' : ''}</label><input data-mf="${k}" value="${esc(v)}">${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
