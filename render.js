@@ -224,7 +224,7 @@ function renderPID(opts = {}) {
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${INK}" stroke-width="${2 + Math.min(2, (num(dn) || 100) / 150)}" stroke-linejoin="round" ${lget(l, 'installation') === 'buried' ? 'stroke-dasharray="10 4"' : ''}/>`);
     s.push(`<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="transparent" stroke-width="14"/>`);
     s.push(`<polygon points="-7,-5 7,0 -7,5" fill="${INK}" transform="translate(${mid[0]},${mid[1]}) rotate(${ang})"/>`);
-    const ov = typeof lineOvr === 'function' ? lineOvr(l) : [], dnS = (has(dn) ? 'DN' + dn : 'DN?') + (ov.includes('dn') ? '*' : ''), pnS = (has(pn) ? ' PN' + pn : '') + (ov.includes('pressure_class') ? '*' : ''), lc = sx ? SEV_COL.WARN : ov.length ? '#c2410c' : INK, mk = ov.includes('material') ? '*' : '';
+    const ov = typeof lineOvr === 'function' ? lineOvr(l) : [], dnS = (has(dn) ? 'DN' + dn : 'DN?') + (ov.includes('dn') ? '*' : ''), pnS = (has(pn) ? ' PN' + pn : '') + (ov.includes('pressure_class') ? '*' : ''), lc = sx ? SEV_COL.WARN : ov.length ? '#1d4ed8' : INK, mk = ov.includes('material') ? '*' : '';
     const t2 = [lget(l, 'installation') ? nice(lget(l, 'installation')) : '', has(lget(l, 'flow_ls')) ? +fr(lget(l, 'flow_ls'), 2) + ' ' + fL() : ''].filter(Boolean).join(' · ');
     const R1 = (t, fs = 9.5) => ({ t, fs, b: true, col: lc }), R2 = { t: t2, fs: 8.5, b: false, col: GREY };
     const tiers = [[R1(`${l.id}  ${dnS} ${has(mat) ? nice(mat) : 'material?'}${mk}${pnS}`), ...(t2 ? [R2] : [])],
@@ -245,6 +245,10 @@ function renderPID(opts = {}) {
     const t = tdef(e), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
     s.push(`<g data-id="${esc(e.id)}" class="hit el"><title>${esc(e.id)}: ${esc(descOf(e))} (drag to move)</title><rect x="${p[0] - 26}" y="${p[1] - 26}" width="52" height="52" fill="#000" fill-opacity="0" style="cursor:grab"/>`);
     if (paint && paint.els[e.id]) { const pc = paint.els[e.id], bd = paint.badge[e.id]; s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="30" fill="${pc}" fill-opacity=".4" stroke="${pc}" stroke-width="2.5"/>`); if (bd) s.push(`<text x="${p[0]}" y="${p[1] - 36}" text-anchor="middle" font-size="12" font-weight="800" fill="${pc === '#f28b82' ? '#c62828' : pc === '#16a34a' ? '#0d6b3a' : pc === '#8b5a2b' ? '#8b5a2b' : '#475569'}" stroke="#fff" stroke-width="3" paint-order="stroke">${bd}</text>`); }
+    { const isP = e.type === 'pump', cl = e.state === 'closed', off = isP && typeof HYD !== 'undefined' && HYD.p && HYD.p.off && HYD.p.off[e.id], sm = typeof view !== 'undefined' && view.stMode && !forExport;
+      if ((isP || (typeof VALVES !== 'undefined' && VALVES.has(e.type))) && (cl || off || sm)) { const bad = cl || off, pc = bad ? '#dc2626' : '#16a34a';
+        if (sm || bad) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="30" fill="${pc}" fill-opacity="${bad ? .3 : .22}" stroke="${pc}" stroke-width="2.5"/><text x="${p[0]}" y="${p[1] - 36}" text-anchor="middle" font-size="12" font-weight="800" fill="${pc}" stroke="#fff" stroke-width="3" paint-order="stroke">${isP ? (off ? 'OFF' : 'ON') : (cl ? 'CLOSED' : 'OPEN')}</text>`);
+        if (cl) s.push(`<line x1="${p[0] - 14}" y1="${p[1] - 14}" x2="${p[0] + 14}" y2="${p[1] + 14}" stroke="#dc2626" stroke-width="3"/><line x1="${p[0] + 14}" y1="${p[1] - 14}" x2="${p[0] - 14}" y2="${p[1] + 14}" stroke="#dc2626" stroke-width="3"/>`); } }
     if (selected === e.id) { s.push(`<circle cx="${p[0]}" cy="${p[1]}" cy="${p[1]}" r="58" fill="#facc15" fill-opacity=".28" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/><rect x="${p[0] - 44}" y="${p[1] - 40}" width="88" height="80" rx="6" fill="#2563eb" opacity=".12" stroke="#2563eb" stroke-dasharray="4 3"/>`); callout = { p: p, x: p[0], y: p[1] - 70, text: `${e.id}: ${descOf(e)}` }; }
     const rot = t.rot !== false && e.type !== 'tank';
     if (e.type === 'tee') {            // flanged T-piece: a bar across each pipe that meets here
@@ -319,7 +323,7 @@ function renderPID(opts = {}) {
 /* ---------- Isometric ---------- */
 const D3 = { E: [1, 0, 0], W: [-1, 0, 0], N: [0, -1, 0], S: [0, 1, 0], U: [0, 0, 1], D: [0, 0, -1] };
 // View angles: yaw 0-360 about the vertical axis, pitch 0 (elevation) to 90 (plan). Default = true isometric.
-const ISO = { yaw: 45, pitch: 35.264 }, ISO_K = 1.2247;
+const ISO = { yaw: 45, pitch: 28 }, ISO_K = 1.2247;
 function proj(p) {
   const y = ISO.yaw * Math.PI / 180, t = ISO.pitch * Math.PI / 180;
   const xr = p[0] * Math.cos(y) - p[1] * Math.sin(y), yr = p[0] * Math.sin(y) + p[1] * Math.cos(y);
@@ -466,7 +470,9 @@ function renderIso(opts = {}) {
   } else { lenFn = l => 62 + 46 * Math.log10(1 + mlen(l)); gridNote = 'Schematic: segment length compressed, not to scale. Grid is a visual reference only.'; }
   let pos, dir, routes3 = null, stats = null;
   if (scaleMode === 'true') ({ pos, dir } = layout3D(lenFn));
-  else { const L3 = layout3Dplan(computeLayout(mode)); pos = L3.pos; dir = L3.dir; routes3 = L3.routes; stats = L3.stats; gridNote = 'Follows the P&ID layout exactly (segment lengths are not to scale). Grid is a visual reference only.'; }
+  else { const L3 = layout3Dplan(computeLayout(mode)); pos = L3.pos; dir = L3.dir; routes3 = L3.routes; stats = L3.stats;
+    Object.keys(pos).forEach(k => { pos[k] = [pos[k][0], -pos[k][1], pos[k][2]]; }); Object.keys(dir).forEach(k => { dir[k] = [dir[k][0], -dir[k][1], dir[k][2] || 0]; }); Object.keys(routes3).forEach(k => { routes3[k] = routes3[k].map(q => [q[0], -q[1], q[2]]); });
+    gridNote = 'Follows the P&ID layout exactly (segment lengths are not to scale). Grid is a visual reference only.'; }
   const ids = Object.keys(pos);
   if (!ids.length) return { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"></svg>', w: 300, h: 80 };
   const cx = ids.reduce((a, i) => a + pos[i][0], 0) / ids.length, cy = ids.reduce((a, i) => a + pos[i][1], 0) / ids.length, cz = ids.reduce((a, i) => a + pos[i][2], 0) / ids.length;

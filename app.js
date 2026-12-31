@@ -96,7 +96,7 @@ function refresh(o = {}) {
   syncFlowUnitSel();
   try { if (typeof sysApplySizing === 'function') sysApplySizing(); } catch (e) { /* sizing is a convenience */ }
   histPush();
-  view.findings = runRules();
+  view.findings = runRules(); try { accBtn(); } catch (e) { /* not ready */ }
   $('#projName').textContent = S.project.name + (S.example ? '' : '');
   renderSteps(); renderBadges();
   renderSketchOverlay(); renderDrawing();
@@ -239,6 +239,7 @@ function pick(ev) {
     if (view.connFrom !== id) { addLine(view.connFrom, id); }
     view.connFrom = null; return;
   }
+  if (view.stMode && E(id) && (E(id).type === 'pump' || VALVES.has(E(id).type))) { stToggle(id); return; }
   if (view.hydMode && S.lines.some(l => l.id === id)) { hydToggle(id, ev.shiftKey); return; }
   if (view.secMode && S.lines.some(l => l.id === id)) { secClick(id); return; }
   select(id);
@@ -403,9 +404,9 @@ function bindFlow() {
 }
 
 function renderDrawing() {
-  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve', 'logic'].includes(view.dtab) || (view.dtab === 'iso' && view.isoMode !== 'draw');
-  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; $('#logicPane').hidden = view.dtab !== 'logic'; $('#isoPane').hidden = !(view.dtab === 'iso' && view.isoMode !== 'draw'); { const b3 = $('#btnIso3D'); if (b3) { b3.hidden = !(view.dtab === 'iso' && view.isoMode === 'draw'); b3.onclick = () => { view.isoMode = '3d'; renderDrawing(); }; } } st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
-  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : view.dtab === 'logic' ? logicRender() : view.dtab === 'iso' ? isoRender() : spoolRender(); v.scrollTop = sc; return; }
+  const v = $('#drViewer'), st = $('#drStage'), paneTab = ['info', 'sys', 'hyd', 'spool', 'pump', 'npsh', 'mit', 'valve', 'logic', 'eps', 'cal'].includes(view.dtab) || (view.dtab === 'iso' && view.isoMode !== 'draw');
+  $('#infoPane').hidden = view.dtab !== 'info'; $('#sysPane').hidden = view.dtab !== 'sys'; $('#hydPane').hidden = view.dtab !== 'hyd'; $('#spoolPane').hidden = view.dtab !== 'spool'; $('#pumpPane').hidden = view.dtab !== 'pump'; $('#npshPane').hidden = view.dtab !== 'npsh'; $('#mitPane').hidden = view.dtab !== 'mit'; $('#valvePane').hidden = view.dtab !== 'valve'; $('#logicPane').hidden = view.dtab !== 'logic'; $('#epsPane').hidden = view.dtab !== 'eps'; $('#calPane').hidden = view.dtab !== 'cal'; $('#isoPane').hidden = !(view.dtab === 'iso' && view.isoMode !== 'draw'); { const b3 = $('#btnIso3D'); if (b3) { b3.hidden = !(view.dtab === 'iso' && view.isoMode === 'draw'); b3.onclick = () => { view.isoMode = '3d'; renderDrawing(); }; } } st.hidden = paneTab; $('#drTools').classList.toggle('panemode', paneTab);
+  if (paneTab) { const sc = v.scrollTop; view.dtab === 'info' ? infoRender() : view.dtab === 'sys' ? sysRender() : view.dtab === 'hyd' ? hydRender() : view.dtab === 'pump' ? pumpRender() : view.dtab === 'npsh' ? npshRender() : view.dtab === 'mit' ? mitRender() : view.dtab === 'valve' ? vlvRender() : view.dtab === 'logic' ? logicRender() : view.dtab === 'eps' ? epsRender() : view.dtab === 'cal' ? calRender() : view.dtab === 'iso' ? isoRender() : spoolRender(); v.scrollTop = sc; return; }
   const r = view.dtab === 'pid' ? renderPID({ mode: view.layoutMode, findings: view.findings, selected: view.sel, dots: view.dots }) : renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: view.findings, selected: view.sel, flow: flow.mode });
   const sig = `${Math.round(ISO.yaw)}|${Math.round(ISO.pitch)}|${view.isoScale}`;
   if (sig !== view.isoSig) { if (view.marks.iso.length) { view.marks.iso = []; toast('Isometric marks cleared because the view changed.'); } view.isoSig = sig; }
@@ -498,6 +499,7 @@ function describeOp(o) {
     case 'set_type': return `Change ${o.id} to ${tdef(o.type).name}`;
     case 'set_attr': return `Set ${o.id} ${(ATTRS[o.attr] || {}).label || o.attr} = ${o.value}`;
     case 'set_branch': return `Draw ${o.line} leaving to the ${o.dir} (auto layout)`;
+    case 'add_inline': return `Insert a ${tdef(o.type).name} in line ${o.line}`;
     case 'add_branch': return `Add a ${tdef(o.type).name} branching off ${o.line}`;
     case 'add_parallel': return `Add a parallel branch ${o.side || 'below'} the main line: tee on ${o.split_line}, ${(o.items || []).map(t => tdef(t).name).join(' → ')}, rejoining at ${o.join_line}`;
     case 'move': return `Move ${o.id} ${nice(o.where)} ${o.ref}`;
@@ -515,6 +517,7 @@ function validOp(o) {
     case 'set_attr': return (el(o.id) || ln(o.id)) && has(o.attr) && has(o.value);
     case 'set_branch': return ln(o.line) && ['up', 'down', 'left', 'right'].includes(o.dir);
     case 'move': return el(o.id) && el(o.ref) && MOVES.includes(o.where) && o.id !== o.ref;
+    case 'add_inline': return ln(o.line) && !!(TYPES[o.type] || S.custom[o.type]) && INLINE.has(o.type);
     case 'add_branch': return ln(o.line) && ['relief_valve', 'air_valve', 'scour_valve'].includes(o.type);
     case 'add_parallel': return ln(o.split_line) && ln(o.join_line) && o.split_line !== o.join_line && Array.isArray(o.items) && o.items.length >= 1 && o.items.length <= 8 && o.items.every(t => TYPES[t] || S.custom[t]);
     case 'note': return has(o.text);
@@ -531,6 +534,7 @@ function applyOps(ops) {
     else if (o.op === 'set_type') { const e = E(o.id); if (e) { retag(e, o.type); n++; } }
     else if (o.op === 'set_attr') { const t = E(o.id) || S.lines.find(l => l.id === o.id); const d = ATTRS[o.attr]; t[o.attr] = d && d.type === 'num' && !isNaN(+o.value) ? +o.value : o.value; n++; }
     else if (o.op === 'set_branch') { S.lines.find(l => l.id === o.line).branch = o.dir; n++; }
+    else if (o.op === 'add_inline') { if (addInline(o.line, o.type, +o.at || .5)) n++; }
     else if (o.op === 'add_branch') { if (addBranchOnLine(o.line, o.type, +o.at || .5)) n++; }
     else if (o.op === 'add_parallel') n += addParallel(o);
     else if (o.op === 'move') {
@@ -541,6 +545,48 @@ function applyOps(ops) {
     }
   });
   return n;
+}
+
+function addInline(lid, type, frac) {   // put a new in-line item (isolation valve, check valve ...) in series in a pipe
+  const l = S.lines.find(x => x.id === lid); if (!l || !(TYPES[type] || S.custom[type])) return null; const a = E(l.from), b = E(l.to); if (!a || !b) return null;
+  const c = e => [has(e.px) ? e.px : e.x + e.w / 2, has(e.py) ? e.py : e.y + e.h / 2], f = frac > 0 && frac < 1 ? Math.min(.9, Math.max(.1, frac)) : .5;
+  const sk = [a, b].every(e => has(e.x)), e = { id: nextTag(type), type, w: 24, h: 24, conf: 1, manual: true };
+  if (sk) { const pa = c(a), pb = c(b), pt = [pa[0] + (pb[0] - pa[0]) * f, pa[1] + (pb[1] - pa[1]) * f]; e.x = pt[0] - 12; e.y = pt[1] - 12; e.px = pt[0]; e.py = pt[1]; }
+  S.elements.push(e);
+  const second = { ...l, id: nextLineId(), from: e.id }; delete second.branch; delete second.bendAt; delete second.flip; if (has(l.corners)) second.corners = 0;
+  if (num(l.length_m) > 0) { const L0 = +l.length_m; l.length_m = +(L0 * f).toFixed(1); second.length_m = +(L0 - l.length_m).toFixed(1); }
+  l.to = e.id; S.lines.push(second); return e;
+}
+/* ---- valve open / closed and pump on / off, set on the P&ID and shared with Hydraulics, Diagram logic and Pump selection ---- */
+function stToggle(id) {
+  const e = E(id); if (!e) return;
+  if (e.type === 'pump') { HYD.p.off[id] = !HYD.p.off[id]; toast(`${id} is now ${HYD.p.off[id] ? 'OFF' : 'ON'}.`); }
+  else { e.state = e.state === 'closed' ? 'open' : 'closed'; if (e.state === 'open') delete e.state; toast(`${id} is now ${e.state === 'closed' ? 'CLOSED' : 'OPEN'}.`); }
+  touch(); renderDrawing(); stBar();
+}
+function stBar() {
+  const b = $('#stBar'), bt = $('#btnSt'); if (bt) { bt.classList.toggle('on', !!view.stMode); bt.setAttribute('aria-pressed', !!view.stMode); }
+  if (!b) return; b.hidden = !view.stMode; if (!view.stMode) return;
+  const cl = S.elements.filter(e => e.state === 'closed').map(e => e.id), off = S.elements.filter(e => e.type === 'pump' && HYD.p.off[e.id]).map(e => e.id);
+  b.innerHTML = `<b>Valve and pump states.</b> Click a valve to open or close it, a pump to switch it on or off. Closed valves: ${cl.length ? cl.join(', ') : 'none'}. Pumps off: ${off.length ? off.join(', ') : 'none'}. <button class="btn sm" data-st="reset">All valves open, pumps on</button> <button class="btn sm" data-st="done">Done</button>`;
+  b.onclick = ev => { const a = ev.target.dataset.st; if (a === 'reset') { S.elements.forEach(e => { delete e.state; }); Object.keys(HYD.p.off).forEach(k => { HYD.p.off[k] = false; }); touch(); renderDrawing(); stBar(); } if (a === 'done') { view.stMode = false; stBar(); renderDrawing(); } };
+}
+/* ---- accept the sizing / data changes made on the P&ID and carry them through the whole model ---- */
+function accSig() { return JSON.stringify([S.elements.map(e => ({ ...e, mx: 0, my: 0 })), S.lines.map(l => ({ ...l, bendAt: 0, flip: 0 })), S.defaults, S.sys]); }
+function accBtn() {
+  const b = $('#btnAccept'); if (!b) return; const dirty = !S.accepted || S.accepted.sig !== accSig();
+  b.classList.toggle('pri', dirty); b.textContent = dirty ? 'Accept changes' : 'Changes accepted'; b.title = dirty ? 'The P&ID has changed since you last accepted. Press to apply the changes to Hydraulics, Pump selection, Diagram logic, Valve sizing and the lists.' : 'The rest of the model is up to date with this P&ID. Accepted ' + S.accepted.when;
+}
+function accAccept() {
+  const prev = S.accepted && S.accepted.snap || null, now = {}; S.lines.forEach(l => { now[l.id] = [lget(l, 'dn'), lget(l, 'pressure_class'), lget(l, 'material'), lget(l, 'length_m')].join('|'); });
+  const ch = prev ? Object.keys(now).filter(k => prev[k] !== now[k]).length + Object.keys(prev).filter(k => !(k in now)).length : S.lines.length;
+  try { if (typeof sysApplySizing === 'function') sysApplySizing(); } catch (e) { /* convenience */ }
+  HYD.last = null; HYD.all = null; try { PMTR = {}; } catch (e) { /* not defined yet */ } try { if (window.PM) { PM._sig = null; PM._P = null; } } catch (e) { /* ok */ }
+  try { S.pump && S.pump.d && (S.pump.d._sig = null); } catch (e) { /* ok */ }
+  let msg = ''; try { if (typeof pmFromModel === 'function') pmFromModel(true); const r = hydRun('steady'); HYD.last = r; const q = r.steady.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => `${e.id} ${fq(Math.max(0, e.Q), 1)}`); msg = ' Steady state re-run: ' + q.join(', ') + '.'; } catch (e) { msg = ' (Hydraulics could not run: ' + e.message + ')'; }
+  S.accepted = { sig: accSig(), when: new Date().toLocaleString(), snap: now };
+  touch(); refresh({ side: true }); accBtn();
+  toast(`Changes accepted (${ch} line(s) changed). Hydraulics, Pump selection, Diagram logic and the lists now use the current P&ID.${msg}`);
 }
 function splitLineWithTee(lid, frac, pt) {   // put a tee in the middle of a line; returns the tee
   const l = S.lines.find(x => x.id === lid), t = { id: nextTag('tee'), type: 'tee', x: pt[0] - 8, y: pt[1] - 8, w: 16, h: 16, px: pt[0], py: pt[1], conf: 1 };
@@ -594,6 +640,7 @@ Allowed ops (use ONLY these, with tags exactly as listed above):
 - {"op":"set_type","id":"IV-105","type":"check_valve"}   (types: ${[...Object.keys(TYPES), ...Object.keys(S.custom)].join(', ')})
 - {"op":"set_attr","id":"IV-105","attr":"dn","value":150}
 - {"op":"set_branch","line":"L-008","dir":"up|down|left|right"}   (which way a branch leaves a tee in the auto layout)
+- {"op":"add_inline","line":"L-010","type":"isolation_valve","at":0.5}   (a valve symbol drawn IN a pipe, or a NEW valve / check valve / flowmeter the engineer sketched on a line in red, means insert that item in series in that line. type is an in-line type: isolation_valve, check_valve, control_valve, flowmeter. A red cross through an existing item means delete_element.)
 - {"op":"add_branch","line":"L-004","type":"relief_valve|air_valve|scour_valve","at":0.5}   (a spring or zig-zag scribble, or a drawn valve stub, ON a pipe means a NEW branch valve: a spring-loaded pressure relief valve for a spring/coil/zig-zag, an air valve for a small vertical stub with a triangle, a scour valve for a downward stub. Use add_branch, do not ask. "line" is the pipe the mark sits on; "at" is 0 to 1 along it)
 - {"op":"add_parallel","split_line":"L-001","join_line":"L-005","side":"below|above","items":["isolation_valve","pump","check_valve","isolation_valve"]}   (a second/parallel train drawn off the main line: split_line = the existing line it branches OFF (the tee goes on it, upstream of the first item); join_line = the existing line it REJOINS (tee goes on it, downstream of the last item); items = the in-line items of the new train in flow order, using type keys. USE THIS whenever the marks show a new branch, bypass or parallel train. Do not return a note for this.)
 - {"op":"note","text":"..."}   (anything you could not turn into one of the ops above, or are unsure of)
@@ -643,7 +690,7 @@ function bindDrawing() {
     nudge(view.sel, m[0], m[1]); clearTimeout(view._nt); view._nt = setTimeout(nudgeEnd, 350);
   });
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || view.stMode || e.button !== 0) return;
     const g = e.target.closest('g.el[data-id]'); const el = g && E(g.dataset.id); if (!el) return;
     const svg = stg.querySelector('svg'); if (!svg) return;
     mv = { id: el.id, x: e.clientX, y: e.clientY, k: svg.getScreenCTM().a || view.drZoom || 1, mx: +el.mx || 0, my: +el.my || 0, moved: false, pid: e.pointerId };
@@ -667,7 +714,7 @@ function bindDrawing() {
   // ---- drag a bend (pipe corner) on the P&ID ----
   let bd = null;
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || view.stMode || e.button !== 0) return;
     const g = e.target.closest('g.bendh'); if (!g) return; const l = S.lines.find(x => x.id === g.dataset.id); if (!l) return;
     e.stopPropagation(); bd = { l, moved: false, x: e.clientX, y: e.clientY };
   }, true);
@@ -685,7 +732,7 @@ function bindDrawing() {
   // ---- drag a hydraulic node along its pipe (P&ID tab only); its chainage (m) updates ----
   let nd = null;
   stg.addEventListener('pointerdown', e => {
-    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || e.button !== 0) return;
+    if (view.dtab !== 'pid' || view.mark || view.conn || view.secMode || view.hydMode || view.stMode || e.button !== 0) return;
     const g = e.target.closest('g.node[data-nid]'); if (!g) return;
     const l = S.lines.find(x => x.id === g.dataset.id), n = l && lineNodes(l).find(q => q.id === g.dataset.nid); if (!n) return;
     const svg = stg.querySelector('svg'); if (!svg) return;
@@ -717,10 +764,12 @@ function bindDrawing() {
   window.addEventListener('pointerup', () => { if (drag && drag.moved) view.noClick = true; drag = null; });
   $('#rngYaw').oninput = e => { ISO.yaw = +e.target.value; renderDrawing(); };
   $('#rngPitch').oninput = e => { ISO.pitch = +e.target.value; renderDrawing(); };
-  $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 35.264; renderDrawing(); };
+  $('#btnIsoReset').onclick = () => { ISO.yaw = 45; ISO.pitch = 28; renderDrawing(); };
   let spinT = null; $('#btnSpin').onclick = () => { if (spinT) { clearInterval(spinT); spinT = null; $('#btnSpin').classList.remove('pri'); return; } $('#btnSpin').classList.add('pri'); spinT = setInterval(() => { if (view.dtab !== 'iso' || drag) { return; } ISO.yaw = (ISO.yaw + 2) % 360; renderDrawing(); }, 90); };
   $('#btnPlan').onclick = () => { ISO.yaw = 0; ISO.pitch = 90; renderDrawing(); };
   $$('.dtab').forEach(b => b.onclick = () => { view.dtab = b.dataset.d; $$('.dtab').forEach(x => x.classList.toggle('on', x === b)); view.drAuto = true; if (view.dtab !== 'iso') flowPause(); renderDrawing(); updateMarkButtons(); });
+  $('#btnSt').onclick = () => { view.stMode = !view.stMode; if (view.stMode) { view.hydMode = false; view.secMode = false; view.conn = false; toast('Click a valve to open or close it, a pump to switch it on or off.'); } stBar(); renderDrawing(); };
+  $('#btnAccept').onclick = accAccept; accBtn(); stBar();
   $('#btnHyd').onclick = () => { view.hydMode = !view.hydMode; view.secMode = false; view.conn = false; const sb = $('#btnSec'); if (sb) { sb.classList.remove('on'); sb.setAttribute('aria-pressed', 'false'); } if (view.hydMode) toast('Hydraulics sections: click the pipe lines you want simulated. They turn blue.'); hydBarRender(); renderDrawing(); };
   $('#hydBar').onclick = hydBarClick; hydBarRender();
   $('#btnSec').onclick = () => { view.hydMode = false; hydBarRender(); view.secMode = !view.secMode; const b = $('#btnSec'); b.classList.toggle('on', view.secMode); b.setAttribute('aria-pressed', view.secMode); if (view.secMode) { view.secAnchor = null; view.sec = []; toast('Select section: click the first line, then the last line of the run.'); } else { view.sec = []; view.secAnchor = null; } renderDrawing(); renderSide(); };

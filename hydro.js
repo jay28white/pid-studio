@@ -162,7 +162,7 @@ function hydSteadyCore(net, o = {}) {
     const base = { id: el.id, a: el.u, b: el.d, el };
     if (el.type === 'pump') links.push(el.run ? { ...base, k: 'pump' } : { ...base, k: 'minor', kk: 10 / (2 * G * A * A) });   // stopped pump = open passage, K=10
     else if (el.type === 'check_valve') links.push({ ...base, k: 'cv', kk: el.K / (2 * G * A * A) });
-    else if (el.mode === 'closed') links.push({ ...base, k: 'closed' });
+    else if (el.mode === 'closed' || ((E(el.id) || {}).state === 'closed' && (el.type === 'isolation_valve' || el.type === 'control_valve'))) links.push({ ...base, k: 'closed' });
     else links.push({ ...base, k: 'minor', kk: ((el.Kreg ?? el.K) || 0) / (2 * G * A * A), closedV: o.closedValve === el.id });
   });
   const ids = Object.keys(net.node), unk = ids.filter(i => net.node[i].kind !== 'fixed'), ix = {}; unk.forEach((i, n) => ix[i] = n);

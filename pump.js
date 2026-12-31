@@ -314,7 +314,7 @@ function pumpRender() {
       <div><b class="small">Pipework in series</b><div class="tw"><table class="t"><thead><tr><th>Section</th><th>Material</th><th>DN</th><th>PN</th><th>Length (m)</th><th>Fittings K</th><th>ID (mm)</th><th></th></tr></thead><tbody>${secRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addsec">Add section</button> <button class="btn sm" style="width:auto" data-pma="model" title="Fill the pipework, static head, fluid and pump curve from the P&amp;ID model">Take from the P&amp;ID model</button> <button class="btn sm" style="width:auto" data-pma="reset">Reset example</button><div style="margin-top:12px">${pmInstallHTML(d)}</div>
       <div><b class="small">Pump specification and curve (per pump, at 100% speed)</b>${pmSpecHTML(d)}<b class="small">Curve table</b><div class="tw"><table class="t"><thead><tr><th>Flow (${fL()})</th><th>Head (m)</th><th>Efficiency (%)</th><th>NPSHr (m)</th><th></th></tr></thead><tbody>${curRows}</tbody></table></div><button class="btn sm" style="width:auto" data-pma="addpt">Add point</button><div class="muted small">Fit: H = ${c.fit.H[0].toFixed(2)} ${c.fit.H[1] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[1]).toExponential(2)} Q ${c.fit.H[2] < 0 ? '-' : '+'} ${Math.abs(c.fit.H[2]).toExponential(2)} Q&sup2; (R&sup2; ${c.fit.r2.toFixed(4)}). Best efficiency about ${c.fit.hasEff ? fq(c.fit.bep.q, 0) : 'not given'}.</div></div>
     </div></div>
-    ${pmProfileHTML(c, d)}
+    ${pmCheckHTML(c, d)}${pmProfileHTML(c, d)}
     <div class="sec"><div class="hform" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Pumps running</b><button class="btn sm" style="width:auto" data-pma="minus">&minus;</button><select class="in" style="width:auto" data-pma="seek">${[1, 2, 3, 4, 5, 6].map(k => `<option value="${k}" ${k === PM.n ? 'selected' : ''} ${k > c.N ? 'disabled style="color:#8a93a6"' : ''}>${pmSelLabel(k)}${k > c.N ? ' (not on the P&amp;ID)' : ''}</option>`).join('')}</select><button class="btn sm" style="width:auto" data-pma="plus">+</button><span id="pmN" class="mono" hidden>${PM.n}</span>
       <span style="flex:1"></span><label>Play <select class="in" style="width:auto" data-pma="mode"><option value="up" ${PM.mode === 'up' ? 'selected' : ''}>Ramp up 1 &rarr; ${c.N}</option><option value="down" ${PM.mode === 'down' ? 'selected' : ''}>Ramp down ${c.N} &rarr; 1</option><option value="updown" ${PM.mode === 'updown' ? 'selected' : ''}>Up then down</option></select></label><button class="btn pri sm" style="width:auto" id="pmPlay" data-pma="play">&#9654; Play</button><button class="btn sm" style="width:auto" data-pma="export">Download curves (Excel)</button></div>
       <div id="pmKpi">${pmReadout(c)}</div>
@@ -551,6 +551,21 @@ function pmInstallHTML(d) {
   return `<div class="sec"><h3>Pump installation detail <span class="hint">${bore ? 'submersible bore pump' : kind === 'turbine' ? 'vertical turbine pump' : 'horizontal centrifugal pump'}, from the pump type on the P&amp;ID</span></h3><div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start"><div style="flex:2 1 460px;min-width:0">${svg}</div><div style="flex:1 1 300px;min-width:0"><ol class="small" style="padding-left:18px;margin:0">${notes.map(n => `<li style="margin:4px 0">${esc(n)}</li>`).join('')}</ol></div></div></div>`;
 }
 
+
+/* ---------------- cross-check: pump-tab system curve against the Hydraulics network solver ---------------- */
+function pmCheckHTML(c, d) {
+  let P = null; try { P = pmProfileCalc(c, d); } catch (e) { console.error(e); } PM._P = P; if (!P || !P.length) return '';
+  const n = Math.min(PM.n || 1, P.length, c.N), op = c.ops.lo[n - 1], hy = P[n - 1]; if (!op || op.none || !hy) return '';
+  const gp = pmGroupPumps(d), e0 = gp[0] || {}, hHyd = num(e0.duty_head_m), qHyd = num(e0.duty_flow_ls), qTab = op.Q, diff = hy.Q > 0 ? (qTab - hy.Q) / hy.Q * 100 : 0, ok = Math.abs(diff) <= 5, f = v => fr(v, 1);
+  const hTabAtDuty = Number.isFinite(qHyd) ? c.pump(qHyd) : null;
+  const why = [];
+  if (hHyd !== null && hTabAtDuty !== null && Math.abs(hTabAtDuty - hHyd) > .03 * hHyd) why.push(`The pump curve differs: the P&ID pump data gives <b>${hHyd.toFixed(0)} m</b> at ${f(qHyd)} ${fL()} but this tab's curve gives <b>${hTabAtDuty.toFixed(0)} m</b>. Hydraulics runs on the P&ID pump data.`);
+  if (d.link === false) why.push('Link to the P&ID is switched off on this tab, so the two tabs are not exchanging data.');
+  const Hst = op.H, hs = hy.segs; if (hs && hs.length) { const last = hs[hs.length - 1], Hdst = last.h2; if (Math.abs(Hdst - c.Hlo) > 3) why.push(`The static head here is ${c.Hlo.toFixed(0)} m but the network solver ends at ${Hdst.toFixed(0)} m RL; check the tank levels.`); }
+  if (!why.length && !ok) why.push('The pipe sizes or minor losses on this tab differ from the P&ID, or other pumps share the pipeline in the network model. Use "Fill from the P&ID" to refresh the pipe sections.');
+  return `<div class="sec"><h3>Cross-check against the Hydraulics tab</h3><div class="banner ${ok ? 'ok' : 'err'}" style="margin:6px 0">${n} pump(s): this tab's system curve meets the pumps at <b>${f(qTab)} ${fL()}</b>; the Hydraulics network solver (same P&ID, same pumps) gives <b>${f(hy.Q)} ${fL()}</b> (${diff >= 0 ? '+' : ''}${diff.toFixed(0)}%). ${ok ? 'They agree.' : 'They do not agree.'}</div>
+    ${ok ? '' : `<p class="small"><b>Which is right?</b> The Hydraulics tab is the reference: it solves the whole P&ID network with the actual pipe sizes, tank levels and each pump's data. This tab is a single-pipeline estimate that uses the pump curve selected here. They only agree when both use the same pump curve and pipe data. Likely reasons:</p><ul class="small">${why.map(x => `<li>${x}</li>`).join('')}</ul><button class="btn pri sm" data-pma="push">Apply this tab's pump curve to the P&amp;ID pumps</button> <span class="muted small">then re-run Hydraulics</span>`}</div>`;
+}
 /* ---------------- pipeline performance: head along the pipeline for each number of pumps running ---------------- */
 function pmProfileCalc(c, d) {
   const gp = pmGroupPumps(d), grp = pmGroup(d); if (!gp.length) return null;
@@ -567,7 +582,7 @@ function pmProfileCalc(c, d) {
   return out;
 }
 function pmProfileHTML(c, d) {
-  let P; try { P = pmProfileCalc(c, d); } catch (e) { console.error(e); P = null; }
+  let P = PM._P; PM._P = null; if (P === undefined || P === null) { try { P = pmProfileCalc(c, d); } catch (e) { console.error(e); P = null; } }
   if (!P || !P.length || !P[0].segs.length) return '<div class="sec"><h3>Pipeline performance (steady state)</h3><p class="muted small">Draw a pump with a pipeline to a tank to see the pipeline profile.</p></div>';
   const W = 980, Hh = 430, m = { l: 66, r: 20, t: 20, b: 60 }, pw = W - m.l - m.r, ph = Hh - m.t - m.b, L = P[0].segs[P[0].segs.length - 1].x1 || 1, all = P.flatMap(q => q.segs);
   let lo = Math.min(...all.map(g => Math.min(g.z1, g.z2))) - 10, hi = Math.max(...all.flatMap(g => [g.h1, g.h2, g.z1, g.z2])); const span = hi - lo || 10; lo -= span * .03; hi += span * .06;

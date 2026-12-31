@@ -118,6 +118,7 @@ function hydProfile(r, anim) {
     const al = r.alt && r.alt.tr && r.alt.tr.frames && r.alt.tr.frames.n ? r.alt : null;
     if (al) segs.forEach(g => { const t2 = al.tr.pipes.find(q => q.id === g.p.id); if (t2) ['Hmax', 'Hmin'].forEach(k => o.push(`<polyline points="${g.pts.map((q, i) => `${X(q.x).toFixed(1)},${Y(t2[k][i]).toFixed(1)}`).join(' ')}" fill="none" stroke="#7b3fb8" stroke-width="1.6" stroke-dasharray="4 3"/>`)); });
     segs.forEach((g, i) => o.push(`<polygon id="anEnv${i}" fill="#2f80ed" opacity=".22"/><path id="anNeg${i}" fill="none" stroke="#ff7a00" stroke-width="7" stroke-linecap="round" opacity=".55"/>`));
+    segs.forEach((g, i) => { if (!i) return; const el = E(g.p.from); if (el && ['check_valve', 'pump', 'control_valve', 'isolation_valve'].includes(el.type)) o.push(`<line id="anJn${i}" stroke="${HC.o}" stroke-width="4" stroke-dasharray="5 3" opacity=".9"/><line id="anJx${i}" stroke="${HC.b}" stroke-width="4" stroke-dasharray="5 3" opacity=".9"/><text id="anJt${i}" font-size="10" font-weight="700" fill="${HC.o}" stroke="#fff" stroke-width="3" paint-order="stroke"></text>`); });
     o.push(`<polyline id="anMax" fill="none" stroke="${HC.b}" stroke-width="2.2" stroke-linejoin="round"/><polyline id="anMin" fill="none" stroke="${HC.o}" stroke-width="2.2" stroke-linejoin="round"/><polyline id="anLive" fill="none" stroke="#111827" stroke-width="3.4" stroke-linejoin="round"/>`);
   }
   segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hs).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.g}" stroke-width="2.4" stroke-dasharray="7 4"/>`));
@@ -202,6 +203,9 @@ function hydAnimDraw(k) {
     A.HX.push(...up); A.HN.push(...dn.slice().reverse()); A.H.push(...all(f.H));
     let runs = [], cur = []; for (let j = 0; j < f.M; j++) { if (f.H[o + j] < sg.zs[j] - 1e-6) cur.push(pt(f.H, j)); else { if (cur.length) runs.push(cur); cur = []; } } if (cur.length) runs.push(cur);
     $$('anNeg' + i).setAttribute('d', runs.map(rn => 'M' + rn.join(' L') + (rn.length === 1 ? ' L' + rn[0] : '')).join(' ')); });
+  segs.forEach((sg, i) => { const j = $$('anJn' + i); if (!j || !i) return; const pv = segs[i - 1], el = E(sg.p.from), f0 = pv.f, f1 = sg.f, o0 = k * f0.M + f0.M - 1, o1 = k * f1.M, x = X(sg.xs[0]);
+    const yn0 = Y(f0.HN[o0]), yn1 = Y(f1.HN[o1]), yx0 = Y(f0.HX[o0]), yx1 = Y(f1.HX[o1]); j.setAttribute('x1', x); j.setAttribute('x2', x); j.setAttribute('y1', yn0); j.setAttribute('y2', yn1); const jx = $$('anJx' + i); jx.setAttribute('x1', x); jx.setAttribute('x2', x); jx.setAttribute('y1', yx0); jx.setAttribute('y2', yx1);
+    const dh = Math.abs(f0.HN[o0] - f1.HN[o1]); $$('anJt' + i).textContent = dh > 2 ? `${el.id}: ${f0.HN[o0].toFixed(0)} | ${f1.HN[o1].toFixed(0)} m` : ''; $$('anJt' + i).setAttribute('x', x + 6); $$('anJt' + i).setAttribute('y', (yn0 + yn1) / 2); });
   $$('anMax').setAttribute('points', A.HX.join(' ')); $$('anMin').setAttribute('points', A.HN.join(' ')); $$('anLive').setAttribute('points', A.H.join(' '));
   const t = fr.t[k]; $$('anClock').textContent = `t = ${t.toFixed(1)} s  /  ${tr.tsim} s`;
   const sl = document.querySelector('#hydAnim [data-an=seek]'); if (sl && +sl.value !== k) sl.value = k;
@@ -280,6 +284,30 @@ function hydNodeForm(r) {   // pressure check points: pick a line and a distance
   return `<div class="sec"><h3>Pressure check points <span class="hint">read the pressure at any point on a pipe</span></h3><div class="hform" style="flex-wrap:wrap;gap:8px;align-items:center"><label>Pipe <select class="in" style="width:auto" id="hnLine">${all.map(id => `<option>${esc(id)}</option>`).join('')}</select></label><label>Distance from the start of the pipe (m) <input class="in" style="width:90px" id="hnAt" type="number" min="0" step="1" placeholder="half way"></label><button class="btn sm pri" style="width:auto" data-hact="nodeAdd">Add check point</button><button class="btn sm" style="width:auto" data-hact="nodeMid">One on every pipe shown</button>${hydNodes(r).length ? '<button class="btn sm" style="width:auto" data-hact="nodeClr">Remove all</button>' : ''}</div></div>`;
 }
 
+
+/* ---------- balance the running bore pumps to the design flow of each pump (speed trim / throttle) ---------- */
+function hydBalCalc(target) {
+  const ps = S.elements.filter(e => e.type === 'pump' && !HYD.p.off[e.id] && lgIsBore(e)); if (ps.length < 2) return null;
+  const save = Object.assign({}, ...ps.map(e => ({ [e.id]: e.speed_pct }))), sp = {}; ps.forEach(e => { sp[e.id] = num(e.speed_pct) || 100; });
+  let rows = [], ok = false;
+  try {
+    const q0 = {}; for (let it = 0; it < 60; it++) {
+      ps.forEach(e => { e.speed_pct = sp[e.id]; });
+      const r = hydRun('steady'), q = {}; r.steady.elems.filter(x => x.el.type === 'pump').forEach(x => { q[x.id] = Math.max(0, x.Q); });
+      if (it === 0) Object.assign(q0, q);
+      let worst = 0; ps.forEach(e => { const Q = q[e.id] || .01, rel = target / Q - 1; worst = Math.max(worst, Math.abs(rel)); sp[e.id] = Math.max(30, Math.min(115, sp[e.id] * (1 + .55 * rel))); });
+      rows = ps.map(e => ({ id: e.id, q0: q0[e.id] || 0, q1: q[e.id] || 0, sp: sp[e.id], H: num(e.duty_head_m) })); if (worst < .01) { ok = true; break; }
+    }
+  } finally { ps.forEach(e => { if (save[e.id] === undefined) delete e.speed_pct; else e.speed_pct = save[e.id]; }); }
+  return { rows, ok, target };
+}
+function hydBalHTML() {
+  const ps = S.elements.filter(e => e.type === 'pump' && !HYD.p.off[e.id] && lgIsBore(e)); if (ps.length < 2) return '';
+  const Qd = num(S.sys && S.sys.flow_ls), dflt = HYD.balT || (Qd ? +(Qd / ps.length).toFixed(1) : 10), B = HYD.bal;
+  let tb = ''; if (B) { const lim = B.rows.some(r => r.sp > 100.5); tb = `<div class="tw"><table class="t"><thead><tr><th>Pump</th><th>Flow now</th><th>Speed needed</th><th>Flow after</th><th>Action</th></tr></thead><tbody>${B.rows.map(r => `<tr><td><b>${esc(r.id)}</b></td><td class="n">${fr(r.q0, 1)}</td><td class="n"><b>${r.sp.toFixed(0)}%</b></td><td class="n">${fr(r.q1, 1)}</td><td>${r.sp > 100.5 ? 'Needs MORE than full speed: this pump cannot reach the target. Upsize the pump or cut losses (larger DN, fewer fittings).' : r.sp < 99.5 ? `Trim to ${r.sp.toFixed(0)}% on a VSD, or throttle its discharge valve until the flow reads ${fr(B.target, 1)}.` : 'No change.'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small">${B.ok && !lim ? `Solved: every pump delivers ${fr(B.target, 1)} ${fL()} (within 1%).` : B.ok ? `Reachable only by running the pumps flagged above faster than 100% speed, so with these pumps the best safe option is the target at the highest flow they can all share. Upsize those pumps or reduce the pipe losses.` : 'Not solved: the target is not reachable with these pumps (see the notes above).'} ${lim ? '' : 'Pumps running faster than needed are slowed so the header pressure falls, which lifts the weaker pumps.'} <button class="btn pri sm" data-hact="balApply">Apply these speeds to the P&amp;ID pumps</button></p>`; }
+  return `<div class="hpgs"><div class="hpg" style="min-width:420px"><b class="hpgh">Balance pumps to the design flow</b><div class="hform" style="gap:8px;align-items:end"><label>Target per pump (${fL()}) <input class="in" style="width:80px" id="hbalT" value="${dflt}"></label><button class="btn sm" data-hact="bal">Solve</button></div><p class="muted small">Parallel pumps on one header rarely share flow equally: the strongest pump pushes the header pressure up and the others slide back up their curves. This finds the speed (or throttling) that gives each pump the same flow.</p>${tb}</div></div>`;
+}
 function hydPumpGroupsHTML(pumps) {
   const p = HYD.p, bores = pumps.filter(lgIsBore), others = pumps.filter(e => !lgIsBore(e)), chk = e => `<label class="chk"><input type="checkbox" data-hpump="${esc(e.id)}" ${p.off[e.id] ? '' : 'checked'}> <b>${esc(e.id)}</b></label>`;
   const dest = e => { try { const r = pmDown(e); return r ? r.sink.id : ''; } catch (x) { return ''; } };
@@ -307,7 +335,7 @@ function hydPane() {
       ${p.scenario !== 'steady' ? `<label>Simulate (s) <input type="number" min="5" step="5" data-hk="tsim" value="${p.tsim}"></label><label>Event at (s) <input type="number" min="0" step="0.5" data-hk="tEvent" value="${p.tEvent}"></label>` : ''}
       ${p.scenario === 'valve' ? `<label>Valve <select data-hk="valve">${valves.map(v => `<option ${p.valve === v.id ? 'selected' : ''}>${esc(v.id)}</option>`).join('')}</select></label><label>Closing time (s) <input type="number" min="0.05" step="0.5" data-hk="closeT" value="${p.closeT}"></label>` : ''}
       ${p.scenario === 'slam' ? `<label>Check valve closes (s) after flow reverses <input type="number" min="0" step="0.1" data-hk="cvDelay" value="${p.cvDelay}"></label>` : ''}
-      ${pumps.length ? hydPumpGroupsHTML(pumps) : ''}
+      ${pumps.length ? hydPumpGroupsHTML(pumps) : ''}${hydBalHTML()}
       ${hydTankHTML()}
       ${p.scenario !== 'steady' && S.elements.some(e => e.type === 'air_valve') ? `<fieldset class="inl"><legend>Air valves</legend><label class="chk"><input type="checkbox" data-hav="av" ${p.av !== false ? 'checked' : ''}> Active in simulation</label><label class="chk"><input type="checkbox" data-hav="compare" ${p.compare ? 'checked' : ''}> Also run the other way and compare</label></fieldset>` : ''}
       <button class="btn pri" data-hact="run">Run ${p.scenario === 'steady' ? 'steady state' : 'simulation'}</button><button class="btn" data-hact="all" title="Run all five cases and compare">Run all five</button>
@@ -366,6 +394,8 @@ function hydRender() {
     if (b) {
       const a = b.dataset.hact;
       if (a === 'scen') { HYD.p.scenario = b.dataset.k; HYD.last = null; }
+      else if (a === 'bal') { const t = +(document.getElementById('hbalT') || {}).value; if (!(t > 0)) return toast('Enter the target flow per pump.'); HYD.balT = t; busyRun('Balancing the pumps...', () => { HYD.bal = hydBalCalc(t); }).then(() => hydRender()); return; }
+      else if (a === 'balApply') { const B = HYD.bal; if (!B) return; B.rows.forEach(r => { const e = E(r.id); if (e) e.speed_pct = Math.round(r.sp * 10) / 10; }); touch(); toast('Speeds applied to the P&ID pumps (Item tab, speed %). Re-run the simulation.'); HYD.last = null; hydRender(); return; }
       else if (a === 'run') { busyRun('Solving the hydraulic model...', () => hydDo(HYD.p.scenario)).then(() => hydRender()); return; }
       else if (a === 'grpOn' || a === 'grpOff') { const g = b.dataset.g; S.elements.filter(e => e.type === 'pump' && (g === 'bores' ? lgIsBore(e) : e.id === g)).forEach(e => { HYD.p.off[e.id] = a === 'grpOff'; }); }
       else if (a === 'all') { busyRun('Running all five cases...', () => { Object.keys(SCEN).forEach(k => hydDo(k)); HYD.p.scenario = 'steady'; hydDo('steady'); }, 1400).then(() => { hydRender(); toast('All five cases run.'); }); return; }

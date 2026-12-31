@@ -116,10 +116,31 @@ function lgPaint(R, pw) {
   return P;
 }
 const LGP = { i: 0 };
+
+/* network-solver result for one pathway: same solver as the Hydraulics tab, with that pathway's pumps on and its closed valves shut */
+const LGS = {};
+function lgSolve(R, pw) {
+  const P = lgPaint(R, pw), key = pw.no + '|' + JSON.stringify([S.elements.length, S.lines.length, S.defaults, HYD.p.off, S.elements.map(e => e.state || '')]) + JSON.stringify(S.elements.filter(e => e.type === 'pump').map(e => [e.duty_flow_ls, e.duty_head_m, e.shutoff_head_m, e.speed_pct]));
+  if (LGS[key]) return LGS[key];
+  const save = { off: Object.assign({}, HYD.p.off), last: HYD.last }, st0 = {}; let out;
+  try {
+    S.elements.filter(e => e.type === 'pump').forEach(e => { HYD.p.off[e.id] = !pw.pumps.some(p => p.id === e.id); });
+    S.elements.forEach(e => { if (P.badge[e.id] === 'CLOSED' && (e.type === 'isolation_valve' || e.type === 'control_valve')) { st0[e.id] = e.state; e.state = 'closed'; } });
+    const r = hydRun('steady'), st = r.steady, pq = st.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => ({ id: e.id, Q: Math.max(0, e.Q) })), tp = st.pipes.filter(q => Math.abs(q.Q) > 1e-4);
+    const net = r.net; let pmax = 0, util = 0, pmin = 1e9, vmax = 0; tp.forEach(q => { const pp = net.pipes.find(x => x.id === q.id); const pm = Math.max(q.pS, q.pT); pmax = Math.max(pmax, pm); pmin = Math.min(pmin, q.pS, q.pT); if (pp && pp.ratingKPa) util = Math.max(util, pm / pp.ratingKPa); vmax = Math.max(vmax, Math.abs(q.V)); });
+    out = { Q: pq.reduce((a, x) => a + x.Q, 0), pumps: pq, pmax, pmin: pmin === 1e9 ? 0 : pmin, util, vmax };
+  } catch (e) { out = { err: e.message }; }
+  finally { HYD.p.off = save.off; HYD.last = save.last; Object.keys(st0).forEach(id => { const e = E(id); if (st0[id] === undefined) delete e.state; else e.state = st0[id]; }); }
+  LGS[key] = out; return out;
+}
+function lgSolveTxt(R, pw) {
+  const o = lgSolve(R, pw); if (o.err) return '<span class="hint">not solved</span>';
+  const f = v => fr(v, 1); return `<b>${f(o.Q)}</b> ${fL()} <span class="hint">(${o.pumps.map(x => x.id + ' ' + f(x.Q)).join(', ')})</span><br><span class="hint">max ${Math.round(o.pmax)} kPa = <b style="color:${o.util > 1 ? '#c62828' : o.util > .8 ? '#b45309' : '#15803d'}">${Math.round(o.util * 100)}%</b> of rating, min ${Math.round(o.pmin)} kPa, ${o.vmax.toFixed(2)} m/s</span>`;
+}
 function lgPathTable(R) {
   if (!R.paths.length) return '<p class="muted small">No complete pathway from a pump to a tank or delivery point is drawn yet.</p>';
-  const rows = R.paths.map(r => { const c = r.c, v = r.v; return `<tr class="${r.no - 1 === LGP.i ? 'sel' : ''}"><td>${r.no}</td><td><b>${esc(r.pumps.map(p => p.id).join(' + '))}</b></td><td>${esc(r.sink.id)} <span class="hint">${esc(lgSinkKind(r.sink))}</span></td><td>${esc(r.via || '-')}</td><td>${esc(r.kind)}</td><td class="n">${c.none ? '-' : fr(c.Q, 1)}</td><td class="n">${c.none ? '-' : lgM(c.Hp, 0)}</td><td class="n">${c.none ? '-' : lgM(c.pct, 0) + '%'}</td><td><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span></td><td><button class="btn sm" style="width:auto" data-lgp="${r.no - 1}">Show on P&amp;ID</button></td></tr>`; }).join('');
-  return `<div class="tw"><table class="t lgpt"><thead><tr><th>#</th><th>Pumps running</th><th>Destination</th><th>Via</th><th>Duty</th><th>${fL()}</th><th>Pump head m</th><th>% of duty per pump</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">Bore pumps may run together (every combination is listed). Other pumps run on their own, because they take over when the bores are off.</p>`;
+  const rows = R.paths.map(r => { const c = r.c, v = r.v; return `<tr class="${r.no - 1 === LGP.i ? 'sel' : ''}"><td>${r.no}</td><td><b>${esc(r.pumps.map(p => p.id).join(' + '))}</b></td><td>${esc(r.sink.id)} <span class="hint">${esc(lgSinkKind(r.sink))}</span></td><td>${esc(r.via || '-')}</td><td>${esc(r.kind)}</td><td class="n">${c.none ? '-' : fr(c.Q, 1)}</td><td class="n">${c.none ? '-' : lgM(c.Hp, 0)}</td><td class="n">${c.none ? '-' : lgM(c.pct, 0) + '%'}</td><td><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span></td><td class="small">${lgSolveTxt(R, r)}</td><td><button class="btn sm" style="width:auto" data-lgp="${r.no - 1}">Show on P&amp;ID</button></td></tr>`; }).join('');
+  return `<div class="tw"><table class="t lgpt"><thead><tr><th>#</th><th>Pumps running</th><th>Destination</th><th>Via</th><th>Duty</th><th>${fL()}</th><th>Pump head m</th><th>% of duty per pump</th><th>Result</th><th>Network solver: flow and pressure</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">Bore pumps may run together (every combination is listed). Other pumps run on their own, because they take over when the bores are off.</p>`;
 }
 function lgPidHTML(R) {
   if (!R.paths.length) return '<p class="muted small">No pathways to draw.</p>';
@@ -129,11 +150,25 @@ function lgPidHTML(R) {
     <button class="btn sm" data-lgp="prev">&lsaquo; Previous</button><button class="btn sm" data-lgp="next">Next &rsaquo;</button></div>
   <div class="lgkey"><span><i style="background:#16a34a"></i>Open / running: the water path</span><span><i style="background:#f28b82"></i>Closed or stopped</span><span><i style="background:#8b5a2b"></i>Missing: add this</span><span><i style="background:#9aa3b5"></i>Not part of this pathway</span></div>
   <div class="lg3cap"><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span><span><b>${esc(pw.label)}</b></span>${c.none ? `<span>Needs ${lgM(c.hstat, 1)} m static head; pump shut-off ${lgM(c.Hs, 0)} m.</span>` : `<span>${fr(c.Q, 1)} ${fL()} total at ${lgM(c.Hp, 1)} m pump head</span><span>${lgM(c.pct, 0)}% of duty per pump</span><span>lowest pressure ${lgM(c.minP.p, 1)} m at ${esc(c.minP.id)}</span>`}</div>
-  <div class="lgpid" id="lgPid"></div>`;
+  <div class="lg3cap"><span><b>Network solver (same as Hydraulics tab):</b></span><span>${lgSolveTxt(R, pw)}</span></div>
+  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button><span class="hint">Mouse wheel zooms at the pointer, drag to move the drawing.</span></div>
+  <div class="lgpid" id="lgPid" style="overflow:auto;height:68vh;cursor:grab;background:#fff;border:1px solid #cbd5e1;border-radius:8px"></div>`;
 }
 function lgPidInit(R) {
   const host = $('#lgPid'); if (!host || !R.paths.length) return; const pw = R.paths[LGP.i];
-  try { const r = renderPID({ mode: view.layoutMode, findings: [], selected: null, dots: false, paint: lgPaint(R, pw) }); host.innerHTML = r.svg; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
+  let rw = 1000, rh = 600;
+  try { const r = renderPID({ mode: view.layoutMode, findings: [], selected: null, dots: false, paint: lgPaint(R, pw) }); host.innerHTML = r.svg; rw = r.w; rh = r.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
+  const sv = host.querySelector('svg'); if (sv) {
+    const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1, apply = (z, cx, cy) => { const old = LGP.z || fit(), ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; LGP.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * LGP.z); sv.setAttribute('height', rh * LGP.z); sv.style.maxWidth = 'none'; host.scrollLeft = ax * LGP.z - cx; host.scrollTop = ay * LGP.z - cy; };
+    if (!LGP.z || LGP.pw !== pw.no) { LGP.z = 0; LGP.keep = LGP.keep || null; } sv.removeAttribute('style'); sv.style.maxWidth = 'none';
+    const z0 = LGP.z || fit(); sv.setAttribute('width', rw * z0); sv.setAttribute('height', rh * z0); LGP.z = z0; LGP.pw = pw.no;
+    const cx = () => host.clientWidth / 2, cy = () => host.clientHeight / 2;
+    host.onwheel = ev => { ev.preventDefault(); const b = host.getBoundingClientRect(); apply(LGP.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), ev.clientX - b.left, ev.clientY - b.top); };
+    let dr = null; host.onpointerdown = ev => { dr = { x: ev.clientX, y: ev.clientY, sl: host.scrollLeft, st: host.scrollTop }; host.setPointerCapture(ev.pointerId); host.style.cursor = 'grabbing'; };
+    host.onpointermove = ev => { if (!dr) return; host.scrollLeft = dr.sl - (ev.clientX - dr.x); host.scrollTop = dr.st - (ev.clientY - dr.y); };
+    host.onpointerup = host.onpointercancel = () => { dr = null; host.style.cursor = 'grab'; };
+    $('#lgPidSec') && document.querySelectorAll('[data-lgz]').forEach(b => b.onclick = () => { const a = b.dataset.lgz; if (a === 'fit') { LGP.z = 0; lgPidInit(R); } else apply(LGP.z * (a === 'in' ? 1.3 : 1 / 1.3), cx(), cy()); });
+  }
   const el = $('#logicPane'), go = i => { LGP.i = ((i % R.paths.length) + R.paths.length) % R.paths.length; logicRender(); const t = $('#lgPidSec'); if (t) t.scrollIntoView({ block: 'nearest' }); };
   const sel = $('#lgPathSel'); if (sel) sel.onchange = () => go(+sel.value);
   el.querySelectorAll('[data-lgp]').forEach(b => b.onclick = () => { const a = b.dataset.lgp; go(a === 'next' ? LGP.i + 1 : a === 'prev' ? LGP.i - 1 : +a); });

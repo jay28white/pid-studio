@@ -278,3 +278,19 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 ## Build 10w
 - Hydraulics: the System profile chart (nodes, pump lift, utilisation and velocity strips) is now the animated chart. Play / Restart / Speed / time slider build the max and min surge envelopes with a black "head right now" line. The separate "Animated surge profile" chart is removed.
 - Fixed the gap in the min (and max) surge grade line at check valves and pumps: the envelope is now one continuous line, so the vertical step between the two sides shows (NRV closed: pump side low, pipe side held by the tank). Static chart labels the step.
+
+## Build 10x
+- P&ID: new "Accept changes" button (turns blue when the drawing changed): re-reads sizes and data, refreshes Pump selection and re-runs the steady state so every tab uses the current P&ID.
+- P&ID: "Apply corrections" can now insert an in-line item (isolation valve, check valve, control valve, flowmeter) drawn in a pipe (new op add_inline). "Isolation valve" and "Check valve" added to Insert on a pipe (no AI needed).
+- P&ID: "Valve / pump states": click a valve to open or close it, a pump to switch it on or off. Closed valves are cut out of the Hydraulics steady-state solution; pump state is shared with Hydraulics.
+- P&ID: line labels with a * (value differs from the System information default) are now blue, not red-orange. Red now means an actual finding.
+- Pump selection: "Cross-check against the Hydraulics tab" compares the system-curve duty flow with the network solver and lists the reasons if they differ, with a button to push the pump curve to the P&ID pumps.
+- Diagram logic: each pathway shows flow, pressure (% of rating), minimum pressure and velocity from the network solver; the pathway P&ID now zooms with the wheel, drag pans, +/- / Fit.
+- Hydraulics: "Balance pumps to the design flow" finds the speed (or throttling) that gives each running bore pump the same flow, and can apply it.
+- Hydraulics profile: dashed connectors with labels show the head each side of a check valve / pump / valve while the envelope animates.
+
+## Build 10y
+- New tab **Bentley calibration**: add screenshots of the WaterGEMS / HAMMER input and output (the AI reads values into the table; or type them), match each value to this model (pump flow / head, pipe flow / velocity / head loss, node pressure / HGL, surge max / min), see difference, % and PASS / CHECK, a summary, calibration suggestions (roughness, pump curve, wave speed, inertia) and an Excel report.
+- New tab **Water balance**: extended-period simulation of every tank and pump group using the network-solver flow of each pathway. Rules per tank: call level, stop / divert level, high alarm (inlet valve starts to close), inlet closed level, draw-off, minimum. Bores feed the primary tank, divert to the secondary when it is at its stop level, transfer pumps run only when the bores are off. Level chart with a play cursor, pump strips, buffer to alarm and time to alarm / full, summary and event log.
+- Isometric check view: the 2D drawing now has the same handedness and default view as the 3D model (south toward the viewer, 45 degrees, 28 degrees tilt).
+- 3D view: **Play** button runs the water balance in the model: pumps start and stop, tank water rises and falls, with a clock and levels.

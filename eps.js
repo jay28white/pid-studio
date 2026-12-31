@@ -1,0 +1,123 @@
+/* ================= Water balance: extended-period simulation of the tanks and pump groups =================
+   Pump flows come from the same network solver as the Hydraulics tab (one solve per pathway, via the Diagram logic pathways).
+   The controls are simple, explicit rules the engineer can read and change: call level, divert / stop level,
+   high alarm (inlet valve starts to close) and inlet closed level. */
+const EPS = { res: null, k: 0, playing: false, speed: 1, sel: null, raf: 0 };
+function epsCfg() {
+  const c = S.eps = S.eps || {}; c.hours = c.hours || 48; c.tanks = c.tanks || {}; if (!c.step) c.step = 60;
+  S.elements.filter(e => e.type === 'tank').forEach(e => { const g = tankGeom(e, 'dst'), t = c.tanks[e.id] = c.tanks[e.id] || {}; const cap = g.A * g.H;
+    if (t.init === undefined) t.init = +(g.init / g.H * 100).toFixed(0); if (t.draw === undefined) t.draw = 0; if (t.call === undefined) t.call = 40; if (t.stop === undefined) t.stop = 70; if (t.alarm === undefined) t.alarm = 75; if (t.closed === undefined) t.closed = 90; if (t.min === undefined) t.min = +(g.minL / g.H * 100).toFixed(0); t.cap = cap; });
+  return c;
+}
+function epsUpTank(id) { const seen = new Set(), q = [id]; while (q.length) { const x = q.shift(); if (seen.has(x)) continue; seen.add(x); for (const l of ins(x)) { const e = E(l.from); if (!e) continue; if (e.type === 'tank') return e; q.push(e.id); } } return null; }
+function epsPlan() {   // groups, destinations and the flow each pathway really delivers (network solver)
+  const R = lgReview(); if (R.err) return { err: R.err }; if (!R.paths || !R.paths.length) return { err: 'No complete pathway from a pump to a tank is drawn yet (see Diagram logic).' };
+  const groups = {}; R.paths.forEach(p => { const gk = p.group === 'bores' ? 'bores' : p.pump.id; (groups[gk] = groups[gk] || { key: gk, bore: p.group === 'bores', pumps: new Set(), dests: {}, paths: [] }); const g = groups[gk]; p.pumps.forEach(x => g.pumps.add(x.id)); g.paths.push(p); (g.dests[p.sink.id] = g.dests[p.sink.id] || { sink: p.sink, kind: p.kind, rank: p.kind === 'Primary feed' ? 0 : p.kind.startsWith('Secondary') ? 1 : 2 }); });
+  Object.values(groups).forEach(g => { g.pumpList = [...g.pumps].map(E); g.src = epsUpTank(g.pumpList[0].id); g.destList = Object.values(g.dests).sort((a, b) => a.rank - b.rank || a.sink.id.localeCompare(b.sink.id)); });
+  return { R, groups: Object.values(groups).sort((a, b) => (b.bore - a.bore) || a.key.localeCompare(b.key)) };
+}
+function epsQ(plan, g, sinkId, ids) {   // delivered flow (L/s) for the pumps in ids going to sinkId
+  const set = new Set(ids), p = g.paths.filter(x => x.sink.id === sinkId).find(x => x.pumps.length === set.size && x.pumps.every(y => set.has(y.id))) || g.paths.filter(x => x.sink.id === sinkId).sort((a, b) => b.pumps.length - a.pumps.length)[0];
+  if (!p) return { Q: 0, p: null }; const o = lgSolve(plan.R, p); return { Q: o.err ? 0 : o.Q, p, o };
+}
+function epsRun() {
+  const cfg = epsCfg(), plan = epsPlan(); if (plan.err) return { err: plan.err };
+  const tanks = S.elements.filter(e => e.type === 'tank'), V = {}, cap = {}, T = {}; tanks.forEach(e => { T[e.id] = cfg.tanks[e.id]; cap[e.id] = Math.max(1, T[e.id].cap); V[e.id] = cap[e.id] * T[e.id].init / 100; });
+  const bores = plan.groups.find(g => g.bore); cfg.bores = (cfg.bores || (bores ? bores.pumpList.filter(p => !HYD.p.off[p.id]).map(p => p.id) : [])).filter(id => E(id));
+  const flowTab = {}; plan.groups.forEach(g => g.destList.forEach(d => { const ids = g.bore ? cfg.bores : g.pumpList.map(p => p.id); flowTab[g.key + '>' + d.sink.id] = ids.length ? epsQ(plan, g, d.sink.id, ids).Q : 0; }));
+  const dt = cfg.step, N = Math.round(cfg.hours * 3600 / dt), every = Math.max(1, Math.round(300 / dt)), out = { t: [], lev: {}, on: {}, q: {}, ev: [], flowTab, plan, cfg, N: 0 };
+  tanks.forEach(e => { out.lev[e.id] = []; out.q[e.id] = []; }); plan.groups.forEach(g => { out.on[g.key] = []; });
+  const fill = {}; // hysteresis: is this tank in "filling" mode
+  tanks.forEach(e => { fill[e.id] = T[e.id].init < T[e.id].call; });
+  const lev = id => V[id] / cap[id] * 100, tap = (id) => { const t = T[id]; return t.closed > t.alarm ? Math.max(0, Math.min(1, 1 - (lev(id) - t.alarm) / (t.closed - t.alarm))) : (lev(id) >= t.alarm ? 0 : 1); };
+  const logEv = (t, txt) => { if (out.ev.length < 400) out.ev.push({ t, txt }); }, prev = {};
+  for (let i = 0; i <= N; i++) {
+    const t = i * dt, qin = {}, qout = {}, run = {}; tanks.forEach(e => { qin[e.id] = 0; qout[e.id] = 0; });
+    tanks.forEach(e => { const tt = T[e.id]; if (lev(e.id) < tt.call) fill[e.id] = true; if (lev(e.id) >= tt.stop) fill[e.id] = false; });
+    let boresRun = false;
+    plan.groups.forEach(g => { run[g.key] = null; const src = g.src, srcOK = !src || lev(src.id) > T[src.id].min + .5; if (!srcOK) return;
+      if (g.bore) { if (!cfg.bores.length) return; for (let k = 0; k < g.destList.length; k++) { const d = g.destList[k].sink; if (!T[d.id]) continue; const want = k === 0 ? fill[d.id] : (!fill[g.destList[0].sink.id] && lev(d.id) < T[d.id].stop); if (want && tap(d.id) > 0.001) { run[g.key] = d.id; break; } } if (run[g.key]) boresRun = true; } });
+    plan.groups.forEach(g => { if (g.bore) return; const src = g.src, srcOK = !src || lev(src.id) > T[src.id].min + .5; if (!srcOK) return; for (const dd of g.destList) { const d = dd.sink; if (!T[d.id]) continue; const needBoresOff = /bores off/.test(dd.kind); if (fill[d.id] && !(needBoresOff && boresRun) && tap(d.id) > 0.001) { run[g.key] = d.id; break; } } });
+    plan.groups.forEach(g => { const d = run[g.key]; let q = 0; if (d) { q = (flowTab[g.key + '>' + d] || 0) * tap(d); qin[d] += q; if (g.src && T[g.src.id]) qout[g.src.id] += q; } out._last = out._last || {}; if (i % every === 0) out.on[g.key].push(d ? [d, q] : null);
+      if ((prev[g.key] || null) !== (d || null)) { logEv(t, d ? `${g.bore ? 'Bore pumps (' + cfg.bores.join(', ') + ')' : g.key} start, delivering to ${d} at ${q.toFixed(1)} L/s` : `${g.bore ? 'Bore pumps' : g.key} stop`); prev[g.key] = d; } });
+    tanks.forEach(e => { const tt = T[e.id], want = tt.draw, avail = lev(e.id) > tt.min * .2 ? want : 0; qout[e.id] += avail; });
+    if (i % every === 0) { out.t.push(t); tanks.forEach(e => { out.lev[e.id].push(lev(e.id)); out.q[e.id].push(qin[e.id] - qout[e.id]); }); }
+    tanks.forEach(e => { const tt = T[e.id], l0 = lev(e.id); V[e.id] = Math.max(0, Math.min(cap[e.id], V[e.id] + (qin[e.id] - qout[e.id]) * dt / 1000)); const l1 = lev(e.id);
+      [['alarm', 'high alarm: inlet valve starts to close', 1], ['closed', 'inlet valve fully closed', 1], ['stop', 'reaches stop / divert level', 1], ['call', 'falls to call level: calls for water', -1], ['min', 'reaches minimum level', -1]].forEach(([k, txt, dir]) => { const th = tt[k]; if (dir > 0 ? (l0 < th && l1 >= th) : (l0 > th && l1 <= th)) logEv(t, `${e.id} ${txt} (${th}%)`); }); });
+    out.N = i;
+  }
+  tanks.forEach(e => { const L = out.lev[e.id], tt = T[e.id], f = (th, up) => { const k = L.findIndex((v, i) => up ? v >= th : v <= th); return k < 0 ? null : out.t[k] / 3600; }; out['s_' + e.id] = { init: L[0], end: L[L.length - 1], toAlarm: L[0] < tt.alarm ? f(tt.alarm, true) : 0, toStop: L[0] < tt.stop ? f(tt.stop, true) : 0, toClosed: L[0] < tt.closed ? f(tt.closed, true) : 0, toCall: L[0] > tt.call ? f(tt.call, false) : 0, min: Math.min(...L), max: Math.max(...L) }; });
+  return out;
+}
+function epsFrame(k) {   // state at sample k, for the chart cursor and the 3D Play
+  const r = EPS.res; if (!r || r.err) return null; k = Math.max(0, Math.min(r.t.length - 1, Math.round(k)));
+  const pumps = new Set(), levels = {}; r.plan.groups.forEach(g => { const s = r.on[g.key][k]; if (s && s[1] > 0.05) (g.bore ? r.cfg.bores : g.pumpList.map(p => p.id)).forEach(id => pumps.add(id)); }); Object.keys(r.lev).forEach(id => { levels[id] = r.lev[id][k] / 100; });
+  return { t: r.t[k], pumps, levels, k };
+}
+function epsHrs(h) { return h === null || h === undefined ? 'not reached' : h === 0 ? 'already there' : h < 1 ? Math.round(h * 60) + ' min' : h.toFixed(1) + ' h'; }
+const EPSC = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#0891b2', '#dc2626', '#4b5563'];
+function epsChartHTML(r) {
+  const W = 980, Hh = 330, m = { l: 56, r: 16, t: 26, b: 34 }, pw = W - m.l - m.r, ph = Hh - m.t - m.b, tmax = r.t[r.t.length - 1] / 3600 || 1, X = h => m.l + h / tmax * pw, Y = v => m.t + (1 - v / 100) * ph, ids = Object.keys(r.lev), sel = EPS.sel && r.cfg.tanks[EPS.sel] ? EPS.sel : null;
+  const o = [`<svg id="epsSvg" viewBox="0 0 ${W} ${Hh}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${Hh}" fill="#fff"/>`];
+  [0, 25, 50, 75, 100].forEach(v => o.push(`<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="#e2e8f0"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" fill="#475569">${v}%</text>`));
+  const st = tmax > 72 ? 12 : tmax > 24 ? 6 : tmax > 8 ? 2 : 1; for (let h = 0; h <= tmax + .01; h += st) o.push(`<line x1="${X(h)}" y1="${m.t}" x2="${X(h)}" y2="${m.t + ph}" stroke="#eef2f7"/><text x="${X(h)}" y="${m.t + ph + 14}" text-anchor="middle" fill="#475569">${h}</text>`);
+  o.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="#94a3b8"/><text x="${m.l + pw / 2}" y="${Hh - 4}" text-anchor="middle" fill="#475569">Time (hours)</text><text transform="translate(13,${m.t + ph / 2}) rotate(-90)" text-anchor="middle" fill="#475569">Tank level (% of full)</text>`);
+  const tt = sel ? r.cfg.tanks[sel] : null; if (tt) [['alarm', '#d97706', 'high alarm'], ['closed', '#dc2626', 'inlet closed'], ['stop', '#16a34a', 'stop / divert'], ['call', '#2563eb', 'call'], ['min', '#6b7280', 'minimum']].forEach(([k, c, n]) => o.push(`<line x1="${m.l}" y1="${Y(tt[k])}" x2="${W - m.r}" y2="${Y(tt[k])}" stroke="${c}" stroke-dasharray="5 4" opacity=".8"/><text x="${W - m.r - 3}" y="${Y(tt[k]) - 3}" text-anchor="end" font-size="9.5" fill="${c}">${n} ${tt[k]}%</text>`));
+  ids.forEach((id, i) => o.push(`<polyline points="${r.t.map((t, k) => `${X(t / 3600).toFixed(1)},${Y(r.lev[id][k]).toFixed(1)}`).join(' ')}" fill="none" stroke="${EPSC[i % 7]}" stroke-width="${id === sel ? 3 : 2}" opacity="${sel && id !== sel ? .45 : 1}"/>`));
+  ids.forEach((id, i) => o.push(`<rect x="${m.l + 8 + i * 92}" y="6" width="12" height="3.5" fill="${EPSC[i % 7]}"/><text x="${m.l + 24 + i * 92}" y="11" fill="#0f172a" font-size="10.5">${esc(id)}</text>`));
+  o.push(`<line id="epsCur" x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${m.t + ph}" stroke="#0f172a" stroke-width="1.4"/><text id="epsClock" x="${W - m.r}" y="16" text-anchor="end" font-weight="700" fill="#2563eb"></text></svg>`);
+  // pump strips
+  const gs = r.plan.groups, sh = 18, H2 = gs.length * (sh + 6) + 24, p2 = [`<svg viewBox="0 0 ${W} ${H2}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif" font-size="10.5"><rect width="${W}" height="${H2}" fill="#fff"/><text x="${m.l}" y="12" font-weight="600" fill="#0f172a">Pumps running (colour = destination)</text>`];
+  const dcol = {}; ids.forEach((id, i) => { dcol[id] = EPSC[i % 7]; });
+  gs.forEach((g, gi) => { const y = 20 + gi * (sh + 6); p2.push(`<text x="${m.l - 6}" y="${y + 13}" text-anchor="end" fill="#0f172a">${g.bore ? 'Bores' : esc(g.key)}</text><rect x="${m.l}" y="${y}" width="${pw}" height="${sh}" fill="#f1f5f9"/>`); r.on[g.key].forEach((s, k) => { if (!s || s[1] < .05) return; const w = Math.max(1, pw / r.t.length + .6); p2.push(`<rect x="${(m.l + k / r.t.length * pw).toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${sh}" fill="${dcol[s[0]] || '#2563eb'}"/>`); }); });
+  p2.push(`<line id="epsCur2" x1="${m.l}" y1="14" x2="${m.l}" y2="${H2}" stroke="#0f172a" stroke-width="1.4"/></svg>`);
+  return `<div class="chartbox">${o.join('')}${p2.join('')}</div>`;
+}
+function epsTableHTML(r, k) {
+  const f = epsFrame(k), tanks = Object.keys(r.lev); if (!f) return '';
+  const rows = tanks.map(id => { const t = r.cfg.tanks[id], l = r.lev[id][f.k], q = r.q[id][f.k], vol = l / 100 * t.cap, toAl = q > .01 && l < t.alarm ? ((t.alarm - l) / 100 * t.cap) / (q / 1000) / 3600 : null, toFull = q > .01 ? ((100 - l) / 100 * t.cap) / (q / 1000) / 3600 : null, toEmpty = q < -.01 ? (l / 100 * t.cap) / (-q / 1000) / 3600 : null;
+    return `<tr><td><b>${esc(id)}</b></td><td class="n">${l.toFixed(1)}%</td><td class="n">${vol.toFixed(0)} / ${t.cap.toFixed(0)} m³</td><td class="n">${((t.alarm - l) / 100 * t.cap).toFixed(0)} m³</td><td class="n">${q >= 0 ? '+' : ''}${q.toFixed(1)}</td><td class="n">${l >= t.alarm ? '<b style="color:#d97706">in alarm</b>' : toAl === null ? '-' : epsHrs(toAl)}</td><td class="n">${toFull !== null ? epsHrs(toFull) : toEmpty !== null ? 'empty in ' + epsHrs(toEmpty) : '-'}</td></tr>`; }).join('');
+  return `<div class="tw"><table class="t"><thead><tr><th>Tank (at the cursor)</th><th>Level</th><th>Volume / capacity</th><th>Buffer to high alarm</th><th>Net flow (${fL()})</th><th>Time to high alarm</th><th>Time to full / empty</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function epsCursor(k) {
+  const r = EPS.res, sv = document.getElementById('epsSvg'); if (!r || r.err || !sv) return; const f = epsFrame(k); if (!f) return; EPS.k = f.k;
+  const m = { l: 56, r: 16 }, pw = 980 - m.l - m.r, x = m.l + f.k / Math.max(1, r.t.length - 1) * pw, c = document.getElementById('epsCur'), c2 = document.getElementById('epsCur2'); if (c) { c.setAttribute('x1', x); c.setAttribute('x2', x); } if (c2) { c2.setAttribute('x1', x); c2.setAttribute('x2', x); }
+  const ck = document.getElementById('epsClock'); if (ck) ck.textContent = `t = ${(f.t / 3600).toFixed(2)} h`; const tb = document.getElementById('epsTbl'); if (tb) tb.innerHTML = epsTableHTML(r, f.k);
+  const sl = document.getElementById('epsSeek'); if (sl && +sl.value !== f.k) sl.value = f.k; if (typeof EPS.on3d === 'function') EPS.on3d(f);
+}
+function epsRender() {
+  const pane = document.getElementById('epsPane'); if (!pane) return; const cfg = epsCfg(); let plan = epsPlan(), res = EPS.res;
+  if (plan.err) { pane.innerHTML = `<div class="sec"><h3>Water balance</h3><div class="banner err">${esc(plan.err)}</div></div>`; return; }
+  const num_ = (id, k, v, w = 62) => `<input class="in" style="width:${w}px" data-eps="${esc(id)}.${k}" value="${v}">`;
+  const tanks = S.elements.filter(e => e.type === 'tank'), bores = plan.groups.find(g => g.bore);
+  const trs = tanks.map(e => { const t = cfg.tanks[e.id]; return `<tr><td><b>${esc(e.id)}</b> <span class="hint">${esc(e.name || '')}</span></td><td class="n">${t.cap.toFixed(0)}</td><td>${num_(e.id, 'init', t.init)}</td><td>${num_(e.id, 'draw', t.draw)}</td><td>${num_(e.id, 'call', t.call)}</td><td>${num_(e.id, 'stop', t.stop)}</td><td>${num_(e.id, 'alarm', t.alarm)}</td><td>${num_(e.id, 'closed', t.closed)}</td><td>${num_(e.id, 'min', t.min)}</td><td><label class="chk"><input type="radio" name="epsSel" data-epssel="${esc(e.id)}" ${EPS.sel === e.id ? 'checked' : ''}> show lines</label></td></tr>`; }).join('');
+  const flows = plan.groups.map(g => g.destList.map(d => { const ids = g.bore ? cfg.bores || [] : g.pumpList.map(p => p.id); const q = ids.length ? epsQ(plan, g, d.sink.id, ids) : { Q: 0 }; return `<tr><td>${g.bore ? 'Bores' : esc(g.key)}</td><td>${esc(ids.join(' + ') || 'none selected')}</td><td>${esc(g.src ? g.src.id + ' &rarr; ' : 'pump &rarr; ')}${esc(d.sink.id)}</td><td>${esc(d.kind)}</td><td class="n"><b>${fr(q.Q, 1)}</b> ${fL()}</td></tr>`; }).join('')).join('');
+  const boreChk = bores ? bores.pumpList.map(p => `<label class="chk"><input type="checkbox" data-epsb="${esc(p.id)}" ${(cfg.bores || []).includes(p.id) || (!cfg.bores && !HYD.p.off[p.id]) ? 'checked' : ''}> ${esc(p.id)}</label>`).join(' ') : '';
+  pane.innerHTML = `<div class="sec"><h3>Water balance (extended-period simulation)</h3><p class="muted small">Shows how the tanks fill and empty over time, when the pumps start, stop and divert, how much buffer is left before each tank reaches its high alarm, and how long that takes. Pump flows come from the network solver (same as the Hydraulics tab) for the pathway in use, so they follow the P&amp;ID sizes and pump data.</p>
+  <div class="hform" style="gap:10px;align-items:end;flex-wrap:wrap"><label>Simulate (hours) ${num_('', 'hours', cfg.hours, 70)}</label><label>Bore pumps in service ${boreChk || '<span class="hint">none</span>'}</label><button class="btn pri" data-epsa="run">Run water balance</button><button class="btn" data-epsa="play">&#9654; Play</button><button class="btn" data-epsa="restart">&#8634; Restart</button><label>Speed <select data-epsa="speed"><option value="1">1x</option><option value="4" selected>4x</option><option value="16">16x</option><option value="64">64x</option></select></label><input type="range" id="epsSeek" min="0" max="${res && !res.err ? res.t.length - 1 : 0}" value="0" style="flex:1;min-width:200px"></div></div>
+  <div class="sec"><h3>Tank rules</h3><div class="tw"><table class="t"><thead><tr><th>Tank</th><th>Capacity m³</th><th>Start level %</th><th>Draw-off ${fL()}</th><th>Call %</th><th>Stop / divert %</th><th>High alarm % (inlet starts to close)</th><th>Inlet closed %</th><th>Minimum %</th><th></th></tr></thead><tbody>${trs}</tbody></table></div>
+  <p class="muted small"><b>How the rules work.</b> A tank calls for water when it falls to its <i>Call</i> level and keeps filling until it reaches <i>Stop / divert</i>. The bore pumps feed the primary tank first; when it is at its stop level they are diverted to the secondary (by-pass) tank, and when that is also full they stop. Transfer pumps (for example P-104) run only when the bores are off. Above the <i>High alarm</i> level the inlet control valve (PSV) closes progressively, reaching fully closed at <i>Inlet closed</i>, so the inflow tapers to zero. Draw-off is a constant demand from the tank.</p>
+  <div class="tw"><table class="t"><thead><tr><th>Pump group</th><th>Pumps</th><th>Route</th><th>Duty</th><th>Delivered flow</th></tr></thead><tbody>${flows}</tbody></table></div></div>
+  <div id="epsOut">${res && !res.err ? epsOutHTML(res) : '<div class="sec"><p class="muted">Press <b>Run water balance</b>.</p></div>'}</div>`;
+  if (res && !res.err) { epsCursor(EPS.k || 0); }
+  pane.onchange = ev => { const t = ev.target; if (t.dataset.eps !== undefined) { const [id, k] = t.dataset.eps.split('.'); if (id === '') cfg[k] = Math.max(1, +t.value || 48); else { cfg.tanks[id][k] = +t.value; } EPS.res = null; touch(); epsRender(); } else if (t.dataset.epsb) { const s = new Set(cfg.bores || (bores ? bores.pumpList.filter(p => !HYD.p.off[p.id]).map(p => p.id) : [])); t.checked ? s.add(t.dataset.epsb) : s.delete(t.dataset.epsb); cfg.bores = [...s]; EPS.res = null; touch(); epsRender(); } else if (t.dataset.epssel) { EPS.sel = t.dataset.epssel; epsRender(); } else if (t.dataset.epsa === 'speed') EPS.speed = +t.value; };
+  pane.oninput = ev => { if (ev.target.id === 'epsSeek') { EPS.pos = +ev.target.value; epsCursor(EPS.pos); } };
+  pane.onclick = ev => { const b = ev.target.closest('[data-epsa]'); if (!b || b.tagName === 'SELECT') return; const a = b.dataset.epsa;
+    if (a === 'run') { busyRun('Running the water balance...', () => { EPS.res = epsRun(); EPS.k = 0; EPS.pos = 0; }).then(() => epsRender()); }
+    if (a === 'play') epsPlay(b); if (a === 'restart') { EPS.pos = 0; epsCursor(0); } };
+  EPS.speed = EPS.speed || 4; const sp = pane.querySelector('select[data-epsa=speed]'); if (sp) sp.value = String(EPS.speed);
+}
+function epsOutHTML(r) {
+  if (r.err) return `<div class="banner err">${esc(r.err)}</div>`;
+  const tanks = Object.keys(r.lev), s = tanks.map(id => { const x = r['s_' + id], t = r.cfg.tanks[id]; return `<tr><td><b>${esc(id)}</b></td><td class="n">${x.init.toFixed(0)}%</td><td class="n">${x.end.toFixed(0)}%</td><td class="n">${x.min.toFixed(0)}% / ${x.max.toFixed(0)}%</td><td class="n">${epsHrs(x.toStop)}</td><td class="n">${epsHrs(x.toAlarm)}</td><td class="n">${epsHrs(x.toClosed)}</td><td class="n">${x.toCall === null ? 'not reached' : epsHrs(x.toCall)}</td></tr>`; }).join('');
+  return `<div class="sec"><h3>Levels and pumps</h3>${epsChartHTML(r)}<div class="muted small">Black line = time cursor. Dashed lines on the chart are the rules of the tank selected in the table above.</div><div id="epsTbl"></div></div>
+  <div class="sec"><h3>Summary over ${r.cfg.hours} hours</h3><div class="tw"><table class="t"><thead><tr><th>Tank</th><th>Start</th><th>End</th><th>Lowest / highest</th><th>Time to stop / divert level</th><th>Time to high alarm</th><th>Time to inlet closed</th><th>Time to call level</th></tr></thead><tbody>${s}</tbody></table></div>
+  <h3 style="margin-top:12px">Event log</h3><div class="tw" style="max-height:260px;overflow:auto"><table class="t"><thead><tr><th>Time</th><th>Event</th></tr></thead><tbody>${r.ev.map(e => `<tr><td class="n">${(e.t / 3600).toFixed(2)} h</td><td>${esc(e.txt)}</td></tr>`).join('') || '<tr><td colspan="2">No events.</td></tr>'}</tbody></table></div></div>`;
+}
+function epsPlay(btn) {
+  const r = EPS.res; if (!r || r.err) return toast('Run the water balance first.');
+  if (EPS.playing) { EPS.playing = false; cancelAnimationFrame(EPS.raf); btn.innerHTML = '&#9654; Play'; return; }
+  EPS.playing = true; btn.innerHTML = '&#10074;&#10074; Pause'; if ((EPS.pos || 0) >= r.t.length - 1) EPS.pos = 0; let last = 0;
+  const tick = ts => { if (!EPS.playing) return; if (!document.getElementById('epsSvg')) { EPS.playing = false; return; } if (!last) last = ts; const dt = (ts - last) / 1000; last = ts; EPS.pos = (EPS.pos || 0) + dt * (EPS.speed || 4) * 3; if (EPS.pos >= r.t.length - 1) { EPS.pos = r.t.length - 1; EPS.playing = false; btn.innerHTML = '&#9654; Play'; } epsCursor(EPS.pos); EPS.raf = requestAnimationFrame(tick); };
+  EPS.raf = requestAnimationFrame(tick);
+}
