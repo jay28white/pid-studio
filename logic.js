@@ -128,7 +128,8 @@ function lgSolve(R, pw) {
     S.elements.forEach(e => { if (P.badge[e.id] === 'CLOSED' && (e.type === 'isolation_valve' || e.type === 'control_valve')) { st0[e.id] = e.state; e.state = 'closed'; } });
     const r = hydRun('steady'), st = r.steady, pq = st.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => ({ id: e.id, Q: Math.max(0, e.Q) })), tp = st.pipes.filter(q => Math.abs(q.Q) > 1e-4);
     const net = r.net; let pmax = 0, util = 0, pmin = 1e9, vmax = 0; tp.forEach(q => { const pp = net.pipes.find(x => x.id === q.id); const pm = Math.max(q.pS, q.pT); pmax = Math.max(pmax, pm); pmin = Math.min(pmin, q.pS, q.pT); if (pp && pp.ratingKPa) util = Math.max(util, pm / pp.ratingKPa); vmax = Math.max(vmax, Math.abs(q.V)); });
-    out = { Q: pq.reduce((a, x) => a + x.Q, 0), pumps: pq, pmax, pmin: pmin === 1e9 ? 0 : pmin, util, vmax };
+    const lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = 'none'; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
+    out = { Q: pq.reduce((a, x) => a + x.Q, 0), pumps: pq, pmax, pmin: pmin === 1e9 ? 0 : pmin, util, vmax, lines };
   } catch (e) { out = { err: e.message }; }
   finally { HYD.p.off = save.off; HYD.last = save.last; Object.keys(st0).forEach(id => { const e = E(id); if (st0[id] === undefined) delete e.state; else e.state = st0[id]; }); }
   LGS[key] = out; return out;
@@ -147,20 +148,23 @@ function lgPidHTML(R) {
   if (LGP.i >= R.paths.length) LGP.i = 0;
   const pw = R.paths[LGP.i], c = pw.c, v = pw.v;
   return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><label><b>Pathway</b> <select class="in" style="width:auto;max-width:720px" id="lgPathSel">${R.paths.map(r => `<option value="${r.no - 1}" ${r.no - 1 === LGP.i ? 'selected' : ''}>${r.no}. ${esc(r.label)} (${esc(r.kind)}): ${esc(r.v[1])}</option>`).join('')}</select></label>
-    <button class="btn sm" data-lgp="prev">&lsaquo; Previous</button><button class="btn sm" data-lgp="next">Next &rsaquo;</button></div>
-  <div class="lgkey"><span><i style="background:#16a34a"></i>Open / running: the water path</span><span><i style="background:#f28b82"></i>Closed or stopped</span><span><i style="background:#8b5a2b"></i>Missing: add this</span><span><i style="background:#9aa3b5"></i>Not part of this pathway</span></div>
+    <button class="btn sm" data-lgp="prev">&lsaquo; Previous</button><button class="btn sm" data-lgp="next">Next &rsaquo;</button><button class="btn sm ${LGP.play ? 'on' : ''}" data-lgp="play" style="font-weight:700">${LGP.play ? '&#10074;&#10074; Pause' : '&#9654; Play scenarios'}</button><label class="hint">Speed <select class="in" id="lgSpd" style="width:auto"><option value="6000" ${LGP.spd == 6000 ? 'selected' : ''}>Slow</option><option value="3500" ${!LGP.spd || LGP.spd == 3500 ? 'selected' : ''}>Normal</option><option value="1800" ${LGP.spd == 1800 ? 'selected' : ''}>Fast</option></select></label><span class="hint">Scenario ${LGP.i + 1} of ${R.paths.length}</span></div>
+  <div class="lgkey"><span><i style="background:#16a34a"></i>&#10003; Open / running: the water path</span><span><i style="background:#f28b82"></i>&#10005; Closed or stopped</span><span><i style="background:#8b5a2b"></i>Missing: add this</span><span><i style="background:#9aa3b5"></i>Not part of this pathway</span></div>
   <div class="lg3cap"><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span><span><b>${esc(pw.label)}</b></span>${c.none ? `<span>Needs ${lgM(c.hstat, 1)} m static head; pump shut-off ${lgM(c.Hs, 0)} m.</span>` : `<span>${fr(c.Q, 1)} ${fL()} total at ${lgM(c.Hp, 1)} m pump head</span><span>${lgM(c.pct, 0)}% of duty per pump</span><span>lowest pressure ${lgM(c.minP.p, 1)} m at ${esc(c.minP.id)}</span>`}</div>
   <div class="lg3cap"><span><b>Network solver (same as Hydraulics tab):</b></span><span>${lgSolveTxt(R, pw)}</span></div>
-  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button><span class="hint">Mouse wheel zooms at the pointer, drag to move the drawing.</span></div>
+  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button><span class="hint">Isometric (2D) layout. Labels: flow, velocity, pressure and head (green in range, amber near the limit, red out of range). Mouse wheel zooms, drag moves.</span></div>
   <div class="lgpid" id="lgPid" style="overflow:auto;height:68vh;cursor:grab;background:#fff;border:1px solid #cbd5e1;border-radius:8px"></div>`;
 }
 function lgPidInit(R) {
   const host = $('#lgPid'); if (!host || !R.paths.length) return; const pw = R.paths[LGP.i];
   let rw = 1000, rh = 600;
-  try { const r = renderPID({ mode: view.layoutMode, findings: [], selected: null, dots: false, paint: lgPaint(R, pw) }); host.innerHTML = r.svg; rw = r.w; rh = r.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
+  try { const paint = lgPaint(R, pw), plabels = {}, so = lgSolve(R, pw), RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
+    if (so && so.lines) Object.keys(so.lines).forEach(id => { const x = so.lines[id]; if (Math.abs(x.Q) < 0.05) return; const st = x.st || {}, hd = k => (k / 9.81).toFixed(1);
+      const rows = [[`${id}  ${fr(Math.abs(x.Q), 1)} ${fL()}`, RC[st.q || 'ok']], [`${Math.abs(x.V).toFixed(2)} m/s`, RC[st.v || 'ok']], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p || 'ok']], [`head ${hd(x.pS)} → ${hd(x.pT)} m`, RC[st.p || 'ok']]]; rows.worst = RC[st.w || 'ok']; plabels[id] = rows; });
+    const r = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels }); host.innerHTML = r.svg; rw = r.w; rh = r.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
   const sv = host.querySelector('svg'); if (sv) {
     const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1, apply = (z, cx, cy) => { const old = LGP.z || fit(), ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; LGP.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * LGP.z); sv.setAttribute('height', rh * LGP.z); sv.style.maxWidth = 'none'; host.scrollLeft = ax * LGP.z - cx; host.scrollTop = ay * LGP.z - cy; };
-    if (!LGP.z || LGP.pw !== pw.no) { LGP.z = 0; LGP.keep = LGP.keep || null; } sv.removeAttribute('style'); sv.style.maxWidth = 'none';
+    if (!LGP.z) { LGP.z = 0; } sv.removeAttribute('style'); sv.style.maxWidth = 'none';
     const z0 = LGP.z || fit(); sv.setAttribute('width', rw * z0); sv.setAttribute('height', rh * z0); LGP.z = z0; LGP.pw = pw.no;
     const cx = () => host.clientWidth / 2, cy = () => host.clientHeight / 2;
     host.onwheel = ev => { ev.preventDefault(); const b = host.getBoundingClientRect(); apply(LGP.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), ev.clientX - b.left, ev.clientY - b.top); };
@@ -169,9 +173,13 @@ function lgPidInit(R) {
     host.onpointerup = host.onpointercancel = () => { dr = null; host.style.cursor = 'grab'; };
     $('#lgPidSec') && document.querySelectorAll('[data-lgz]').forEach(b => b.onclick = () => { const a = b.dataset.lgz; if (a === 'fit') { LGP.z = 0; lgPidInit(R); } else apply(LGP.z * (a === 'in' ? 1.3 : 1 / 1.3), cx(), cy()); });
   }
-  const el = $('#logicPane'), go = i => { LGP.i = ((i % R.paths.length) + R.paths.length) % R.paths.length; logicRender(); const t = $('#lgPidSec'); if (t) t.scrollIntoView({ block: 'nearest' }); };
+  const el = $('#logicPane'), go = (i, quiet) => { LGP.i = ((i % R.paths.length) + R.paths.length) % R.paths.length; logicRender(); const t = $('#lgPidSec'); if (t && !quiet) t.scrollIntoView({ block: 'nearest' }); };
+  const stop = () => { clearInterval(LGP.timer); LGP.timer = 0; LGP.play = false; };
+  const spd = $('#lgSpd'); if (spd) spd.onchange = () => { LGP.spd = +spd.value; if (LGP.play) { clearInterval(LGP.timer); LGP.timer = setInterval(tick, LGP.spd); } };
+  const tick = () => { if (!$('#lgPid') || !LGP.play) { stop(); return; } go(LGP.i + 1, true); };
+  if (LGP.play && !LGP.timer) LGP.timer = setInterval(tick, LGP.spd || 3500);
   const sel = $('#lgPathSel'); if (sel) sel.onchange = () => go(+sel.value);
-  el.querySelectorAll('[data-lgp]').forEach(b => b.onclick = () => { const a = b.dataset.lgp; go(a === 'next' ? LGP.i + 1 : a === 'prev' ? LGP.i - 1 : +a); });
+  el.querySelectorAll('[data-lgp]').forEach(b => b.onclick = () => { const a = b.dataset.lgp; if (a === 'play') { if (LGP.play) stop(); else { LGP.play = true; LGP.timer = setInterval(tick, LGP.spd || 3500); } logicRender(); return; } if (LGP.play) stop(); go(a === 'next' ? LGP.i + 1 : a === 'prev' ? LGP.i - 1 : +a); });
 }
 
 /* ---------- diversion points: a tee whose branches reach more than one storage / delivery point ---------- */

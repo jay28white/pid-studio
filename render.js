@@ -458,7 +458,7 @@ function pump3(P, d, sub) {
 }
 
 function renderIso(opts = {}) {
-  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch', flow = false } = opts;
+  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch', flow = false } = opts, paint = opts.paint || null, plabels = opts.plabels || null, plabs = [];
   ISO_SPIN = [];
   const mlen = l => num(lget(l, 'length_m')) ?? 5;
   let lenFn, gridNote;
@@ -512,6 +512,7 @@ function renderIso(opts = {}) {
     const dash = inst === 'buried' ? 'stroke-dasharray="9 5"' : '';
     s.push(`<g data-id="${esc(l.id)}" class="hit"><polyline points="${pl}" fill="none" stroke="${col}" stroke-width="${w + 2}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
     s.push(`<polyline points="${pl}" fill="none" stroke="${inst === 'buried' ? '#d9b88f' : '#c9d3e6'}" stroke-width="${Math.max(1, w - 1.5)}" stroke-linecap="round" stroke-linejoin="round" ${dash}/>`);
+    if (paint && paint.lines[l.id]) { const pc = paint.lines[l.id], br = pc === '#8b5a2b'; s.push(`<polyline class="${pc === '#16a34a' ? 'lgflow' : ''}" points="${pl}" fill="none" stroke="${pc}" stroke-width="${w + 5}" opacity="${br ? .8 : .62}" stroke-linecap="round" stroke-linejoin="round" ${br ? 'stroke-dasharray="12 7"' : ''}/>`); }
     if (flow) { const ww = Math.max(1.4, w - 1.5); s.push(`<polyline class="water" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#2f8fff" stroke-width="${ww}" stroke-linejoin="round" stroke-dasharray="0 99999"/><polyline class="sheen" data-wl="${esc(l.id)}" points="${pl}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${Math.max(1, ww * .42)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 19" opacity="0"/>`); }
     if (selected === l.id) s.push(`<polyline points="${pl}" fill="none" stroke="#f59e0b" stroke-width="${w + 8}" opacity=".5" class="sel-pulse"/>`);
     if (typeof view !== 'undefined' && view.sec.includes(l.id)) s.push(`<polyline points="${pl}" fill="none" stroke="#16a34a" stroke-width="${w + 9}" opacity=".4" stroke-linecap="round" stroke-linejoin="round"/>`);
@@ -520,7 +521,8 @@ function renderIso(opts = {}) {
     const a = Q[bi], b = Q[bi + 1], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
     if (bl > 40) s.push(`<polygon points="-6,-4 6,0 -6,4" fill="${INK}" transform="translate(${m[0]},${m[1]}) rotate(${ang})"/>`);
     const lab = `${l.id} · ${has(lget(l, 'dn')) ? 'DN' + lget(l, 'dn') : 'DN?'}${has(lget(l, 'length_m')) ? ' · ' + lget(l, 'length_m') + ' m' : ''}`;
-    { const ra = readAng(b[0] - a[0], b[1] - a[1]), rr = ra * Math.PI / 180, off = w / 2 + 8, fit = bl > textW(lab, 9) + 10;
+    if (plabels && plabels[l.id]) plabs.push({ id: l.id, m, a, b, w });
+    else { const ra = readAng(b[0] - a[0], b[1] - a[1]), rr = ra * Math.PI / 180, off = w / 2 + 8, fit = bl > textW(lab, 9) + 10;
       s.push(`<text transform="translate(${(m[0] + Math.sin(rr) * off).toFixed(1)},${(m[1] - Math.cos(rr) * off).toFixed(1)}) rotate(${ra.toFixed(1)})" text-anchor="middle" font-size="9" fill="#222" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(fit ? lab : l.id)}</text>`); }
     s.push(`<polyline points="${pl}" fill="none" stroke="transparent" stroke-width="16"/></g>`);
   });
@@ -530,6 +532,7 @@ function renderIso(opts = {}) {
     const e = E(id), p = pr[id], d = dir[id], dp = proj(d), vertical = Math.abs(d[2]) > 0;
     const ang = Math.atan2(dp[1], dp[0]) * 180 / Math.PI;
     s.push(`<g data-id="${esc(id)}" class="hit"><title>${esc(id)}: ${esc(descOf(e))}</title>`);
+    if (paint && paint.els[id]) { const pc = paint.els[id], bd = paint.badge[id], good = pc === '#16a34a', bad = pc === '#f28b82' || pc === '#dc2626'; s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="26" fill="${pc}" fill-opacity=".38" stroke="${pc}" stroke-width="2.5"/>`); if (bd && !(e.type === 'tank')) s.push(`<text x="${p[0]}" y="${p[1] - 32}" text-anchor="middle" font-size="11" font-weight="800" fill="${good ? '#166534' : bad ? '#b91c1c' : '#475569'}" stroke="#fff" stroke-width="3" paint-order="stroke">${good ? '✓ ' : bad ? '✕ ' : ''}${esc(bd)}</text>`); }
     if (selected === id) s.push(`<circle cx="${p[0]}" cy="${p[1]}" r="46" fill="#facc15" fill-opacity=".3" stroke="#f59e0b" stroke-width="3" class="sel-pulse"/>`);
     const t = e.type;
     if (t === 'tank') {
@@ -576,6 +579,18 @@ function renderIso(opts = {}) {
     if (sev[id]) s.push(`<circle cx="${p[0] - 18}" cy="${p[1] - 22}" r="6" fill="${SEV_COL[sev[id]]}"/>`);
     s.push('</g>');
   });
+  if (plabs.length) {
+    const placed = [];
+    plabs.forEach(({ id, m, a, b, w }) => {
+      const rows = plabels[id], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1; let nx = -dy / len, ny = dx / len; if (ny > 0 || (Math.abs(ny) < .01 && nx < 0)) { nx = -nx; ny = -ny; }
+      const bw = Math.max(...rows.map(t => t[0].length)) * 5 + 8, bh = rows.length * 11 + 6, base = Math.abs(nx) * bw / 2 + Math.abs(ny) * bh / 2 + w / 2 + 8;
+      let cx = 0, cy = 0; const hit = (x, y) => placed.some(q => Math.abs(q[0] - x) < (q[2] + bw) / 2 + 3 && Math.abs(q[1] - y) < (q[3] + bh) / 2 + 3);
+      for (let t = 0; t < 14; t++) { const side = t % 2 ? -1 : 1, k = 1 + Math.floor(t / 2) * .9, al = Math.floor(t / 4) * bw * .55 * (t % 4 < 2 ? 1 : -1); cx = m[0] + side * nx * base * k + dx / len * al; cy = m[1] + side * ny * base * k + dy / len * al; if (!hit(cx, cy)) break; }
+      placed.push([cx, cy, bw, bh]);
+      const wc = rows.worst || '#6b7280';
+      s.push(`<g data-id="${esc(id)}" class="hit"><rect x="${(cx - bw / 2).toFixed(1)}" y="${(cy - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="3" fill="#fff" fill-opacity=".95" stroke="${wc}" stroke-width="${wc === '#dc2626' ? 2.4 : 1.2}"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - bh / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${i === 0 || t[1] === '#dc2626' ? 700 : 500}" fill="${t[1]}">${esc(t[0])}</text>`).join('')}</g>`);
+    });
+  }
   // axes + notes
   const ox = minx + 70, oy = maxy - 60;
   [['E', proj([1, 0, 0])], ['N', proj([0, -1, 0])], ['Up', proj([0, 0, 1])]].forEach(([n, v]) => {

@@ -304,3 +304,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Connection confirmations: every added or joined item reports whether it is connected (which lines in and out) or NOT connected. Removing an item or a line reports what was rejoined or left detached. Shown in the Connections box (bottom left of the P&ID tab).
 - Bends and T-pieces are now visible, draggable elements on the P&ID (dashed handle ring); bends were previously invisible so could not be grabbed.
 - Hydraulics: the P&ID copy is replaced by a link to the P&ID tab. The Results by line table is replaced by a zoomable P&ID showing flow, velocity and operating pressure (plus surge envelope after a transient run) on each line, colour coded green / amber / red (out of range). The table stays under a collapsed heading.
+
+## Build 11b
+- Diagram logic: the pathway drawing is now the 2D isometric layout (same as the Isometric check view) instead of the P&ID drawing.
+- Green = open / running, light red = closed / stopped, brown = missing, now with a tick (✓) or cross (✕) badge on each valve and pump. Water-path lines animate.
+- Every active line carries a label with flow, velocity, pressure (kPa start → end) and head (m), coloured green / amber / red against the acceptable ranges. Values come from the same network solver as the Hydraulics tab, for that pathway's pumps and closed valves.
+- Play scenarios button steps through every pathway (Slow / Normal / Fast); Pause stops it. Zoom is kept between scenarios.
