@@ -310,3 +310,8 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Green = open / running, light red = closed / stopped, brown = missing, now with a tick (✓) or cross (✕) badge on each valve and pump. Water-path lines animate.
 - Every active line carries a label with flow, velocity, pressure (kPa start → end) and head (m), coloured green / amber / red against the acceptable ranges. Values come from the same network solver as the Hydraulics tab, for that pathway's pumps and closed valves.
 - Play scenarios button steps through every pathway (Slow / Normal / Fast); Pause stops it. Zoom is kept between scenarios.
+
+## Build 11c
+- Zoom fixed on the Diagram logic drawing and the new Hydraulics results diagram (a CSS rule was overriding the zoom width): mouse wheel and the +/-/Fit buttons now work.
+- Play flow (isometric): each pump now sends its own water front down its own pipe; a downstream pipe is wetted when the earliest upstream front arrives, so P-102 and P-103 no longer wait for P-101's water. Pumps start in order, a fixed gap apart.
+- Diagram logic: new "Start-up sequence" mode (next to "All scenarios"): Step 1 first bore pump starts (idle pump check valves stay closed and hold the line pressure), Step 2 next pump starts and its check valve opens to join, Step 3 and so on, then the changeover step (normally-closed by-pass valve opens, duty valves close) with an editable trigger pressure (default 3 m). Each step shows check valves OPEN/CLOSED from the solver flow, the pressure sustaining valve's upstream head against its set point, flows, velocities, pressure and head on the 2D isometric. Play steps through it.

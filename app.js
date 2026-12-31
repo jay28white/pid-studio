@@ -341,7 +341,13 @@ function flowAttach() {
   if (!flow.mode || view.dtab !== 'iso') { flow.refs = null; return; }
   const st = $('#drStage'), lines = {};
   $$('#drStage .water').forEach(w => { lines[w.dataset.wl] = { w, s: st.querySelector(`.sheen[data-wl="${CSS.escape(w.dataset.wl)}"]`), len: w.getTotalLength(), dist: 0 }; });
-  for (let k = 0; k <= S.lines.length; k++) S.lines.forEach(l => { const me = lines[l.id]; if (!me) return; ins(l.from).forEach(u => { const up = lines[u.id]; if (up) me.dist = Math.max(me.dist, up.dist + up.len); }); });
+  /* every pump sends its own water front down its own pipe: a pipe is wetted as soon as the EARLIEST upstream front reaches it (water from the other pumps joins in, it is never waited for).
+     Pumps start one after the other (P-101, then P-102, then P-103), a fixed gap apart. */
+  const pOrd = S.elements.filter(e => e.type === 'pump').map(e => e.id).sort(), STAG = 260;
+  const firstPump = (id, seen = new Set()) => { if (seen.has(id)) return null; seen.add(id); const e = E(id); if (e && e.type === 'pump') return id; for (const o of outs(id)) { const r = firstPump(o.to, seen); if (r) return r; } return null; };
+  S.lines.forEach(l => { const me = lines[l.id]; if (!me) return; const ups = ins(l.from).filter(u => lines[u.id]); me.src = !ups.length; me.dist = me.src ? Math.max(0, pOrd.indexOf(firstPump(l.to))) * STAG : Infinity; });
+  for (let k = 0; k <= S.lines.length; k++) S.lines.forEach(l => { const me = lines[l.id]; if (!me || me.src) return; ins(l.from).forEach(u => { const up = lines[u.id]; if (up && up.dist + up.len < me.dist) me.dist = up.dist + up.len; }); });
+  Object.values(lines).forEach(o => { if (!isFinite(o.dist)) o.dist = 0; });
   const total = Math.max(1, ...Object.values(lines).map(x => x.dist + x.len));
   // flows for the readouts and tank levels: from the steady hydraulic solution (falls back to the line data)
   const q = {}; let asm = 0;

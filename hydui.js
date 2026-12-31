@@ -501,7 +501,7 @@ function hydResInit() {
     lab.push(`<g data-id="${esc(id)}" class="hit" opacity="${faded ? .35 : 1}"><rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="#fff" fill-opacity=".94" stroke="${HRC[st.w]}" stroke-width="${st.w === 'bad' ? 2.4 : 1.2}"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - h / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${t[2] || t[1] === 'bad' ? 700 : 500}" fill="${HRC[t[1]]}">${esc(t[0])}</text>`).join('')}</g>`);
   });
   host.innerHTML = svg.replace(/<\/svg>\s*$/, lab.join('') + '</svg>');
-  const sv = host.querySelector('svg'); if (!sv) return;
+  host.classList.add('zm'); const sv = host.querySelector('svg'); if (!sv) return;
   const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1;
   sv.removeAttribute('style'); sv.style.maxWidth = 'none'; sv.style.minWidth = '0';
   const apply = (z, cx, cy) => { const old = HZ.z || 1, ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; HZ.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * HZ.z); sv.setAttribute('height', rh * HZ.z); host.scrollLeft = ax * HZ.z - cx; host.scrollTop = ay * HZ.z - cy; };
