@@ -68,9 +68,10 @@ function hydYR(r) {   // one head (m RL) range shared by the profile and the ani
   });
   if (rt < hi * 1.6 + 50) hi = Math.max(hi, rt); const span = hi - lo || 10; return [lo - span * .06, hi + span * .08];
 }
-function hydProfile(r) {
+function hydProfile(r, anim) {
   const net = r.net, path = hydMainPath(net), tr = r.tr, st = r.steady;
   if (!path.length) return '';
+  anim = !!(anim && r.tr && r.tr.frames && r.tr.frames.n);
   const eq = hydEq(r), rg = G / 1000;
   const segs = []; let off = 0;
   const nPipes = path.map(id => net.pipes.find(q => q.id === id)).filter(Boolean);
@@ -93,7 +94,7 @@ function hydProfile(r) {
   const span = ymax - ymin || 10; ymin -= span * .06; ymax += span * .08; { const R = hydYR(r); ymin = R[0]; ymax = R[1]; }
   const W = 980, m = { l: 66, r: 16, t: 122, b: 130 }, pw = W - m.l - m.r, ph = 330, H = m.t + ph + m.b;
   const X = v => m.l + (v - xa) / (xb - xa) * pw, Y = v => m.t + (1 - (v - ymin) / (ymax - ymin)) * ph, f1 = v => v.toFixed(1);
-  const o = [`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="System profile with HGL and surge envelopes" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="#fff"/>`];
+  const o = [`<svg ${anim ? 'id="anSvg" ' : ''}viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="System profile with HGL and surge envelopes" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="#fff"/>`];
   niceTicks(ymin, ymax, 7).forEach(v => o.push(`<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="${HC.grid}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" fill="${HC.axis}">${+v.toPrecision(5)}</text>`));
   if (!eq) niceTicks(0, total, 8).forEach(v => o.push(`<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${m.t + ph}" stroke="${HC.grid}" stroke-width=".6"/><text x="${X(v)}" y="${m.t + ph + 14}" text-anchor="middle" fill="${HC.axis}">${+v.toPrecision(6)}</text>`));
   o.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${HC.axis}"/>`);
@@ -102,7 +103,7 @@ function hydProfile(r) {
   // ground
   o.push(`<polygon points="${X(xa)},${m.t + ph} ${segs.flatMap(g => g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.z - 0).toFixed(1)}`)).join(' ')} ${X(xb)},${m.t + ph}" fill="#d9c7a8" opacity=".55"/>`);
   // surge envelope + hot zones, drawn per pipe so the steps at pumps and valves stay sharp
-  if (tr) segs.forEach(g => {
+  if (tr && !anim) segs.forEach(g => {
     const up = g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hx).toFixed(1)}`), dn = g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hn).toFixed(1)}`).reverse();
     o.push(`<polygon points="${up.join(' ')} ${dn.join(' ')}" fill="#2f80ed" opacity=".16"/>`);
     // over rating (red) and negative gauge pressure (orange)
@@ -112,7 +113,13 @@ function hydProfile(r) {
   });
   segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hr).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.r}" stroke-dasharray="6 4" stroke-width="1.2"/><polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.z - 10).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.p}" stroke-dasharray="2 3" stroke-width="1.2"/>`));
   segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.z).toFixed(1)}`).join(' ')}" fill="none" stroke="#6b4f2a" stroke-width="1.6"/>`));
-  if (tr) segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hx).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.b}" stroke-width="2.2"/><polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hn).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.o}" stroke-width="2.2"/>`));
+  if (tr && !anim) { const allP = segs.flatMap(g => g.pts); o.push(`<polyline points="${allP.map(q => `${X(q.x).toFixed(1)},${Y(q.hx).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.b}" stroke-width="2.2" stroke-linejoin="round"/><polyline points="${allP.map(q => `${X(q.x).toFixed(1)},${Y(q.hn).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.o}" stroke-width="2.2" stroke-linejoin="round"/>`); }
+  if (anim) {
+    const al = r.alt && r.alt.tr && r.alt.tr.frames && r.alt.tr.frames.n ? r.alt : null;
+    if (al) segs.forEach(g => { const t2 = al.tr.pipes.find(q => q.id === g.p.id); if (t2) ['Hmax', 'Hmin'].forEach(k => o.push(`<polyline points="${g.pts.map((q, i) => `${X(q.x).toFixed(1)},${Y(t2[k][i]).toFixed(1)}`).join(' ')}" fill="none" stroke="#7b3fb8" stroke-width="1.6" stroke-dasharray="4 3"/>`)); });
+    segs.forEach((g, i) => o.push(`<polygon id="anEnv${i}" fill="#2f80ed" opacity=".22"/><path id="anNeg${i}" fill="none" stroke="#ff7a00" stroke-width="7" stroke-linecap="round" opacity=".55"/>`));
+    o.push(`<polyline id="anMax" fill="none" stroke="${HC.b}" stroke-width="2.2" stroke-linejoin="round"/><polyline id="anMin" fill="none" stroke="${HC.o}" stroke-width="2.2" stroke-linejoin="round"/><polyline id="anLive" fill="none" stroke="#111827" stroke-width="3.4" stroke-linejoin="round"/>`);
+  }
   segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.hs).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.g}" stroke-width="2.4" stroke-dasharray="7 4"/>`));
   segs.forEach(g => o.push(`<polyline points="${g.pts.map(q => `${X(q.x).toFixed(1)},${Y(q.z).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.k}" stroke-width="4" stroke-linecap="round" opacity=".85"/>`));
   // tanks at the two ends
@@ -140,8 +147,10 @@ function hydProfile(r) {
   mk.filter(q => q.e.type === 'pump').forEach(q => { const hu = st.H[q.id + ':u'], hd = st.H[q.id + ':d']; if (hu === undefined || hd === undefined) return; const x = X(q.x);
     o.push(`<line x1="${x}" y1="${Y(hu)}" x2="${x}" y2="${Y(hd)}" stroke="${HC.g}" stroke-width="3"/><polygon points="${x - 5},${Y(hd) + 8} ${x + 5},${Y(hd) + 8} ${x},${Y(hd)}" fill="${HC.g}"/><text x="${x + 8}" y="${(Y(hu) + Y(hd)) / 2}" font-size="10.5" font-weight="700" fill="${HC.g}">${q.id} lift ${(hd - hu).toFixed(1)} m</text>`); });
   mk.filter(q => q.e.type === 'check_valve').forEach(q => { const hu = st.H[q.id + ':u'], hd = st.H[q.id + ':d']; if (hu === undefined || hd === undefined) return; const x = X(q.x), cl = (hd - hu) > 1; o.push(`<line x1="${x}" y1="${Y(hu)}" x2="${x}" y2="${Y(hd)}" stroke="${cl ? HC.r : HC.g}" stroke-width="3"/>${cl ? `<text x="${x + 6}" y="${Math.min(Y(hu), Y(hd)) - 6}" font-size="10.5" font-weight="700" fill="${HC.r}">${q.id} CLOSED: pump not delivering, the pipe beyond is held up by the tank</text>` : ''}`); });
+  if (tr && !anim) for (let i = 1; i < segs.length; i++) { const a = segs[i - 1].pts[segs[i - 1].pts.length - 1], b = segs[i].pts[0], el = E(segs[i].p.from); if (!el || Math.abs(a.hn - b.hn) < 2 || el.type === 'tee') continue; const x = X(b.x);
+    o.push(`<line x1="${x}" y1="${Y(a.hn)}" x2="${x}" y2="${Y(b.hn)}" stroke="${HC.o}" stroke-width="2.2"/><text x="${x + 5}" y="${(Y(a.hn) + Y(b.hn)) / 2}" font-size="9" fill="${HC.o}">${esc(el.id)}: min ${a.hn.toFixed(0)} | ${b.hn.toFixed(0)} m</text>`); }
   // peak annotations on the path
-  if (tr) {
+  if (tr && !anim) {
     let pk = null, mn = null;
     segs.forEach(g => g.pts.forEach(q => { const a = (q.hx - q.z) * g.p.rho * rg, b = (q.hn - q.z) * g.p.rho * rg; if (!pk || a > pk.v) pk = { v: a, x: q.x, h: q.hx, id: g.p.id }; if (!mn || b < mn.v) mn = { v: b, x: q.x, h: q.hn, id: g.p.id }; }));
     const note = (a, col, txt, up) => { const px = Math.min(Math.max(X(a.x), m.l + 70), W - m.r - 70), py = Y(a.h), pyl = Math.min(Math.max(py + (up ? -16 : 18), m.t + 12), m.t + ph - 12); o.push(`<circle cx="${X(a.x)}" cy="${py}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.5"/><g transform="translate(${px},${pyl})"><rect x="-68" y="-10" width="136" height="16" rx="4" fill="#fff" stroke="${col}"/><text text-anchor="middle" y="2" font-size="10" font-weight="700" fill="${col}">${esc(txt)}</text></g>`); };
@@ -149,7 +158,7 @@ function hydProfile(r) {
   }
   // legend
   const lg = [['Ground / pipe', '#6b4f2a'], ['Steady HGL', HC.g], ...(tr ? [['Max surge HGL', HC.b], ['Min surge HGL', HC.o]] : []), ['Rating (PN)', HC.r], ['Vapour limit', HC.p]]; let lx = m.l;
-  o.push(`<text x="${m.l}" y="16" font-weight="600" font-size="12.5" fill="${HC.k}">System profile: HGL and surge envelopes along the main path (${esc(r.label)})</text>`);
+  o.push(`<text x="${m.l}" y="16" font-weight="600" font-size="12.5" fill="${HC.k}">${anim ? 'System profile: pressure envelope animation' : 'System profile: HGL and surge envelopes along the main path'} (${esc(r.label)})</text>${anim ? `<text id="anClock" x="${W - m.r}" y="16" text-anchor="end" font-weight="700" font-size="13" fill="${HC.b}"></text>` : ''}`);
   lg.forEach(([n, c]) => { o.push(`<line x1="${lx}" y1="30" x2="${lx + 16}" y2="30" stroke="${c}" stroke-width="2.4" ${/Rating|Vapour/.test(n) ? 'stroke-dasharray="5 3"' : ''}/><text x="${lx + 20}" y="34" fill="${HC.axis}">${n}</text>`); lx += 26 + n.length * 6; });
   if (tr) { o.push(`<rect x="${lx}" y="25" width="14" height="10" fill="#e53935" opacity=".55"/><text x="${lx + 18}" y="34" fill="${HC.axis}">Over rating</text>`); lx += 90; o.push(`<rect x="${lx}" y="25" width="14" height="10" fill="#ff9800" opacity=".55"/><text x="${lx + 18}" y="34" fill="${HC.axis}">Negative pressure</text>`); }
   o.push(`<text transform="translate(13,${m.t + ph / 2}) rotate(-90)" text-anchor="middle" fill="${HC.axis}">Head (m RL)</text>`);
@@ -161,7 +170,8 @@ function hydProfile(r) {
   strip(sy, 'Pipe pressure utilisation: maximum pressure ÷ pipe rating', g => [g.util >= 1 ? '#f5b5b5' : g.util >= .7 ? '#ffe2a8' : '#c8ead6', `${Math.round(g.util * 100)}%`]);
   strip(sy + 40, `Velocity (criterion ${vmax} m/s)`, g => [g.V > vmax ? '#ffe2a8' : '#dbe7fb', `${g.V.toFixed(2)} m/s`]);
   o.push('</svg>');
-  return `<div class="chartbox">${o.join('')}</div>`;
+  if (anim) HYD.profGeo = { X, Y, segs: segs.map(g => ({ x0: g.x0, x1: g.x1, p: g.p })) };
+  return anim ? o.join('') : `<div class="chartbox">${o.join('')}</div>`;
 }
 
 
@@ -174,51 +184,26 @@ function hydAnimGeo(r) {
   return { segs, total: off, fr, eq };
 }
 function hydAnimHTML(r) {
-  const g = hydAnimGeo(r); if (!g) return ''; const net0 = r.net;
+  const g = hydAnimGeo(r); if (!g) return hydProfile(r);
   const { segs, total, fr } = g, tr = r.tr, alt = r.alt && r.alt.tr && r.alt.tr.frames && r.alt.tr.frames.n ? r.alt : null, rg = G / 1000;
-  const W = 980, m = { l: 66, r: 16, t: 34, b: 34 }, pw = W - m.l - m.r, ph = 300, pad = total * .03, xa = -pad, xb = total + pad;
-  let ymin = 1e9, ymax = -1e9;
-  segs.forEach(sg => { const t = tr.pipes.find(q => q.id === sg.p.id); sg.zs.forEach((z, j) => { ymin = Math.min(ymin, z - 4, t ? t.Hmin[sg.f.idx[j]] : 1e9); ymax = Math.max(ymax, z, t ? t.Hmax[sg.f.idx[j]] : -1e9, r.steady.H[sg.p.s]); }); if (alt) { const t2 = alt.tr.pipes.find(q => q.id === sg.p.id); sg.f.idx.forEach(i => { ymin = Math.min(ymin, t2.Hmin[i]); ymax = Math.max(ymax, t2.Hmax[i]); }); } });
-  const span = ymax - ymin || 10; ymin -= span * .05; ymax += span * .08; { const R = hydYR(r); ymin = R[0]; ymax = R[1]; }
-  const X = v => m.l + (v - xa) / (xb - xa) * pw, Y = v => m.t + (1 - (v - ymin) / (ymax - ymin)) * ph, H = m.t + ph + m.b;
-  const A = { X, Y, W, m, ph, pw, ymin, ymax, H };
-  const o = [`<svg id="anSvg" viewBox="0 0 ${W} ${H}" width="100%" font-family="IBM Plex Sans, Arial, sans-serif" font-size="11"><rect width="${W}" height="${H}" fill="#fff"/>`];
-  niceTicks(ymin, ymax, 7).forEach(v => o.push(`<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="${HC.grid}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" fill="${HC.axis}">${+v.toPrecision(5)}</text>`));
-  o.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${HC.axis}"/>`);
-  o.push(`<polygon points="${X(xa)},${m.t + ph} ${segs.flatMap(sg => sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j]).toFixed(1)}`)).join(' ')} ${X(xb)},${m.t + ph}" fill="#d9c7a8" opacity=".55"/>`);
-  segs.forEach(sg => { o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j] + sg.p.ratingKPa / (sg.p.rho * rg)).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.r}" stroke-dasharray="6 4" stroke-width="1.2"/>`);
-    o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(r.steady.H[sg.p.s] + (r.steady.H[sg.p.t] - r.steady.H[sg.p.s]) * sg.f.idx[j] / sg.p.N).toFixed(1)}`).join(' ')}" fill="none" stroke="${HC.g}" stroke-width="1.6" stroke-dasharray="7 4"/>`); });
-  if (alt) segs.forEach((sg, i) => { const t2 = alt.tr.pipes.find(q => q.id === sg.p.id); ['Hmax', 'Hmin'].forEach(k => o.push(`<polyline points="${sg.f.idx.map((ix, j) => `${X(sg.xs[j]).toFixed(1)},${Y(t2[k][ix]).toFixed(1)}`).join(' ')}" fill="none" stroke="#7b3fb8" stroke-width="1.6" stroke-dasharray="3 3" id="anAlt${k}${i}"/>`)); });
-  segs.forEach((sg, i) => o.push(`<polygon id="anEnv${i}" fill="#2f80ed" opacity=".22"/><polyline id="anMax${i}" fill="none" stroke="${HC.b}" stroke-width="1.6"/><polyline id="anMin${i}" fill="none" stroke="${HC.o}" stroke-width="1.6"/>`));
-  segs.forEach((sg, i) => o.push(`<path id="anNeg${i}" fill="none" stroke="#ff7a00" stroke-width="7" stroke-linecap="round" opacity=".55"/><polyline id="anLive${i}" fill="none" stroke="${HC.k}" stroke-width="3" stroke-linejoin="round"/>`));
-  segs.forEach(sg => o.push(`<polyline points="${sg.xs.map((x, j) => `${X(x).toFixed(1)},${Y(sg.zs[j]).toFixed(1)}`).join(' ')}" fill="none" stroke="#6b4f2a" stroke-width="1.6"/>`));
-  // equipment pins
-  const seen = new Set(); segs.forEach((sg, i) => [[sg.p.from, sg.x0], i === segs.length - 1 ? [sg.p.to, sg.x1] : null].filter(Boolean).forEach(([id, x]) => { const e = E(id); if (!e || seen.has(id) || e.type === 'bend') return; seen.add(id); o.push(`<line x1="${X(x)}" y1="${m.t}" x2="${X(x)}" y2="${m.t + ph}" stroke="${HC.gray}" stroke-dasharray="2 4"/><text x="${X(x)}" y="${m.t - 6}" text-anchor="middle" font-size="9" font-weight="600" fill="${HC.k}">${esc(id)}</text>`); }));
-  // air valves on the path
-  const avPos = []; (tr.avs || []).forEach(a => { const sg = segs.find(q => q.p.from === a.node || q.p.to === a.node); if (!sg) return; const x = sg.p.from === a.node ? sg.x0 : sg.x1; avPos.push({ a, x }); o.push(`<polygon points="${X(x) - 7},${Y(a.z) + 18} ${X(x) + 7},${Y(a.z) + 18} ${X(x)},${Y(a.z) + 4}" fill="#fff" stroke="${HC.k}" stroke-width="1.5"/><text id="anAV${a.id}" x="${X(x)}" y="${Y(a.z) + 31}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${HC.p}"></text>`); });
-  S.elements.filter(e => e.type === 'control_valve').forEach(e => { const sg = segs.find(q => q.p.t === e.id + ':u'); if (sg && typeof vMarker === 'function') o.push(vMarker(X(sg.x1), m.t, ph, e.id)); });
-  o.push(`<text x="${m.l}" y="16" font-weight="600" font-size="12.5" fill="${HC.k}">Animated surge profile${tr.av ? ' (air valves ON)' : tr.avs && !tr.av ? '' : ''}</text><text id="anClock" x="${W - m.r}" y="16" text-anchor="end" font-weight="700" font-size="13" fill="${HC.b}"></text>`);
-  o.push(`<text transform="translate(13,${m.t + ph / 2}) rotate(-90)" text-anchor="middle" fill="${HC.axis}">Head (m RL)</text><text x="${m.l + pw / 2}" y="${m.t + ph + 28}" text-anchor="middle" fill="${HC.axis}">${g.eq ? 'Chainage from source (m), pipes drawn equally spaced' : 'Chainage from source (m)'}</text></svg>`);
-  { let ch = 0; if (g.eq) segs.forEach((sg, i) => { const x0 = sg.xs[0], x1 = sg.xs[sg.xs.length - 1]; o.splice(o.length - 1, 0, `<text x="${X(x0).toFixed(1)}" y="${m.t + ph + 14}" text-anchor="middle" font-size="10" fill="${HC.axis}">${Math.round(ch)}</text>`); ch += sg.p.L; if (i === segs.length - 1) o.splice(o.length - 1, 0, `<text x="${X(x1).toFixed(1)}" y="${m.t + ph + 14}" text-anchor="middle" font-size="10" fill="${HC.axis}">${Math.round(ch)}</text>`); }); }
-  segs.forEach(sg => { const mm = /^(.+):d$/.exec(sg.p.s || ''); if (!mm || !net0.elems[mm[1]] || net0.elems[mm[1]].type !== 'pump') return; const hu = r.steady.H[mm[1] + ':u'], hd = r.steady.H[sg.p.s]; if (hu === undefined) return; const x = X(sg.xs[0]);
-    o.splice(o.length - 1, 0, `<line x1="${x}" y1="${Y(hu)}" x2="${x}" y2="${Y(hd)}" stroke="${HC.g}" stroke-width="3"/><polygon points="${x - 5},${Y(hd) + 8} ${x + 5},${Y(hd) + 8} ${x},${Y(hd)}" fill="${HC.g}"/><text x="${x + 8}" y="${(Y(hu) + Y(hd)) / 2}" font-size="10.5" font-weight="700" fill="${HC.g}">${mm[1]} lift ${(hd - hu).toFixed(1)} m</text>`); });
-  // pressure-time strip at a chosen point
-  const locs = []; segs.forEach(sg => { locs.push({ s: sg, j: 0, name: `${sg.p.id} start (${sg.p.from})` }); if (sg === segs[segs.length - 1]) locs.push({ s: sg, j: sg.f.M - 1, name: `${sg.p.id} end (${sg.p.to})` }); else locs.push({ s: sg, j: sg.f.M - 1, name: `${sg.p.id} end (${sg.p.to})` }); });
-  HYD.anim = HYD.anim || { k: 0, playing: false, speed: 1 }; const an = HYD.anim; an.geo = { ...A, segs, total, fr, locs, alt, tr, rg }; if (an.loc === undefined || an.loc >= locs.length) { const gm = r.gmin && r.gmin.id; an.loc = Math.max(0, locs.findIndex(l => l.s.p.id === gm)); }
+  const prof = hydProfile(r, true), pg = HYD.profGeo; if (!pg) return hydProfile(r);
+  const locs = []; segs.forEach(sg => { locs.push({ s: sg, j: 0, name: `${sg.p.id} start (${sg.p.from})` }); locs.push({ s: sg, j: sg.f.M - 1, name: `${sg.p.id} end (${sg.p.to})` }); });
+  HYD.anim = HYD.anim || { k: 0, playing: false, speed: 1 }; const an = HYD.anim; an.geo = { X: pg.X, Y: pg.Y, segs, total, fr, locs, alt, tr, rg }; if (an.loc === undefined || an.loc >= locs.length) { const gm = r.gmin && r.gmin.id; an.loc = Math.max(0, locs.findIndex(l => l.s.p.id === gm)); }
   const avTxt = tr.avs && tr.avs.length ? `<span class="muted small">Air valves: ${r.tr.av ? 'ON' : 'OFF'} in this run${alt ? `; dashed purple lines = same event with air valves ${alt.av ? 'ON' : 'OFF'}` : ''}.</span>` : '';
   return `<div class="chartbox anim" id="hydAnim"><div class="hform" style="gap:8px;align-items:center"><button class="btn pri sm" data-an="play">&#9654; Play</button><button class="btn sm" data-an="restart">&#8634; Restart</button><label>Speed <select data-an="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label><input type="range" data-an="seek" min="0" max="${fr.n - 1}" value="0" style="flex:1;min-width:200px"><label>Point <select data-an="loc">${locs.map((l, i) => `<option value="${i}" ${i === an.loc ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></div>${avTxt}
-    ${o.join('')}<div id="anTime"></div><div class="muted small">Black line = head right now. Blue / orange lines = maximum / minimum head reached so far (the envelope builds as the event runs). Orange halo = head below the pipe (vacuum). Green dashed = steady state, red dashed = pipe rating.</div></div>`;
+    ${prof}<div id="anTime"></div><div class="muted small">Press Play: the black line is the head right now; blue / orange lines are the maximum / minimum head reached so far, so the envelope builds as the event runs. Vertical steps at a check valve or pump are real: the two sides are at different heads (e.g. NRV closed, pump side low, pipe side held up by the tank). Orange halo = head below the pipe (vacuum). Green dashed = steady state, red dashed = pipe rating.</div></div>`;
 }
 function hydAnimDraw(k) {
   const an = HYD.anim, g = an && an.geo; if (!g) return; const { X, Y, segs, fr, tr, rg } = g; k = Math.max(0, Math.min(fr.n - 1, Math.round(k))); an.k = k;
   const $$ = id => document.getElementById(id); if (!$$('anSvg')) return;
-  segs.forEach((sg, i) => { const f = sg.f, o = k * f.M, pt = (arr, j) => `${X(sg.xs[j]).toFixed(1)},${Y(arr[o + j]).toFixed(1)}`, all = (arr) => Array.from({ length: f.M }, (_, j) => pt(arr, j));
-    const up = all(f.HX), dn = all(f.HN).reverse(); $$('anEnv' + i).setAttribute('points', up.join(' ') + ' ' + dn.join(' ')); $$('anMax' + i).setAttribute('points', up.join(' ')); $$('anMin' + i).setAttribute('points', dn.slice().reverse().join(' '));
-    $$('anLive' + i).setAttribute('points', all(f.H).join(' '));
+  const pts = (arr) => segs.flatMap(sg => { const f = sg.f, o = k * f.M; return Array.from({ length: f.M }, (_, j) => `${X(sg.xs[j]).toFixed(1)},${Y(arr[o + j]).toFixed(1)}`); });
+  const A = { HX: [], HN: [], H: [] }; segs.forEach((sg, i) => { const f = sg.f, o = k * f.M, pt = (arr, j) => `${X(sg.xs[j]).toFixed(1)},${Y(arr[o + j]).toFixed(1)}`, all = (arr) => Array.from({ length: f.M }, (_, j) => pt(arr, j));
+    const up = all(f.HX), dn = all(f.HN).reverse(); $$('anEnv' + i).setAttribute('points', up.join(' ') + ' ' + dn.join(' '));
+    A.HX.push(...up); A.HN.push(...dn.slice().reverse()); A.H.push(...all(f.H));
     let runs = [], cur = []; for (let j = 0; j < f.M; j++) { if (f.H[o + j] < sg.zs[j] - 1e-6) cur.push(pt(f.H, j)); else { if (cur.length) runs.push(cur); cur = []; } } if (cur.length) runs.push(cur);
     $$('anNeg' + i).setAttribute('d', runs.map(rn => 'M' + rn.join(' L') + (rn.length === 1 ? ' L' + rn[0] : '')).join(' ')); });
+  $$('anMax').setAttribute('points', A.HX.join(' ')); $$('anMin').setAttribute('points', A.HN.join(' ')); $$('anLive').setAttribute('points', A.H.join(' '));
   const t = fr.t[k]; $$('anClock').textContent = `t = ${t.toFixed(1)} s  /  ${tr.tsim} s`;
-  (tr.avs || []).forEach(a => { const rec = tr.rec, ri = Math.min(rec.t.length - 1, Math.round(t / tr.tsim * (rec.t.length - 1))), sv = rec.series[a.id + ' air volume (L)']; const el = $$('anAV' + a.id); if (el && sv) { const v = sv.v[ri]; el.textContent = v > 0.05 ? `${a.id}: air ${v.toFixed(1)} L` : a.id; } });
   const sl = document.querySelector('#hydAnim [data-an=seek]'); if (sl && +sl.value !== k) sl.value = k;
   hydAnimTime();
 }
@@ -253,7 +238,7 @@ function hydAnimBind(r) {
 function hydCharts(r) {
   const net = r.net, path = hydMainPath(net), tr = r.tr, out = [];
   if (!path.length) return '<div class="muted">No continuous source-to-destination path found for the profile chart.</div>';
-  const pk = HYD.p.chart; let off = 0; if (tr) out.push(hydAnimHTML(r)); out.push(hydProfile(r));
+  const pk = HYD.p.chart; let off = 0; out.push(tr && tr.frames && tr.frames.n ? hydAnimHTML(r) : hydProfile(r));
   const X = { zx: [], zy: [], mx: [], mxy: [], mnx: [], mny: [], sx: [], sy: [], rx: [], ry: [], vx: [], vy: [] }, marks = [];
   const rho = 1000, kp = (h, z, p) => (h - z) * (p.rho || rho) * G / 1000;
   path.forEach(id => {

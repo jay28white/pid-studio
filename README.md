@@ -274,3 +274,7 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Diagram logic: every pump combination on every route variant is listed (bores can run together, other pumps run alone); the 3D view is replaced by a P&ID check with a pathway dropdown: green = open/running, light red = closed/stopped, brown = missing items to add (by-pass to a second tank, valves, check valves, pressure sustaining valve). Route text contrast fixed.
 - Pump selection: 3D station replaced by an installation detail of the pump type; changeover demo replaced by a pipeline performance profile (head along the pipe for each number of pumps); recommendation section for steady state and transient (runs start-up, power failure, check-valve slam for the pumps shown).
 - Hydraulics: P&ID copy with warning/error markers; tank level and back pressure per tank before the run; pumps shown as groups (bores, P-104, P-105) with a changeover option; hour glass while solving.
+
+## Build 10w
+- Hydraulics: the System profile chart (nodes, pump lift, utilisation and velocity strips) is now the animated chart. Play / Restart / Speed / time slider build the max and min surge envelopes with a black "head right now" line. The separate "Animated surge profile" chart is removed.
+- Fixed the gap in the min (and max) surge grade line at check valves and pumps: the envelope is now one continuous line, so the vertical step between the two sides shows (NRV closed: pump side low, pipe side held by the tank). Static chart labels the step.
