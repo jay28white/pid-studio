@@ -514,3 +514,27 @@ function hydResInit() {
   host.onpointerup = host.onpointercancel = () => { if (dr && dr.m) HZ.noClick = true; dr = null; host.style.cursor = 'grab'; };
   host.onclick = ev => { if (HZ.noClick) { HZ.noClick = false; return; } const g = ev.target.closest('[data-id]'); if (g) select(g.dataset.id); };
 }
+
+/* ---- shared helpers for the 2D isometric views: zoom + pan host, rotate slider and Spin 360 ---- */
+function zoomHost(host, Z, rw, rh, onClick) {
+  host.classList.add('zm'); const sv = host.querySelector('svg'); if (!sv) return null;
+  sv.removeAttribute('style'); sv.style.maxWidth = 'none';
+  const apply = (z, cx, cy) => { const old = Z.z || 1, ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; Z.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * Z.z); sv.setAttribute('height', rh * Z.z); host.scrollLeft = ax * Z.z - cx; host.scrollTop = ay * Z.z - cy; };
+  if (!Z.z) Z.z = Math.max(.15, Math.min(1.2, Math.min(host.clientWidth / rw, host.clientHeight / rh) || .5));
+  sv.setAttribute('width', rw * Z.z); sv.setAttribute('height', rh * Z.z); Z.apply = apply;
+  host.onwheel = ev => { ev.preventDefault(); const b = host.getBoundingClientRect(); apply(Z.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), ev.clientX - b.left, ev.clientY - b.top); };
+  let dr = null; host.onpointerdown = ev => { dr = { x: ev.clientX, y: ev.clientY, sl: host.scrollLeft, st: host.scrollTop, m: false }; };
+  host.onpointermove = ev => { if (!dr) return; const dx = ev.clientX - dr.x, dy = ev.clientY - dr.y; if (!dr.m && Math.hypot(dx, dy) < 4) return; if (!dr.m) { dr.m = true; try { host.setPointerCapture(ev.pointerId); } catch {} host.style.cursor = 'grabbing'; } host.scrollLeft = dr.sl - dx; host.scrollTop = dr.st - dy; };
+  host.onpointerup = host.onpointercancel = () => { if (dr && dr.m) Z.noClick = true; dr = null; host.style.cursor = 'grab'; };
+  host.onclick = ev => { if (Z.noClick) { Z.noClick = false; return; } if (onClick) onClick(ev); };
+  return apply;
+}
+function isoRotHTML() { return `<span class="row" style="gap:6px;align-items:center;display:inline-flex"><label class="hint">Rotate <input type="range" min="0" max="359" value="${Math.round(ISO.yaw) % 360}" data-isoyaw style="vertical-align:middle;width:140px"> <span data-isoyawv>${Math.round(ISO.yaw) % 360}&deg;</span></label><button class="btn sm" data-isospin>Spin 360</button><button class="btn sm" data-isoyawreset>Reset view</button></span>`; }
+const ISOSPIN = { t: 0 };
+function isoRotBind(root, redraw) {
+  const sl = root.querySelector('[data-isoyaw]'), v = root.querySelector('[data-isoyawv]'), sp = root.querySelector('[data-isospin]'), rs = root.querySelector('[data-isoyawreset]');
+  const setYaw = y => { ISO.yaw = ((y % 360) + 360) % 360; if (sl) sl.value = Math.round(ISO.yaw); if (v) v.innerHTML = Math.round(ISO.yaw) + '&deg;'; };
+  if (sl) sl.oninput = () => { setYaw(+sl.value); redraw(); };
+  if (rs) rs.onclick = () => { setYaw(45); redraw(); };
+  if (sp) sp.onclick = () => { if (ISOSPIN.t) { clearInterval(ISOSPIN.t); ISOSPIN.t = 0; sp.classList.remove('pri'); return; } sp.classList.add('pri'); let n = 0; ISOSPIN.t = setInterval(() => { if (!document.body.contains(sp) || ++n > 90) { clearInterval(ISOSPIN.t); ISOSPIN.t = 0; sp.classList.remove('pri'); return; } setYaw(ISO.yaw + 4); redraw(); }, 70); };
+}

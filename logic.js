@@ -181,21 +181,78 @@ function lgStepText(R, st) {
   }
   return o.map(x => `<div style="margin:3px 0">${x}</div>`).join('');
 }
+
+/* ---------- Manual mode: switch any pump on or off and open or close any valve on the 2D view, then run ---------- */
+const LGM = { off: null, closed: {}, res: null, Z: { z: 0 } };
+const lgManValves = () => S.elements.filter(e => ['isolation_valve', 'control_valve', 'scour_valve'].includes(e.type));
+function lgManInitState() { if (LGM.off) return; LGM.off = {}; S.elements.filter(e => e.type === 'pump').forEach(p => { LGM.off[p.id] = true; }); LGM.closed = {}; lgManValves().forEach(v => { if (v.state === 'closed') LGM.closed[v.id] = true; }); }
+function lgManRun() {
+  lgManInitState(); const save = { off: Object.assign({}, HYD.p.off), last: HYD.last }, st0 = {}; let out;
+  try {
+    S.elements.filter(e => e.type === 'pump').forEach(e => { HYD.p.off[e.id] = !!LGM.off[e.id]; });
+    lgManValves().forEach(v => { st0[v.id] = v.state; if (LGM.closed[v.id]) v.state = 'closed'; else delete v.state; });
+    const r = hydRun('steady'), st = r.steady, lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = {}; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
+    const pumps = st.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => ({ id: e.id, Q: Math.max(0, e.Q) }));
+    out = { lines, pumps, Q: pumps.reduce((a, x) => a + x.Q, 0), findings: r.findings.filter(f => f.sev === 'ERROR').length };
+  } catch (e) { out = { err: e.message }; }
+  finally { HYD.p.off = save.off; HYD.last = save.last; Object.keys(st0).forEach(id => { const e = E(id); if (st0[id] === undefined) delete e.state; else e.state = st0[id]; }); }
+  LGM.res = out; return out;
+}
+function lgManHTML(R) {
+  lgManInitState(); const pumps = S.elements.filter(e => e.type === 'pump'), r = LGM.res;
+  const chips = `<span class="chips"><button class="chip" data-lgp="m:scn">All scenarios</button><button class="chip" data-lgp="m:seq">Start-up sequence</button><button class="chip on" data-lgp="m:man">Manual: switch pumps and valves</button></span>`;
+  return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${chips}</div>
+  <div class="lg3cap" style="display:block;border-left:4px solid #2563eb;padding:6px 10px;margin:6px 0"><b>Manual mode (this view only).</b> Click a pump button or a pump / valve on the drawing to switch it ON / OFF or OPEN / CLOSED, then press <b>Run simulation</b>. Nothing here changes the P&amp;ID or the other tabs.</div>
+  <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">${pumps.map(p => `<button class="btn sm ${LGM.off[p.id] ? '' : 'pri'}" data-lgman="p:${esc(p.id)}" style="min-width:92px">${esc(p.id)}: ${LGM.off[p.id] ? 'OFF' : 'ON'}</button>`).join('')}
+    <button class="btn sm" data-lgman="allon">All pumps ON</button><button class="btn sm" data-lgman="alloff">All OFF</button><button class="btn sm" data-lgman="reset">Reset valves</button><button class="btn pri sm" data-lgman="run" style="font-weight:700">&#9654; Run simulation</button></div>
+  <div class="lg3cap"><span id="lgManMsg">${!r ? '<span class="hint">Set the pumps and valves, then press Run simulation.</span>' : r.err ? `<b style="color:#b91c1c">Not solved: ${esc(r.err)}</b>` : r.stale ? '<b style="color:#b45309">States changed: press Run simulation to update the flows and pressures.</b>' : `<b>${fr(r.Q, 1)} ${fL()}</b> total from ${r.pumps.map(x => esc(x.id) + ' ' + fr(x.Q, 1)).join(', ') || 'no pump running'}`}</span></div>
+  <div class="lgkey"><span><i style="background:#16a34a"></i>&#10003; ON / OPEN</span><span><i style="background:#f28b82"></i>&#10005; OFF / CLOSED</span><span>Labels: flow, velocity, pressure, head</span></div>
+  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button>${isoRotHTML()}<span class="hint">Wheel zooms, drag moves, click a pump or valve to switch it.</span></div>
+  <div class="lgpid" id="lgPid" style="overflow:auto;height:68vh;cursor:grab;background:#fff;border:1px solid #cbd5e1;border-radius:8px"></div>`;
+}
+function lgManDraw(host) {
+  const r = LGM.res, GRN = '#16a34a', RED = '#f28b82', paint = { lines: {}, els: {}, badge: {} }, plabels = {}, RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
+  S.elements.filter(e => e.type === 'pump').forEach(p => { paint.els[p.id] = LGM.off[p.id] ? RED : GRN; paint.badge[p.id] = LGM.off[p.id] ? 'OFF' : 'ON'; });
+  lgManValves().forEach(v => { paint.els[v.id] = LGM.closed[v.id] ? RED : GRN; paint.badge[v.id] = LGM.closed[v.id] ? 'CLOSED' : 'OPEN'; });
+  if (r && !r.err && !r.stale) {
+    Object.keys(r.lines).forEach(id => { const x = r.lines[id]; if (Math.abs(x.Q) < 0.05) return; paint.lines[id] = GRN; const st = x.st || {};
+      plabels[id] = Object.assign([[`${id}  ${fr(Math.abs(x.Q), 1)} ${fL()}`, RC[st.q || 'ok']], [`${Math.abs(x.V).toFixed(2)} m/s`, RC[st.v || 'ok']], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p || 'ok']], [`head ${(x.pS / 9.81).toFixed(1)} → ${(x.pT / 9.81).toFixed(1)} m`, RC[st.p || 'ok']]], { worst: RC[st.w || 'ok'] }); });
+    S.elements.filter(e => e.type === 'check_valve').forEach(e => { const u = ins(e.id)[0], q = u && r.lines[u.id] ? Math.abs(r.lines[u.id].Q) : 0; paint.els[e.id] = q > .05 ? GRN : RED; paint.badge[e.id] = q > .05 ? 'OPEN' : 'CLOSED'; });
+  }
+  const o = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels }); host.innerHTML = o.svg; return o;
+}
+function lgManInit(R, host) {
+  lgManInitState(); const o = lgManDraw(host);
+  zoomHost(host, LGM.Z, o.w, o.h, ev => { const g = ev.target.closest('[data-id]'); if (!g) return; const id = g.dataset.id, e = E(id); if (!e) return;
+    if (e.type === 'pump') LGM.off[id] = !LGM.off[id]; else if (lgManValves().some(v => v.id === id)) LGM.closed[id] = !LGM.closed[id]; else return;
+    if (LGM.res) LGM.res.stale = true; logicRender(); });
+  const pane = $('#logicPane');
+  pane.querySelectorAll('[data-lgman]').forEach(b => b.onclick = () => { const a = b.dataset.lgman;
+    if (a.startsWith('p:')) LGM.off[a.slice(2)] = !LGM.off[a.slice(2)];
+    else if (a === 'allon' || a === 'alloff') S.elements.filter(e => e.type === 'pump').forEach(p => { LGM.off[p.id] = a === 'alloff'; });
+    else if (a === 'reset') { LGM.closed = {}; lgManValves().forEach(v => { if (v.state === 'closed') LGM.closed[v.id] = true; }); }
+    else if (a === 'run') { busyRun('Running the simulation...', () => lgManRun()).then(() => logicRender()); return; }
+    if (LGM.res) LGM.res.stale = true; logicRender(); });
+  pane.querySelectorAll('[data-lgz]').forEach(b => b.onclick = () => { const a = b.dataset.lgz; if (a === 'fit') { LGM.Z.z = 0; lgManInit(R, host); } else if (LGM.Z.apply) LGM.Z.apply(LGM.Z.z * (a === 'in' ? 1.3 : 1 / 1.3), host.clientWidth / 2, host.clientHeight / 2); });
+  isoRotBind(pane, () => { const sl = host.scrollLeft, st = host.scrollTop; lgManInit(R, host); host.scrollLeft = sl; host.scrollTop = st; });
+}
 function lgPidHTML(R) {
   if (!R.paths.length) return '<p class="muted small">No pathways to draw.</p>';
+  if (LGP.mode === 'man') return lgManHTML(R);
   const LST = lgList(R); if (LGP.i >= LST.length) LGP.i = 0;
   const hasSeq = (R.seq || (R.seq = lgSeq(R))).length > 0, cur = LST[LGP.i], pw = cur.path, c = pw.c, v = pw.v;
-  return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="chips"><button class="chip ${LGP.mode !== 'seq' ? 'on' : ''}" data-lgp="m:scn">All scenarios</button><button class="chip ${LGP.mode === 'seq' ? 'on' : ''}" data-lgp="m:seq" ${hasSeq ? '' : 'disabled title="Needs two or more bore pumps on one route"'}>Start-up sequence</button></span><label><b>${LGP.mode === 'seq' ? 'Step' : 'Pathway'}</b> <select class="in" style="width:auto;max-width:720px" id="lgPathSel">${LST.map((r, i) => `<option value="${i}" ${i === LGP.i ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>
+  return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="chips"><button class="chip ${LGP.mode !== 'seq' ? 'on' : ''}" data-lgp="m:scn">All scenarios</button><button class="chip ${LGP.mode === 'seq' ? 'on' : ''}" data-lgp="m:seq" ${hasSeq ? '' : 'disabled title="Needs two or more bore pumps on one route"'}>Start-up sequence</button><button class="chip ${LGP.mode === 'man' ? 'on' : ''}" data-lgp="m:man">Manual: switch pumps and valves</button></span><label><b>${LGP.mode === 'seq' ? 'Step' : 'Pathway'}</b> <select class="in" style="width:auto;max-width:720px" id="lgPathSel">${LST.map((r, i) => `<option value="${i}" ${i === LGP.i ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>
     <button class="btn sm" data-lgp="prev">&lsaquo; Previous</button><button class="btn sm" data-lgp="next">Next &rsaquo;</button><button class="btn sm ${LGP.play ? 'on' : ''}" data-lgp="play" style="font-weight:700">${LGP.play ? '&#10074;&#10074; Pause' : '&#9654; Play ' + (LGP.mode === 'seq' ? 'start-up' : 'scenarios')}</button><label class="hint">Speed <select class="in" id="lgSpd" style="width:auto"><option value="6000" ${LGP.spd == 6000 ? 'selected' : ''}>Slow</option><option value="3500" ${!LGP.spd || LGP.spd == 3500 ? 'selected' : ''}>Normal</option><option value="1800" ${LGP.spd == 1800 ? 'selected' : ''}>Fast</option></select></label><span class="hint">${LGP.mode === 'seq' ? 'Step' : 'Scenario'} ${LGP.i + 1} of ${LST.length}</span></div>
   ${cur.kind !== 'scn' ? `<div class="lg3cap" style="display:block;border-left:4px solid #2563eb;padding:6px 10px;margin:6px 0"><div style="font-weight:700;margin-bottom:3px">${esc(cur.title)}</div>${lgStepText(R, cur)}</div>` : ''}
   <div class="lgkey"><span><i style="background:#16a34a"></i>&#10003; Open / running: the water path</span><span><i style="background:#f28b82"></i>&#10005; Closed or stopped</span><span><i style="background:#8b5a2b"></i>Missing: add this</span><span><i style="background:#9aa3b5"></i>Not part of this pathway</span></div>
   <div class="lg3cap"><span class="lgv" style="background:${v[0]};margin:0">${v[1]}</span><span><b>${esc(pw.label)}</b></span>${c.none ? `<span>Needs ${lgM(c.hstat, 1)} m static head; pump shut-off ${lgM(c.Hs, 0)} m.</span>` : `<span>${fr(c.Q, 1)} ${fL()} total at ${lgM(c.Hp, 1)} m pump head</span><span>${lgM(c.pct, 0)}% of duty per pump</span><span>lowest pressure ${lgM(c.minP.p, 1)} m at ${esc(c.minP.id)}</span>`}</div>
   <div class="lg3cap"><span><b>Network solver (same as Hydraulics tab):</b></span><span>${lgSolveTxt(R, pw)}</span></div>
-  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button><span class="hint">Isometric (2D) layout. Labels: flow, velocity, pressure and head (green in range, amber near the limit, red out of range). Mouse wheel zooms, drag moves.</span></div>
+  <div class="row" style="gap:4px;margin:4px 0"><button class="btn sm" data-lgz="out">&minus;</button><button class="btn sm" data-lgz="fit">Fit</button><button class="btn sm" data-lgz="in">+</button>${isoRotHTML()}<span class="hint">Isometric (2D) layout. Labels: flow, velocity, pressure and head (green in range, amber near the limit, red out of range). Mouse wheel zooms, drag moves.</span></div>
   <div class="lgpid" id="lgPid" style="overflow:auto;height:68vh;cursor:grab;background:#fff;border:1px solid #cbd5e1;border-radius:8px"></div>`;
 }
 function lgPidInit(R) {
   const host = $('#lgPid'); if (!host || !R.paths.length) return; const LST = lgList(R), pw = (LST[LGP.i] || LST[0]).path;
+  if (LGP.mode === 'man') lgManInit(R, host); else {
   let rw = 1000, rh = 600;
   try { const paint = lgPaint(R, pw), plabels = {}, so = lgSolve(R, pw), RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
     if (so && so.lines) Object.keys(so.lines).forEach(id => { const x = so.lines[id]; if (Math.abs(x.Q) < 0.05) return; const st = x.st || {}, hd = k => (k / 9.81).toFixed(1);
@@ -215,6 +272,8 @@ function lgPidInit(R) {
     host.onpointermove = ev => { if (!dr) return; host.scrollLeft = dr.sl - (ev.clientX - dr.x); host.scrollTop = dr.st - (ev.clientY - dr.y); };
     host.onpointerup = host.onpointercancel = () => { dr = null; host.style.cursor = 'grab'; };
     $('#lgPidSec') && document.querySelectorAll('[data-lgz]').forEach(b => b.onclick = () => { const a = b.dataset.lgz; if (a === 'fit') { LGP.z = 0; lgPidInit(R); } else apply(LGP.z * (a === 'in' ? 1.3 : 1 / 1.3), cx(), cy()); });
+  }
+  isoRotBind($('#logicPane'), () => lgPidInit(R));
   }
   const el = $('#logicPane'), go = (i, quiet) => { const N = lgList(R).length; LGP.i = ((i % N) + N) % N; logicRender(); const t = $('#lgPidSec'); if (t && !quiet) t.scrollIntoView({ block: 'nearest' }); };
   const stop = () => { clearInterval(LGP.timer); LGP.timer = 0; LGP.play = false; };
