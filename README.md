@@ -328,3 +328,11 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Water balance: 3D model of the plant (tanks and turkey's nests fill, pipes show flow only on active lines) and a live used/spare capacity panel with net inflow and time to the high-alarm level.
 - New rule PARALLEL-LINES flags two lines joining the same pair of items (flow splits, so each shows a lower velocity).
 - The watermark is hidden on screen; it is still in SVG downloads and print.
+
+## Build 11f (2027-01-01a)
+- 360° rotation is now by mouse on every 2D isometric view (Diagram logic, manual mode, Water balance): drag to turn (yaw and pitch, as in the 3D view), wheel to zoom, Shift+drag or "Move view" to pan. The rotate slider is gone.
+- Water balance: each tank / turkey's nest has its own 3D model that fills and empties with the time cursor (level, volume, used and spare capacity, control-level rings, inflow stream). The level chart is now a collapsible section.
+- Water balance: the 3D plant model shows every isolation and control valve as a lever (in line = open, across the pipe = closed; green / amber / red) that turns during a changeover; the 2D animation shows OPENING / CLOSING percentages and a "Valve and pump operations" panel lists every valve and pump state and the last changeover. The event log now lists the valves closing and opening at each diversion.
+- New rule BACKFLOW-IV and a one-click "Insert IV between TE-xxx and NRV-xxx" on the Water balance tab, for a check valve fed straight from a tee.
+- Rule PARALLEL-LINES now also catches two lines joining the same two items when one is drawn the other way (shown as reverse flow, each carrying half the flow).
+- Fix: the turkey's nest water is now drawn in the 2D animation (it was missing, so nests looked empty).

@@ -289,9 +289,12 @@ function lgPidInit(R) {
     const z0 = LGP.z || fit(); sv.setAttribute('width', rw * z0); sv.setAttribute('height', rh * z0); LGP.z = z0; LGP.pw = pw.no;
     const cx = () => host.clientWidth / 2, cy = () => host.clientHeight / 2;
     host.onwheel = ev => { ev.preventDefault(); const b = host.getBoundingClientRect(); apply(LGP.z * (ev.deltaY < 0 ? 1.15 : 1 / 1.15), ev.clientX - b.left, ev.clientY - b.top); };
-    let dr = null; host.onpointerdown = ev => { dr = { x: ev.clientX, y: ev.clientY, sl: host.scrollLeft, st: host.scrollTop }; host.setPointerCapture(ev.pointerId); host.style.cursor = 'grabbing'; };
-    host.onpointermove = ev => { if (!dr) return; host.scrollLeft = dr.sl - (ev.clientX - dr.x); host.scrollTop = dr.st - (ev.clientY - dr.y); };
-    host.onpointerup = host.onpointercancel = () => { dr = null; host.style.cursor = 'grab'; };
+    host.onpointerdown = ev => { if (ev.button > 1) return; LGP.dr = { x: ev.clientX, y: ev.clientY, sl: host.scrollLeft, st: host.scrollTop, m: false, pan: !!(ISOSPIN.pan || ev.shiftKey || ev.button === 1), yaw: ISO.yaw, pitch: ISO.pitch }; };
+    host.onpointermove = ev => { const dr = LGP.dr; if (!dr) return; const dx = ev.clientX - dr.x, dy = ev.clientY - dr.y; if (!dr.m && Math.hypot(dx, dy) < 4) return; if (!dr.m) { dr.m = true; try { host.setPointerCapture(ev.pointerId); } catch (x) { } host.style.cursor = 'grabbing'; if (ISOSPIN.t) { clearInterval(ISOSPIN.t); ISOSPIN.t = 0; } }
+      if (dr.pan) { host.scrollLeft = dr.sl - dx; host.scrollTop = dr.st - dy; return; }
+      ISO.yaw = (((dr.yaw + dx * 0.5) % 360) + 360) % 360; ISO.pitch = Math.max(-90, Math.min(90, dr.pitch + dy * 0.3));   // drag to turn the model, as in the 3D view
+      if (!LGP.raf) LGP.raf = requestAnimationFrame(() => { LGP.raf = 0; const sl = host.scrollLeft, st = host.scrollTop; lgPidInit(R); const h2 = $('#lgPid'); if (h2) { h2.scrollLeft = sl; h2.scrollTop = st; } }); };
+    host.onpointerup = host.onpointercancel = () => { LGP.dr = null; host.style.cursor = 'grab'; };
     $('#lgPidSec') && document.querySelectorAll('[data-lgz]').forEach(b => b.onclick = () => { const a = b.dataset.lgz; if (a === 'fit') { LGP.z = 0; lgPidInit(R); } else apply(LGP.z * (a === 'in' ? 1.3 : 1 / 1.3), cx(), cy()); });
   }
   isoRotBind($('#logicPane'), () => lgPidInit(R));

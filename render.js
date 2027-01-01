@@ -539,9 +539,6 @@ function renderIso(opts = {}) {
       s.push(`<ellipse cx="${p[0]}" cy="${p[1] + 34}" rx="44" ry="17" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><rect x="${p[0] - 44}" y="${p[1] - 34}" width="88" height="68" fill="#dbe5f7" stroke="none"/><line x1="${p[0] - 44}" y1="${p[1] - 34}" x2="${p[0] - 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><line x1="${p[0] + 44}" y1="${p[1] - 34}" x2="${p[0] + 44}" y2="${p[1] + 34}" stroke="${INK}" stroke-width="1.5"/><path d="M${p[0] - 44} ${p[1] + 34} A44 17 0 0 0 ${p[0] + 44} ${p[1] + 34}" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="17" fill="#eef3fc" stroke="${INK}" stroke-width="1.5"/>`);
       const nest = tkKind(e) === 'turkeys_nest';
       if (nest) s.push(`<path d="M${p[0] - 50} ${p[1] - 34} L${p[0] - 30} ${p[1] + 34} A30 11 0 0 0 ${p[0] + 30} ${p[1] + 34} L${p[0] + 50} ${p[1] - 34} Z" fill="#dbe5f7" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="50" ry="19" fill="#c9d6ef" stroke="${INK}" stroke-width="1.5"/><ellipse cx="${p[0]}" cy="${p[1] - 34}" rx="44" ry="16.5" fill="#eef3fc" stroke="${INK}" stroke-width="1" stroke-dasharray="5 3"/>`);
-      else {
-      if (flow) {
-      }
         const role = !ins(id).length ? 'src' : !outs(id).length ? 'dst' : 'mid', g = tankGeom(e, role), tw = (nest ? tankWaterN : tankWaterD)(p[0], p[1], g.init / g.H);
         const yb = p[1] + 34, yl = f => yb - 68 * f, gx = p[0] + 60;
         s.push(`<path class="tw-body" data-tk="${esc(id)}" data-nest="${nest ? 1 : 0}" data-role="${role}" data-cx="${p[0]}" data-cy="${p[1]}" d="${tw.body}" fill="#3d9bff" fill-opacity=".85"/><ellipse class="tw-top" data-tk="${esc(id)}" cx="${p[0]}" cy="${tw.top}" rx="${tw.rx}" ry="${tw.ry}" fill="#8fc8ff" stroke="#2f7fd8" stroke-width="1"/>`);
@@ -550,7 +547,6 @@ function renderIso(opts = {}) {
         s.push(`<line x1="${p[0] + 43}" y1="${yl(g.maxL / g.H)}" x2="${gx + 6}" y2="${yl(g.maxL / g.H)}" stroke="#1a9a52" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${gx + 9}" y="${yl(g.maxL / g.H) + 3}" font-size="8" fill="#1a9a52" stroke="#fff" stroke-width="2.5" paint-order="stroke">HWL ${g.maxL.toFixed(1)} m</text>`);
         s.push(`<polygon class="tw-mark" data-tk="${esc(id)}" data-yb="${yb}" points="${gx},0 ${gx - 8},-4 ${gx - 8},4" fill="#0b5fd6" transform="translate(0,${yl(g.init / g.H)})"/><text class="tw-lbl" data-tk="${esc(id)}" data-yb="${yb}" x="${gx + 9}" y="${yl(g.init / g.H) - 6}" font-size="12" font-weight="bold" fill="#0b5fd6" stroke="#fff" stroke-width="3" paint-order="stroke">${g.init.toFixed(2)} m</text>`);
         s.push(`<text x="${p[0]}" y="${p[1] - 56}" font-size="9" text-anchor="middle" fill="#333" stroke="#fff" stroke-width="3" paint-order="stroke">${role === 'src' ? 'draw-down' : role === 'dst' ? 'filling' : ''}</text>`);
-      }
     } else if (t === 'pump') {
       s.push(pump3(pos[id], dir[id], e.subtype));
     } else if (t === 'tee') {            // flanged T-piece: a bar across every pipe that meets here

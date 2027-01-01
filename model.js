@@ -117,9 +117,12 @@ function F(sev, rule, target, msg, ids) {
 function runRules() {
   const out = [];
   const crit = REF.criteria;
-  // ---- two lines joining the same pair of items in the same direction: the flow splits between them (a duplicate?)
-  { const seenPair = {}; S.lines.forEach(l => { const k = l.from + '>' + l.to; (seenPair[k] = seenPair[k] || []).push(l.id); });
-    Object.keys(seenPair).forEach(k => { const ids = seenPair[k]; if (ids.length > 1) { const [a, b] = k.split('>'); out.push(F('WARN', 'PARALLEL-LINES', ids, `${ids.join(' and ')} both join ${a} to ${b}: the flow splits between them, so each shows a lower flow and velocity. If one is a duplicate, delete it; if they are genuinely parallel pipes, ignore this.`)); } }); }
+  // ---- two lines joining the same pair of items (in either direction): the flow splits between them, and one is often drawn backwards
+  { const seenPair = {}; S.lines.forEach(l => { const k = [l.from, l.to].sort().join('|'); (seenPair[k] = seenPair[k] || []).push(l); });
+    Object.keys(seenPair).forEach(k => { const ls = seenPair[k]; if (ls.length > 1) { const ids = ls.map(l => l.id), [a, b] = k.split('|'), opp = ls.some(l => l.from !== ls[0].from); out.push(F('WARN', 'PARALLEL-LINES', ids, `${ids.join(' and ')} both join ${a} and ${b}${opp ? ' (one is drawn the opposite way, so the solver shows it as reverse flow)' : ''}: the flow splits between them, so each carries about half the flow and velocity. If one is a duplicate, delete it; if they are genuinely parallel pipes, ignore this.`)); } }); }
+  // ---- a check valve fed straight from a tee with no isolation valve: nothing stops the tank flowing back if it leaks or sticks
+  S.elements.filter(e => e.type === 'check_valve').forEach(e => { const i = ins(e.id); if (i.length !== 1) return; const up = E(i[0].from); if (!up || up.type !== 'tee') return; let x = e, end = null, guard = 0; while (x && guard++ < 12) { const o = outs(x.id)[0]; if (!o) break; x = E(o.to); if (x && x.type === 'tank') { end = x; break; } if (x && !['isolation_valve', 'control_valve', 'flowmeter', 'bend', 'check_valve'].includes(x.type)) break; }
+    if (end) out.push(F('WARN', 'BACKFLOW-IV', [e.id, up.id, i[0].id], `${e.id} is fed directly from ${up.id} with no isolation valve between them. Insert an isolation valve (use "Insert IV" on the Water balance tab, or Mark up > add in-line on line ${i[0].id}) so it can be closed to stop ${end.id} discharging back into the system when that branch is not in use.`)); });
   // ---- structure
   S.elements.forEach(e => {
     const i = ins(e.id), o = outs(e.id), n = i.length + o.length, t = e.type;
