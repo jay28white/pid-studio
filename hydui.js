@@ -371,7 +371,7 @@ function hydPane() {
     h += hydNodeForm(r);
     // per-line table
     const tp = r.tr ? Object.fromEntries(r.tr.pipes.map(x => [x.id, x])) : {};
-    h += hydResHTML(r, inSec);
+    h += hydResHTML(r, inSec) + hydCVHTML(r);
     h += `<details class="sec"><summary><strong>Table of the same results</strong> (for copying)</summary><div class="tw"><table class="t"><thead><tr><th>Line</th><th>DN / material</th><th>ID mm</th><th>Length m</th><th>Q ${fL()}</th><th>V m/s</th><th>hf m/km</th><th>f</th><th>P start kPa</th><th>P end kPa</th><th>Rating kPa</th>${r.tr ? '<th>P max kPa</th><th>P min kPa</th><th>Wave a m/s</th>' : ''}</tr></thead><tbody>`;
     st.pipes.filter(x => inSec(x.id)).forEach(x => { const q = tp[x.id], bad = (q && (q.pmax > q.rating * q.surge || q.pmin <= -95)) || x.pS > x.p.ratingKPa;
       h += `<tr class="${bad ? 'rowbad' : ''}" data-hsel="${esc(x.id)}"><td>${esc(x.id)}</td><td>DN${x.p.dn} ${esc(x.p.mat)} PN${x.p.pn}</td><td class="n">${(x.p.D * 1000).toFixed(0)}</td><td class="n">${x.p.L}</td><td class="n">${fr(x.Q, 1)}</td><td class="n">${Math.abs(x.V).toFixed(2)}</td><td class="n">${x.hfkm.toFixed(2)}</td><td class="n">${x.f.toFixed(4)}</td><td class="n">${hydFmt(x.pS)}</td><td class="n">${hydFmt(x.pT)}</td><td class="n">${hydFmt(x.p.ratingKPa)}</td>${q ? `<td class="n">${hydFmt(q.pmax)}</td><td class="n">${hydFmt(q.pmin)}</td><td class="n">${hydFmt(q.a)}</td>` : ''}</tr>`; });
@@ -450,19 +450,21 @@ function hydExport() {
 /* ================= Results diagram: flow, velocity and pressure on the P&ID, colour coded against the acceptable ranges ================= */
 const HRES = { vLo: 0.3, vAmb: 0.9, pAmb: 0.8, qAmb: 0.10, qRed: 0.25, pLo: 0 };
 const HRC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
-function hydResStat(x, q, l, vmax) {
-  const out = {}, V = Math.abs(x.V), Q = x.Q, rat = x.p.ratingKPa;
+function hydResStat(x, q, l, vmax, noDesign) {
+  const out = {}, V = Math.abs(x.V), Q = x.Q, rat = x.p.ratingKPa, why = [];
   // velocity
   out.v = V > vmax ? 'bad' : V > vmax * HRES.vAmb || (Math.abs(Q) > 1e-6 && V < HRES.vLo) ? 'amb' : Math.abs(Q) < 1e-6 ? 'none' : 'ok';
+  if (V > vmax) why.push([3, `V ${V.toFixed(2)} > ${vmax} m/s limit`]); else if (V > vmax * HRES.vAmb) why.push([2, `V ${V.toFixed(2)} near ${vmax} m/s limit`]); else if (Math.abs(Q) > 1e-6 && V < HRES.vLo) why.push([2, `V ${V.toFixed(2)} < ${HRES.vLo} m/s (low)`]);
   // pressure: steady (and the transient envelope when it has been run)
   const pHi = Math.max(x.pS, x.pT), pLo = Math.min(x.pS, x.pT); let st = 'ok';
-  if (has(rat) && pHi > rat) st = 'bad'; else if (pLo < HRES.pLo) st = 'bad'; else if (has(rat) && pHi > rat * HRES.pAmb) st = 'amb';
-  if (q) { if (has(q.rating) && q.pmax > q.rating * (q.surge || 1)) st = 'bad'; else if (q.pmin <= -95) st = 'bad'; else if (st === 'ok' && has(q.rating) && q.pmax > q.rating * (q.surge || 1) * HRES.pAmb) st = 'amb'; }
+  if (has(rat) && pHi > rat) { st = 'bad'; why.push([3, `P ${Math.round(pHi)} > rating ${Math.round(rat)} kPa`]); } else if (pLo < HRES.pLo) { st = 'bad'; why.push([3, `P ${Math.round(pLo)} kPa: negative`]); } else if (has(rat) && pHi > rat * HRES.pAmb) { st = 'amb'; why.push([2, `P ${Math.round(pHi)} > ${HRES.pAmb * 100}% of rating`]); }
+  if (q) { if (has(q.rating) && q.pmax > q.rating * (q.surge || 1)) { st = 'bad'; why.push([3, `surge ${Math.round(q.pmax)} kPa over allowance`]); } else if (q.pmin <= -95) { st = 'bad'; why.push([3, 'vacuum in the surge envelope']); } else if (st === 'ok' && has(q.rating) && q.pmax > q.rating * (q.surge || 1) * HRES.pAmb) st = 'amb'; }
   out.p = st;
-  // flow: against the design flow on the line (or the pump duty) when one is given
-  const dq = l ? num(lget(l, 'flow_ls')) : null; let fs = Math.abs(Q) < 1e-6 ? 'none' : Q < 0 ? 'amb' : 'ok';
-  if (has(dq) && dq > 0 && Math.abs(Q) >= 1e-6) { const dev = Math.abs(Math.abs(Q) - dq) / dq; fs = dev > HRES.qRed ? 'bad' : dev > HRES.qAmb ? 'amb' : 'ok'; }
-  out.q = fs; out.dq = dq;
+  // flow: against the design flow on the line, only in the design-case results (scenario views show part-load on purpose)
+  const dq = l && !noDesign ? num(lget(l, 'flow_ls')) : null; let fs = Math.abs(Q) < 1e-6 ? 'none' : Q < 0 ? 'amb' : 'ok';
+  if (Q < 0 && Math.abs(Q) > 1e-6) why.push([2, 'reverse flow']);
+  if (has(dq) && dq > 0 && Math.abs(Q) >= 1e-6) { const dev = Math.abs(Math.abs(Q) - dq) / dq; fs = dev > HRES.qRed ? 'bad' : dev > HRES.qAmb ? 'amb' : 'ok'; if (fs !== 'ok') why.push([fs === 'bad' ? 3 : 2, `Q ${Math.round(dev * 100)}% off design ${dq} L/s`]); }
+  out.q = fs; out.dq = dq; out.why = why.sort((a, b) => b[0] - a[0]).map(w => w[1]);
   const rank = { none: 0, ok: 1, amb: 2, bad: 3 }; out.w = [out.q, out.v, out.p].reduce((a, b) => rank[b] > rank[a] ? b : a, 'none');
   return out;
 }
@@ -500,6 +502,13 @@ function hydResInit() {
     placed.push([cx, cy, w, h]);
     lab.push(`<g data-id="${esc(id)}" class="hit" opacity="${faded ? .35 : 1}"><rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="#fff" fill-opacity=".94" stroke="${HRC[st.w]}" stroke-width="${st.w === 'bad' ? 2.4 : 1.2}"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - h / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${t[2] || t[1] === 'bad' ? 700 : 500}" fill="${HRC[t[1]]}">${esc(t[0])}</text>`).join('')}</g>`);
   });
+  try { const lineData = {}; r.steady.pipes.forEach(x => { lineData[x.id] = { Q: x.Q, V: x.V, pS: x.pS, pT: x.pT, rating: x.p.ratingKPa }; });
+    const nl = lgNodeLabels(id => lineData[id]);
+    Object.keys(nl).forEach(id => { const p = lay.pos[id], rows = nl[id]; if (!p) return; const w = Math.max(...rows.map(t => t[0].length)) * 5 + 8, hh = rows.length * 11 + 6; let cx = p[0], cy = p[1] + 24 + hh / 2, tries = 0;
+      const hit = (x, y) => placed.some(q => Math.abs(q[0] - x) < (q[2] + w) / 2 + 3 && Math.abs(q[1] - y) < (q[3] + hh) / 2 + 3);
+      const cand = [[0, 24 + hh / 2], [0, -24 - hh / 2], [w / 2 + 20, 0], [-w / 2 - 20, 0], [0, 30 + hh * 1.5], [0, -30 - hh * 1.5]]; for (const k of cand) { cx = p[0] + k[0]; cy = p[1] + k[1]; if (!hit(cx, cy)) break; }
+      placed.push([cx, cy, w, hh]);
+      lab.push(`<g data-id="${esc(id)}" class="hit"><line x1="${p[0]}" y1="${p[1]}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${rows.worst}" stroke-width=".8" stroke-dasharray="2 2"/><rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - hh / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${hh}" rx="3" fill="#f8fafc" fill-opacity=".96" stroke="${rows.worst}" stroke-width="1.2" stroke-dasharray="4 2"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - hh / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${i === 0 ? 700 : 500}" fill="${t[1]}">${esc(t[0])}</text>`).join('')}</g>`); }); } catch (e) { console.error(e); }
   host.innerHTML = svg.replace(/<\/svg>\s*$/, lab.join('') + '</svg>');
   host.classList.add('zm'); const sv = host.querySelector('svg'); if (!sv) return;
   const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1;
@@ -537,4 +546,16 @@ function isoRotBind(root, redraw) {
   if (sl) sl.oninput = () => { setYaw(+sl.value); redraw(); };
   if (rs) rs.onclick = () => { setYaw(45); redraw(); };
   if (sp) sp.onclick = () => { if (ISOSPIN.t) { clearInterval(ISOSPIN.t); ISOSPIN.t = 0; sp.classList.remove('pri'); return; } sp.classList.add('pri'); let n = 0; ISOSPIN.t = setInterval(() => { if (!document.body.contains(sp) || ++n > 90) { clearInterval(ISOSPIN.t); ISOSPIN.t = 0; sp.classList.remove('pri'); return; } setYaw(ISO.yaw + 4); redraw(); }, 70); };
+}
+
+
+/* Control valves: upstream and downstream pressure, head and flow at every control valve (steady state) */
+function hydCVHTML(r) {
+  const P = {}; r.steady.pipes.forEach(x => { P[x.id] = x; }); const cvs = S.elements.filter(e => e.type === 'control_valve'); if (!cvs.length) return '';
+  const rows = cvs.map(e => { const u = ins(e.id)[0], d = outs(e.id)[0], pu = u && P[u.id], pd = d && P[d.id]; if (!pu && !pd) return '';
+    const pIn = pu ? pu.pT : null, pOut = pd ? pd.pS : null, q = pu ? Math.abs(pu.Q) : pd ? Math.abs(pd.Q) : 0, set = num(e.cv_set), k = v => v === null ? '–' : hydFmt(v), m = v => v === null ? '–' : (v / 9.81).toFixed(1), closed = e.state === 'closed';
+    const fn = e.cv_function === 'pressure_sustaining' ? 'PSV (sustains upstream)' : e.cv_function === 'pressure_reducing' ? 'PRV (reduces downstream)' : e.cv_function || 'control valve';
+    let note = closed ? 'closed' : q < .05 ? 'no flow' : set !== null && pIn !== null && e.cv_function === 'pressure_sustaining' ? (pIn / 9.81 >= set ? 'open: holding ' + set + ' m upstream' : 'upstream ' + m(pIn) + ' m is below the ' + set + ' m set point: it would throttle / close') : 'open';
+    return `<tr><td><b>${esc(e.id)}</b></td><td>${esc(fn)}</td><td class="n">${fr(q, 1)}</td><td class="n">${k(pIn)}</td><td class="n">${m(pIn)}</td><td class="n">${k(pOut)}</td><td class="n">${m(pOut)}</td><td class="n">${pIn !== null && pOut !== null ? hydFmt(pIn - pOut) : '–'}</td><td class="n">${set !== null ? set : '–'}</td><td>${esc(note)}</td></tr>`; }).join('');
+  return `<div class="sec"><h3>Control valves: upstream, downstream and flow</h3><div class="tw"><table class="t"><thead><tr><th>Valve</th><th>Function</th><th>Flow ${fL()}</th><th>Upstream kPa</th><th>Upstream m</th><th>Downstream kPa</th><th>Downstream m</th><th>Drop kPa</th><th>Set (m)</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }

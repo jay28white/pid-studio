@@ -320,3 +320,11 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - Water balance: new "Animation" panel (2D isometric) that follows the time cursor and Play. Pumps show RUN / OFF, valves on the active route show OPEN (green), the tank inlet control valve shows THROTTLING n% then CLOSED as the tank passes its high alarm, the by-pass route opens when the primary tank reaches its stop / divert level, and each tank's water level, volume (m3) and % fill is drawn live. Line labels show flow, velocity and pressure for the active route.
 - Rotate slider, Spin 360 and Reset view on the Diagram logic 2D drawing and the water-balance animation (wheel zoom and drag pan as before).
 - Diagram logic: new "Manual: switch pumps and valves" mode. Click a pump button (or the pump / any isolation, control or scour valve on the drawing) to switch it ON / OFF or OPEN / CLOSED, then press Run simulation for the flows, velocities, pressures and heads. States live in this view only and do not change the P&ID.
+
+## Build 11e
+- Every flow/velocity/pressure label now says why it is amber or red (a "reason" row). Scenario views no longer compare part-load flows with the line's design flow.
+- T-pieces, bends and control valves are nodes with readouts (pressure kPa and head, flows, velocities, up/down-stream and drop for control valves) on Diagram logic, manual mode, the Water balance animation and the Hydraulics results diagram.
+- Hydraulics: new "Control valves: upstream, downstream and flow" table.
+- Water balance: 3D model of the plant (tanks and turkey's nests fill, pipes show flow only on active lines) and a live used/spare capacity panel with net inflow and time to the high-alarm level.
+- New rule PARALLEL-LINES flags two lines joining the same pair of items (flow splits, so each shows a lower velocity).
+- The watermark is hidden on screen; it is still in SVG downloads and print.

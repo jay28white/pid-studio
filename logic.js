@@ -129,7 +129,7 @@ function lgSolve(R, pw) {
       else if ((e.type === 'isolation_valve' || e.type === 'control_valve') && e.state === 'closed' && P.els[e.id] === '#16a34a') { st0[e.id] = e.state; delete e.state; } });   // a normally-closed valve that this pathway uses is opened for the solve
     const r = hydRun('steady'), st = r.steady, pq = st.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => ({ id: e.id, Q: Math.max(0, e.Q) })), tp = st.pipes.filter(q => Math.abs(q.Q) > 1e-4);
     const net = r.net; let pmax = 0, util = 0, pmin = 1e9, vmax = 0; tp.forEach(q => { const pp = net.pipes.find(x => x.id === q.id); const pm = Math.max(q.pS, q.pT); pmax = Math.max(pmax, pm); pmin = Math.min(pmin, q.pS, q.pT); if (pp && pp.ratingKPa) util = Math.max(util, pm / pp.ratingKPa); vmax = Math.max(vmax, Math.abs(q.V)); });
-    const lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = 'none'; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
+    const lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = 'none'; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax, true); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
     const els = {}; st.elems.forEach(x => { els[x.id] = x.Q; });
     out = { Q: pq.reduce((a, x) => a + x.Q, 0), pumps: pq, pmax, pmin: pmin === 1e9 ? 0 : pmin, util, vmax, lines, els };
   } catch (e) { out = { err: e.message }; }
@@ -182,6 +182,28 @@ function lgStepText(R, st) {
   return o.map(x => `<div style="margin:3px 0">${x}</div>`).join('');
 }
 
+
+/* one label for a line: flow, velocity, pressure, head, and the reason when something is outside the acceptable range */
+function lgRows(id, x, ratio) {
+  ratio = ratio === undefined ? 1 : ratio; const Q = x.Q * ratio, V = x.V * ratio, RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
+  const st = hydResStat({ Q, V, pS: x.pS, pT: x.pT, p: { ratingKPa: x.rating } }, null, null, REF.criteria.vMax, true);
+  const rows = [[`${id}  ${fr(Math.abs(Q), 1)} ${fL()}`, RC[st.q]], [`${Math.abs(V).toFixed(2)} m/s`, RC[st.v]], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p]], [`head ${(x.pS / 9.81).toFixed(1)} → ${(x.pT / 9.81).toFixed(1)} m`, RC[st.p]]];
+  if (st.why.length) rows.push(['⚠ ' + st.why[0], st.w === 'bad' ? RC.bad : RC.amb]);
+  rows.worst = RC[st.w]; return rows;
+}
+
+/* node read-outs: every T-piece, bend and control valve shows the pressure, head, flows and velocities that meet there */
+function lgNodeLabels(lineOf) {
+  const out = {}, RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#475569' }, pk = v => v === null || v === undefined ? '–' : hydFmt(v), hd = v => v === null || v === undefined ? '–' : (v / 9.81).toFixed(1);
+  S.elements.forEach(e => { if (!['tee', 'bend', 'control_valve'].includes(e.type)) return;
+    const pick = ls => ls.map(l => [l, lineOf(l.id)]).filter(x => x[1] && Math.abs(x[1].Q) >= 0.05), li = pick(ins(e.id)), lo = pick(outs(e.id)); if (!li.length && !lo.length) return;
+    const pIn = li.length ? li[0][1].pT : null, pOut = lo.length ? lo[0][1].pS : null, p = pIn !== null ? pIn : pOut, rat = (li[0] || lo[0])[1].rating, qs = a => a.map(x => fr(Math.abs(x[1].Q), 1)).join(' + ') || '0', vs = a => a.map(x => Math.abs(x[1].V).toFixed(2)).join(' / ') || '0';
+    const pc = p !== null && (p < 0 || (has(rat) && p > rat)) ? RC.bad : p !== null && has(rat) && p > rat * HRES.pAmb ? RC.amb : RC.ok; let rows;
+    if (e.type === 'control_valve') { const q = li.length ? li[0][1].Q : lo[0][1].Q; rows = [[`${e.id} ${e.cv_function === 'pressure_sustaining' ? '(PSV)' : '(control valve)'}`, '#0f172a'], [`up ${pk(pIn)} kPa · ${hd(pIn)} m`, pc], [`down ${pk(pOut)} kPa · ${hd(pOut)} m`, pc], [`ΔP ${pIn !== null && pOut !== null ? hydFmt(pIn - pOut) : '–'} kPa · ${fr(Math.abs(q), 1)} ${fL()}`, '#0f172a']]; }
+    else rows = [[`${e.id} ${e.type === 'tee' ? '(T-piece)' : '(bend)'} node`, '#0f172a'], [`P ${pk(p)} kPa · head ${hd(p)} m`, pc], [`in ${qs(li)} → out ${qs(lo)} ${fL()}`, '#0f172a'], [`V in ${vs(li)} · out ${vs(lo)} m/s`, '#0f172a']];
+    rows.worst = pc; out[e.id] = rows; });
+  return out;
+}
 /* ---------- Manual mode: switch any pump on or off and open or close any valve on the 2D view, then run ---------- */
 const LGM = { off: null, closed: {}, res: null, Z: { z: 0 } };
 const lgManValves = () => S.elements.filter(e => ['isolation_valve', 'control_valve', 'scour_valve'].includes(e.type));
@@ -191,7 +213,7 @@ function lgManRun() {
   try {
     S.elements.filter(e => e.type === 'pump').forEach(e => { HYD.p.off[e.id] = !!LGM.off[e.id]; });
     lgManValves().forEach(v => { st0[v.id] = v.state; if (LGM.closed[v.id]) v.state = 'closed'; else delete v.state; });
-    const r = hydRun('steady'), st = r.steady, lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = {}; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
+    const r = hydRun('steady'), st = r.steady, lines = {}; st.pipes.forEach(q => { const ln = S.lines.find(z => z.id === q.id); let s2 = {}; try { s2 = hydResStat(q, null, ln, REF.criteria.vMax, true); } catch (e2) { } lines[q.id] = { Q: q.Q, V: q.V, pS: q.pS, pT: q.pT, rating: q.p.ratingKPa, st: s2 }; });
     const pumps = st.elems.filter(e => e.el.type === 'pump' && e.el.run).map(e => ({ id: e.id, Q: Math.max(0, e.Q) }));
     out = { lines, pumps, Q: pumps.reduce((a, x) => a + x.Q, 0), findings: r.findings.filter(f => f.sev === 'ERROR').length };
   } catch (e) { out = { err: e.message }; }
@@ -216,10 +238,10 @@ function lgManDraw(host) {
   lgManValves().forEach(v => { paint.els[v.id] = LGM.closed[v.id] ? RED : GRN; paint.badge[v.id] = LGM.closed[v.id] ? 'CLOSED' : 'OPEN'; });
   if (r && !r.err && !r.stale) {
     Object.keys(r.lines).forEach(id => { const x = r.lines[id]; if (Math.abs(x.Q) < 0.05) return; paint.lines[id] = GRN; const st = x.st || {};
-      plabels[id] = Object.assign([[`${id}  ${fr(Math.abs(x.Q), 1)} ${fL()}`, RC[st.q || 'ok']], [`${Math.abs(x.V).toFixed(2)} m/s`, RC[st.v || 'ok']], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p || 'ok']], [`head ${(x.pS / 9.81).toFixed(1)} → ${(x.pT / 9.81).toFixed(1)} m`, RC[st.p || 'ok']]], { worst: RC[st.w || 'ok'] }); });
+      plabels[id] = lgRows(id, x); });
     S.elements.filter(e => e.type === 'check_valve').forEach(e => { const u = ins(e.id)[0], q = u && r.lines[u.id] ? Math.abs(r.lines[u.id].Q) : 0; paint.els[e.id] = q > .05 ? GRN : RED; paint.badge[e.id] = q > .05 ? 'OPEN' : 'CLOSED'; });
   }
-  const o = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels }); host.innerHTML = o.svg; return o;
+  const o = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels, elabels: r && !r.err && !r.stale ? lgNodeLabels(id => r.lines[id]) : null }); host.innerHTML = o.svg; return o;
 }
 function lgManInit(R, host) {
   lgManInitState(); const o = lgManDraw(host);
@@ -255,13 +277,12 @@ function lgPidInit(R) {
   if (LGP.mode === 'man') lgManInit(R, host); else {
   let rw = 1000, rh = 600;
   try { const paint = lgPaint(R, pw), plabels = {}, so = lgSolve(R, pw), RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' };
-    if (so && so.lines) Object.keys(so.lines).forEach(id => { const x = so.lines[id]; if (Math.abs(x.Q) < 0.05) return; const st = x.st || {}, hd = k => (k / 9.81).toFixed(1);
-      const rows = [[`${id}  ${fr(Math.abs(x.Q), 1)} ${fL()}`, RC[st.q || 'ok']], [`${Math.abs(x.V).toFixed(2)} m/s`, RC[st.v || 'ok']], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p || 'ok']], [`head ${hd(x.pS)} → ${hd(x.pT)} m`, RC[st.p || 'ok']]]; rows.worst = RC[st.w || 'ok']; plabels[id] = rows; });
+    if (so && so.lines) Object.keys(so.lines).forEach(id => { const x = so.lines[id]; if (Math.abs(x.Q) < 0.05) return; plabels[id] = lgRows(id, x); });
     if (so && so.lines) { const GRN = '#16a34a', RED = '#f28b82';
       S.elements.forEach(e => { const q = lgQe(so, e.id);
         if (e.type === 'check_valve') { const op = q > .05; paint.els[e.id] = op ? GRN : RED; paint.badge[e.id] = op ? 'OPEN' : 'CLOSED'; }
         else if (e.type === 'control_valve' && e.cv_function === 'pressure_sustaining' && paint.els[e.id] === GRN) { const up = ins(e.id)[0], u = up && so.lines[up.id], set = num(e.cv_set); paint.badge[e.id] = `OPEN${u ? ' ' + lgHd(u.pT).toFixed(1) + ' m' : ''}${set !== null ? ' (set ' + set + ' m)' : ''}`; } }); }
-    const r = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels }); host.innerHTML = r.svg; rw = r.w; rh = r.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
+    const r = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint, plabels, elabels: so && so.lines ? lgNodeLabels(id => so.lines[id]) : null }); host.innerHTML = r.svg; rw = r.w; rh = r.h; } catch (e) { console.error(e); host.innerHTML = '<div class="hint">Could not draw the P&ID.</div>'; }
   host.classList.add('zm'); const sv = host.querySelector('svg'); if (sv) {
     const fit = () => Math.min(host.clientWidth / rw, host.clientHeight / rh) || 1, apply = (z, cx, cy) => { const old = LGP.z || fit(), ax = (host.scrollLeft + cx) / old, ay = (host.scrollTop + cy) / old; LGP.z = Math.max(.05, Math.min(6, z)); sv.setAttribute('width', rw * LGP.z); sv.setAttribute('height', rh * LGP.z); sv.style.maxWidth = 'none'; host.scrollLeft = ax * LGP.z - cx; host.scrollTop = ay * LGP.z - cy; };
     if (!LGP.z) { LGP.z = 0; } sv.removeAttribute('style'); sv.style.maxWidth = 'none';

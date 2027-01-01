@@ -18,7 +18,7 @@ function stampMain() { return (S.project.stamp || '').trim() || 'DRAFT MODEL'; }
 function stampSub() { const v = S.project.stamp_sub; return v === undefined ? 'NOT FINAL - NOT FOR CONSTRUCTION OR PROCUREMENT' : String(v).trim(); }
 function watermark(cx, cy, W, H) {
   const fs = Math.max(60, Math.min(W, H) / Math.max(5.2, stampMain().length * 0.62)), sub = fs * 0.2;
-  return `<g transform="translate(${cx},${cy}) rotate(-28)" pointer-events="none" font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#c62828" fill-opacity=".11">
+  return `<g class="wmk" transform="translate(${cx},${cy}) rotate(-28)" pointer-events="none" font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#c62828" fill-opacity=".11">
     <text y="${fs * 0.3}" font-size="${fs}" font-weight="bold">${esc(stampMain())}</text>${stampSub() ? `<text y="${fs * 0.3 + sub * 1.6}" font-size="${sub}" font-weight="bold">${esc(stampSub())}</text>` : ''}</g>`;
 }
 
@@ -458,7 +458,7 @@ function pump3(P, d, sub) {
 }
 
 function renderIso(opts = {}) {
-  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch', flow = false } = opts, paint = opts.paint || null, plabels = opts.plabels || null, plabs = [];
+  const { scaleMode = 'schematic', findings = [], selected = null, mode = 'sketch', flow = false } = opts, paint = opts.paint || null, plabels = opts.plabels || null, plabs = [], elabels = opts.elabels || null;
   ISO_SPIN = [];
   const mlen = l => num(lget(l, 'length_m')) ?? 5;
   let lenFn, gridNote;
@@ -579,8 +579,8 @@ function renderIso(opts = {}) {
     if (sev[id]) s.push(`<circle cx="${p[0] - 18}" cy="${p[1] - 22}" r="6" fill="${SEV_COL[sev[id]]}"/>`);
     s.push('</g>');
   });
+  const placed = [];
   if (plabs.length) {
-    const placed = [];
     plabs.forEach(({ id, m, a, b, w }) => {
       const rows = plabels[id], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1; let nx = -dy / len, ny = dx / len; if (ny > 0 || (Math.abs(ny) < .01 && nx < 0)) { nx = -nx; ny = -ny; }
       const bw = Math.max(...rows.map(t => t[0].length)) * 5 + 8, bh = rows.length * 11 + 6, base = Math.abs(nx) * bw / 2 + Math.abs(ny) * bh / 2 + w / 2 + 8;
@@ -591,6 +591,13 @@ function renderIso(opts = {}) {
       s.push(`<g data-id="${esc(id)}" class="hit"><rect x="${(cx - bw / 2).toFixed(1)}" y="${(cy - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="3" fill="#fff" fill-opacity=".95" stroke="${wc}" stroke-width="${wc === '#dc2626' ? 2.4 : 1.2}"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - bh / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${i === 0 || t[1] === '#dc2626' ? 700 : 500}" fill="${t[1]}">${esc(t[0])}</text>`).join('')}</g>`);
     });
   }
+  if (elabels) Object.keys(elabels).forEach(id => {
+    const p = pos[id], rows = elabels[id]; if (!p || !rows) return; const bw = Math.max(...rows.map(t => t[0].length)) * 5 + 8, bh = rows.length * 11 + 6;
+    const cand = [[0, 36 + bh / 2], [0, -36 - bh / 2], [bw / 2 + 26, 0], [-bw / 2 - 26, 0], [0, 40 + bh * 1.5], [0, -40 - bh * 1.5], [bw / 2 + 26, 50], [-bw / 2 - 26, -50]]; let c = cand[0];
+    for (const k of cand) { const x = p[0] + k[0], y = p[1] + k[1]; if (!placed.some(q => Math.abs(q[0] - x) < (q[2] + bw) / 2 + 3 && Math.abs(q[1] - y) < (q[3] + bh) / 2 + 3)) { c = k; break; } }
+    const cx = p[0] + c[0], cy = p[1] + c[1]; placed.push([cx, cy, bw, bh]); const wc = rows.worst || '#475569';
+    s.push(`<g data-id="${esc(id)}" class="hit"><line x1="${p[0]}" y1="${p[1]}" x2="${cx}" y2="${cy}" stroke="${wc}" stroke-width=".8" stroke-dasharray="2 2"/><rect x="${(cx - bw / 2).toFixed(1)}" y="${(cy - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="3" fill="#f8fafc" fill-opacity=".96" stroke="${wc}" stroke-width="1.2" stroke-dasharray="4 2"/>${rows.map((t, i) => `<text x="${cx.toFixed(1)}" y="${(cy - bh / 2 + 10 + i * 11).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="${i === 0 ? 700 : 500}" fill="${t[1]}">${esc(t[0])}</text>`).join('')}</g>`);
+  });
   // axes + notes
   const ox = minx + 70, oy = maxy - 60;
   [['E', proj([1, 0, 0])], ['N', proj([0, -1, 0])], ['Up', proj([0, 0, 1])]].forEach(([n, v]) => {

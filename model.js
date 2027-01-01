@@ -117,6 +117,9 @@ function F(sev, rule, target, msg, ids) {
 function runRules() {
   const out = [];
   const crit = REF.criteria;
+  // ---- two lines joining the same pair of items in the same direction: the flow splits between them (a duplicate?)
+  { const seenPair = {}; S.lines.forEach(l => { const k = l.from + '>' + l.to; (seenPair[k] = seenPair[k] || []).push(l.id); });
+    Object.keys(seenPair).forEach(k => { const ids = seenPair[k]; if (ids.length > 1) { const [a, b] = k.split('>'); out.push(F('WARN', 'PARALLEL-LINES', ids, `${ids.join(' and ')} both join ${a} to ${b}: the flow splits between them, so each shows a lower flow and velocity. If one is a duplicate, delete it; if they are genuinely parallel pipes, ignore this.`)); } }); }
   // ---- structure
   S.elements.forEach(e => {
     const i = ins(e.id), o = outs(e.id), n = i.length + o.length, t = e.type;

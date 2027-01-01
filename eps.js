@@ -112,6 +112,7 @@ function epsOutHTML(r) {
   if (r.err) return `<div class="banner err">${esc(r.err)}</div>`;
   const tanks = Object.keys(r.lev), s = tanks.map(id => { const x = r['s_' + id], t = r.cfg.tanks[id]; return `<tr><td><b>${esc(id)}</b></td><td class="n">${x.init.toFixed(0)}%</td><td class="n">${x.end.toFixed(0)}%</td><td class="n">${x.min.toFixed(0)}% / ${x.max.toFixed(0)}%</td><td class="n">${epsHrs(x.toStop)}</td><td class="n">${epsHrs(x.toAlarm)}</td><td class="n">${epsHrs(x.toClosed)}</td><td class="n">${x.toCall === null ? 'not reached' : epsHrs(x.toCall)}</td></tr>`; }).join('');
   return `<div class="sec"><h3>Animation: pumps, valves and tank filling <span class="hint">follows the time cursor; press Play</span></h3>${epsDiagHTML()}</div>
+  <div class="sec"><h3>3D model: water flowing into the tanks <span class="hint">drag to turn 360&deg;; follows the time cursor and Play</span></h3><div id="eps3Host" style="height:520px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;overflow:hidden"></div><div id="epsCap" style="margin-top:8px"></div></div>
   <div class="sec"><h3>Levels and pumps</h3>${epsChartHTML(r)}<div class="muted small">Black line = time cursor. Dashed lines on the chart are the rules of the tank selected in the table above.</div><div id="epsTbl"></div></div>
   <div class="sec"><h3>Summary over ${r.cfg.hours} hours</h3><div class="tw"><table class="t"><thead><tr><th>Tank</th><th>Start</th><th>End</th><th>Lowest / highest</th><th>Time to stop / divert level</th><th>Time to high alarm</th><th>Time to inlet closed</th><th>Time to call level</th></tr></thead><tbody>${s}</tbody></table></div>
   <h3 style="margin-top:12px">Event log</h3><div class="tw" style="max-height:260px;overflow:auto"><table class="t"><thead><tr><th>Time</th><th>Event</th></tr></thead><tbody>${r.ev.map(e => `<tr><td class="n">${(e.t / 3600).toFixed(2)} h</td><td>${esc(e.txt)}</td></tr>`).join('') || '<tr><td colspan="2">No events.</td></tr>'}</tbody></table></div></div>`;
@@ -137,18 +138,18 @@ function epsDiagBind() {
   const pane = document.getElementById('epsPane'); EPZ.sig = '';
   pane.querySelectorAll('[data-epsz]').forEach(b => b.onclick = () => { const a = b.dataset.epsz, h = document.getElementById('epsDiag'); if (a === 'fit') { EPZ.Z.z = 0; EPZ.sig = ''; epsCursor(EPS.k || 0); } else if (EPZ.Z.apply && h) EPZ.Z.apply(EPZ.Z.z * (a === 'in' ? 1.3 : 1 / 1.3), h.clientWidth / 2, h.clientHeight / 2); });
   const p2 = pane.querySelector('[data-epsa="play2"]'); if (p2) p2.onclick = () => { const pb = pane.querySelector('button[data-epsa="play"]'); if (pb) epsPlay(pb); };
+  try { if (EPS.api3d) { EPS.api3d.dispose(); EPS.api3d = null; } const h3 = document.getElementById('eps3Host'); if (h3) { if (typeof v3Supported === 'function' && v3Supported() && typeof p3Make === 'function') EPS.api3d = p3Make(h3, 0, 'eps3d', { n: Math.max(1, S.elements.filter(x => x.type === 'pump').length), h: 520, white: true }); else h3.innerHTML = '<div class="hint" style="padding:20px">3D needs WebGL, which this browser does not offer here.</div>'; } } catch (err) { console.error(err); }
   isoRotBind(pane, () => { const h = document.getElementById('epsDiag'), sl = h.scrollLeft, st = h.scrollTop; EPZ.sig = ''; epsDiagDraw(epsFrame(EPS.k || 0)); h.scrollLeft = sl; h.scrollTop = st; });
 }
 const epsTap = (cfg, id, lev) => { const t = cfg.tanks[id]; return t.closed > t.alarm ? Math.max(0, Math.min(1, 1 - (lev - t.alarm) / (t.closed - t.alarm))) : (lev >= t.alarm ? 0 : 1); };
 function epsDiagState(f) {
-  const r = EPS.res, plan = r.plan, R = plan.R, cfg = r.cfg, P = { lines: {}, els: {}, badge: {} }, plabels = {}, RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' }, notes = [];
+  const r = EPS.res, plan = r.plan, R = plan.R, cfg = r.cfg, P = { lines: {}, els: {}, badge: {} }, plabels = {}, lineData = {}, RC = { ok: '#16a34a', amb: '#d97706', bad: '#dc2626', none: '#6b7280' }, notes = [];
   const merge = (pp) => { ['lines', 'els', 'badge'].forEach(k => Object.keys(pp[k]).forEach(id => { if (k === 'badge') { if (!P.badge[id] || pp.els[id] === EPS_GRN) P.badge[id] = pp.badge[id]; } else if (!P[k][id] || pp[k][id] === EPS_GRN) P[k][id] = pp[k][id]; })); };
   const taps = {}; Object.keys(f.lv).forEach(id => { taps[id] = epsTap(cfg, id, f.lv[id]); });
   let any = false;
   plan.groups.forEach(g => { const s = f.on[g.key]; if (!s || !(s[1] > .05)) return; const ids = g.bore ? cfg.bores : g.pumpList.map(p => p.id), q = epsQ(plan, g, s[0], ids); if (!q.p || !q.o || q.o.err) return; any = true;
     merge(lgPaint(R, q.p)); const full = r.flowTab[g.key + '>' + s[0]] || 1, ratio = Math.max(0, Math.min(1, s[1] / full));
-    Object.keys(q.o.lines).forEach(id => { const x = q.o.lines[id]; if (Math.abs(x.Q) * ratio < .05) return; const st = x.st || {}, Qv = Math.abs(x.Q) * ratio, Vv = Math.abs(x.V) * ratio;
-      plabels[id] = Object.assign([[`${id}  ${fr(Qv, 1)} ${fL()}`, RC[st.q || 'ok']], [`${Vv.toFixed(2)} m/s`, RC[st.v || 'ok']], [`${hydFmt(x.pS)} → ${hydFmt(x.pT)} kPa`, RC[st.p || 'ok']]], { worst: RC[st.w || 'ok'] }); });
+    Object.keys(q.o.lines).forEach(id => { const x = q.o.lines[id]; if (Math.abs(x.Q) * ratio < .05) return; plabels[id] = lgRows(id, x, ratio); lineData[id] = { Q: x.Q * ratio, V: x.V * ratio, pS: x.pS, pT: x.pT, rating: x.rating }; });
     q.p.els.forEach(e => { if (e.type === 'check_valve') { P.els[e.id] = EPS_GRN; P.badge[e.id] = 'OPEN'; } });
     const dst = s[0], tp = taps[dst], cvs = q.p.els.filter(e => e.type === 'control_valve'), inl = cvs.length ? cvs[cvs.length - 1] : null;
     if (inl && tp < 0.999) { P.els[inl.id] = tp <= .001 ? EPS_RED : EPS_AMB; P.badge[inl.id] = tp <= .001 ? 'CLOSED' : `THROTTLING ${Math.round(tp * 100)}%`; notes.push(`${inl.id} (inlet to ${dst}) is closing: ${Math.round(tp * 100)}% open as ${dst} passes its high alarm`); }
@@ -157,13 +158,13 @@ function epsDiagState(f) {
   S.elements.filter(e => e.type === 'check_valve').forEach(e => { if (!P.els[e.id]) { P.els[e.id] = EPS_RED; P.badge[e.id] = 'CLOSED'; } });
   S.elements.filter(e => ['isolation_valve', 'control_valve'].includes(e.type)).forEach(e => { if (!P.els[e.id]) { P.els[e.id] = EPS_RED; P.badge[e.id] = 'CLOSED'; } });
   if (!any) notes.push('All pumps stopped (tanks are at their stop levels or the source is at minimum).');
-  const sig = JSON.stringify([ISO.yaw, view.isoScale, Object.keys(P.els).sort().map(k => P.els[k] + P.badge[k]), Object.keys(plabels).sort().map(k => k + plabels[k][0][0])]);
-  return { P, plabels, sig, notes };
+  const sig = JSON.stringify([ISO.yaw, view.isoScale, Object.keys(P.els).sort().map(k => P.els[k] + P.badge[k]), Object.keys(plabels).sort().map(k => k + plabels[k][0][0]), Object.keys(lineData).sort().map(k => Math.round(lineData[k].Q * 10))]);
+  return { P, plabels, sig, notes, elabels: lgNodeLabels(id => lineData[id]) };
 }
 function epsDiagDraw(f) {
   const host = document.getElementById('epsDiag'); if (!host || !f || !EPS.res || EPS.res.err) return;
   const st = epsDiagState(f), cfg = EPS.res.cfg;
-  if (st.sig !== EPZ.sig || !host.querySelector('svg')) { const sl = host.scrollLeft, sp = host.scrollTop, o = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint: st.P, plabels: st.plabels }); host.innerHTML = o.svg; EPZ.o = o; EPZ.sig = st.sig; zoomHost(host, EPZ.Z, o.w, o.h, null); host.scrollLeft = sl; host.scrollTop = sp; }
+  if (st.sig !== EPZ.sig || !host.querySelector('svg')) { const sl = host.scrollLeft, sp = host.scrollTop, o = renderIso({ scaleMode: view.isoScale, mode: view.layoutMode, findings: [], selected: null, paint: st.P, plabels: st.plabels, elabels: st.elabels }); host.innerHTML = o.svg; EPZ.o = o; EPZ.sig = st.sig; zoomHost(host, EPZ.Z, o.w, o.h, null); host.scrollLeft = sl; host.scrollTop = sp; }
   // tanks: water level and volume
   host.querySelectorAll('.tw-body').forEach((el, i) => { const id = el.dataset.tk, e = E(id), pct = f.lv[id]; if (pct === undefined || !e) return; const fr_ = Math.max(0, Math.min(1, pct / 100)), g = tankGeom(e, 'dst'), cap = cfg.tanks[id].cap, w = (el.dataset.nest === '1' ? tankWaterN : tankWaterD)(+el.dataset.cx, +el.dataset.cy, fr_);
     el.setAttribute('d', w.body); const top = host.querySelectorAll('.tw-top')[i]; if (top) { top.setAttribute('cy', w.top); top.setAttribute('rx', w.rx); top.setAttribute('ry', w.ry); }
@@ -171,5 +172,19 @@ function epsDiagDraw(f) {
     let lb = host.querySelector(`.tw-lbl[data-tk="${id}"]`) || host.querySelector(`.tw-lbl2[data-tk="${id}"]`);
     if (!lb) { lb = document.createElementNS('http://www.w3.org/2000/svg', 'text'); lb.setAttribute('class', 'tw-lbl2'); lb.dataset.tk = id; lb.dataset.yb = (+el.dataset.cy + 34); lb.setAttribute('x', +el.dataset.cx + 62); lb.setAttribute('font-size', '9'); lb.setAttribute('font-weight', '700'); lb.setAttribute('fill', '#0b5fd6'); lb.setAttribute('stroke', '#fff'); lb.setAttribute('stroke-width', '3'); lb.setAttribute('paint-order', 'stroke'); el.parentNode.appendChild(lb); }
     if (lb) { lb.setAttribute('y', +lb.dataset.yb - 68 * fr_ - 6); lb.textContent = `${id}  ${(fr_ * g.H).toFixed(2)} m · ${(fr_ * cap).toFixed(0)} m³ · ${pct.toFixed(0)}%`; } });
+  try { if (EPS.api3d) EPS.api3d.playState(Object.assign({}, f, { active: new Set(Object.keys(st.plabels)) })); } catch (err) { console.error(err); }
+  epsCapDraw(f);
   const nar = document.getElementById('epsNarr'); if (nar) nar.innerHTML = `<div style="font-weight:700">t = ${(f.t / 3600).toFixed(2)} h &nbsp; ${Object.keys(f.lv).map(id => `${esc(id)} ${f.lv[id].toFixed(0)}%`).join(' &nbsp; ')}</div>` + st.notes.map(x => `<div>${x}</div>`).join('');
+}
+
+
+/* Capacity used and spare capacity of every tank, live with the time cursor */
+function epsCapDraw(f) {
+  const host = document.getElementById('epsCap'), r = EPS.res; if (!host || !r || r.err) return; const k = f.k, t = r.t;
+  const rows = Object.keys(r.lev).map(id => { const c = r.cfg.tanks[id], cap = c.cap, pct = r.lev[id][k], used = cap * pct / 100, spare = cap - used, e = E(id), g = tankGeom(e, 'dst');
+    const k0 = Math.max(0, k - 3), dt = t[k] - t[k0], rate = dt > 0 ? (r.lev[id][k] - r.lev[id][k0]) / 100 * cap / dt : 0;   // m3/s
+    const tgt = c.alarm > 0 ? c.alarm : 100, left = cap * (tgt - pct) / 100, eta = rate > 1e-6 && left > 0 ? left / rate : null;
+    const col = pct >= c.alarm && c.alarm > 0 ? '#dc2626' : pct >= c.stop ? '#d97706' : '#2563eb';
+    return `<tr><td><b>${esc(id)}</b></td><td class="n">${(pct / 100 * g.H).toFixed(2)} m</td><td class="n">${used.toFixed(0)} m&sup3;</td><td class="n">${spare.toFixed(0)} m&sup3;</td><td class="n">${cap.toFixed(0)} m&sup3;</td><td style="min-width:160px"><div style="height:12px;background:#e2e8f0;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${col}"></div></div><div class="muted small">${pct.toFixed(0)}% used &middot; ${(100 - pct).toFixed(0)}% spare</div></td><td class="n">${rate > 1e-6 ? '+' : ''}${(rate * 3600).toFixed(0)} m&sup3;/h</td><td>${eta !== null ? 'full to ' + tgt + '% in ' + (eta / 3600).toFixed(1) + ' h' : rate < -1e-6 ? 'draining' : 'steady'}</td></tr>`; }).join('');
+  host.innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Tank</th><th>Level</th><th>Used</th><th>Spare</th><th>Capacity</th><th>Fill</th><th>Net inflow</th><th>Outlook</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }

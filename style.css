@@ -296,3 +296,5 @@ tr.vsel td{box-shadow:inset 0 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:fi
 
 .lgflow{stroke-dasharray:12 9;animation:lgdash .9s linear infinite}@keyframes lgdash{to{stroke-dashoffset:-42}}
 .lgpid.zm svg{width:auto;height:auto;min-width:0;max-width:none}
+
+svg .wmk{display:none}@media print{svg .wmk{display:inline}}
