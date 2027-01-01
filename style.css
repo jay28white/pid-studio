@@ -298,3 +298,4 @@ tr.vsel td{box-shadow:inset 0 2px 0 #2f80ed,inset 0 -2px 0 #2f80ed}tr.vsel td:fi
 .lgpid.zm svg{width:auto;height:auto;min-width:0;max-width:none}
 
 svg .wmk{display:none}@media print{svg .wmk{display:inline}}
+a.idlink{color:#2563eb;text-decoration:underline dotted;cursor:pointer;font-weight:600}a.idlink:hover{background:#dbeafe;text-decoration:underline}

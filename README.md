@@ -336,3 +336,9 @@ Supplier data: the tool cannot read a supplier website or PDF. Use *Download cat
 - New rule BACKFLOW-IV and a one-click "Insert IV between TE-xxx and NRV-xxx" on the Water balance tab, for a check valve fed straight from a tee.
 - Rule PARALLEL-LINES now also catches two lines joining the same two items when one is drawn the other way (shown as reverse flow, each carrying half the flow).
 - Fix: the turkey's nest water is now drawn in the 2D animation (it was missing, so nests looked empty).
+
+## Build 11g (2027-01-01b)
+- System information: new "System design progress" chart. Nine stages (P&ID, System information, Isometric, Diagram logic, Pump selection, NPSH, Valve sizing, Hydraulics, Mitigation) each scored from the model itself, with the top issues linked to the item, a "Run all checks" button and a written review of the stage order and labels.
+- New System Review tab (after Mitigation): runs every stage (steady state and the surge cases), then gives a summary outcome of Accepted, Update with Comments or Rejected, a prioritised recommendation list, optional AI commentary, and a printable / downloadable report. The review is flagged stale when the model changes.
+- Every item tag (P-101, L-012, TE-103 ...) inside a warning or result on Diagram logic, Pump selection, NPSH, Valve sizing, Hydraulics, Mitigation, Spool drawings, Calibration, System information and System Review is now a link: click it to open that item in the Item tab and amend it.
+- Pump selection: new "Pump curve check" banner. It compares the P&ID pump duty, the design calculation and the curve on the tab, flags a curve that is too short, efficiency entered as a fraction, a pump that cannot lift the static head, and a pump whose head is short of what the system needs, with two buttons: set the P&ID pump duty from the design calculation (keeps a supplier curve) or rebuild a generic curve from it.
